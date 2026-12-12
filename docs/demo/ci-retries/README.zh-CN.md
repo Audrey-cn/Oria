@@ -59,6 +59,55 @@ uv pip install --python "$envdir/demo/bin/python" --offline --no-index --find-li
 diff -u "$demo/result.json" "$envdir/result.json"
 ```
 
+## 内核对照
+
+同一份 200 行 CSV，要按客户编号去重、保留首次出现的记录、保留编号开头的零。直接处理时，模型读完整张表并逐行输出。接入 RPE 时，模型只返回去重列名，脚本提供路径与约束，内核在本机处理。以 MiMo 为例，单这一步的用量为 6,724 和 166 Token。直接输出与参考文件不一致，RPE 通过了内核检查。
+
+下表汇总 RPE Harness 2.3.2 于 2026-11-27 的[历史测试](https://github.com/Audrey-cn/rpe-harness/blob/ba5e48ee65eed64d0e68757aecddde5586de0059/reports/v2.3.2/long-horizon-benchmark/README.md)，仅选取三组使用相同 Chat API 流程的记录。每行是同一模型在七个可配对步骤中的总 Token 和通过数，依次为 SQLite 导出、CSV 去重、CSV 筛选、JSON 修改、JSON 压缩、环境配置修改和来源冲突检查。点击模型名可查看逐步回执。
+
+| 模型                                                                                                                                                                     | 直接处理 | 使用 RPE | 通过步骤（直接 → RPE） |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------: | -------: | ---------------------: |
+| [MiMo v2.6 Pro](https://github.com/Audrey-cn/rpe-harness/blob/ba5e48ee65eed64d0e68757aecddde5586de0059/reports/v2.3.2/long-horizon-benchmark/results-mimo-v2.6-pro.json) |   33,819 |      727 |                  4 → 7 |
+| [DeepSeek Chat](https://github.com/Audrey-cn/rpe-harness/blob/ba5e48ee65eed64d0e68757aecddde5586de0059/reports/v2.3.2/long-horizon-benchmark/results-deepseek-chat.json) |   23,119 |      494 |                  5 → 7 |
+| [Qwen4 Max](https://github.com/Audrey-cn/rpe-harness/blob/ba5e48ee65eed64d0e68757aecddde5586de0059/reports/v2.3.2/long-horizon-benchmark/results.json)                   |   35,209 |      709 |                  5 → 7 |
+
+[对照脚本](https://github.com/Audrey-cn/rpe-harness/blob/ba5e48ee65eed64d0e68757aecddde5586de0059/scripts/long_horizon_benchmark.py)在 RPE 侧用本地代码完成 JSON 压缩和来源冲突检查，这两步无需模型。两侧采用各自的提示与判定，直接输出多处以 RPE 文件为参考，RPE 侧检查执行状态、校验结果或特定字段。因此，通过数只表示满足该脚本的要求。最后三项检查只在 RPE 一侧运行，未计入对照。其他调用方式的开销差异很大，例如[带 CLI 的记录](https://github.com/Audrey-cn/rpe-harness/blob/ba5e48ee65eed64d0e68757aecddde5586de0059/reports/v2.3.2/long-horizon-benchmark/results-gpt-6.1-sol.json)含启动提示词，同口径减少约 33.4%。
+
+这里复核了公开回执，未重新调用这些模型。内核测试的任务范围比桌面端入口更广，不能由此推算 Oria 的项目准确率或整段对话费用。下方三个独立实验可在本仓库离线复查，数值不可与上表叠加。
+
+## 日志开销
+
+[采样脚本](log_budget.py)用同一组模拟构建事件生成纯文本，每行只含任务名、尝试编号和状态。把同一段文本交给 [Oria Core 的终端结果策略](../../../runtime/oria-engine/gateway/session_oria_engineering.py)，对比默认阈值 100,000 字符和工程严格模式阈值 4,000 字符。归档时保留 1,500 字符的预览预算，逐字节核对本地副本，并把随机目录统一替换为固定路径。然后用 [js-tiktoken 的 o200k_base 编码](log-budget.mjs)统计返回给模型的文本，包含预览说明和路径。
+
+| 日志行数 | 默认 Token | 严格模式 Token |   减少 |
+| -------: | ---------: | -------------: | -----: |
+|       20 |        220 |            220 |      0 |
+|      200 |      2,200 |            601 |  1,599 |
+|    2,000 |     22,000 |            601 | 21,399 |
+|   10,000 |        601 |            601 |      0 |
+
+本实验直接调用[归档函数](../../../runtime/oria-engine/tools/tool_result_storage.py)，只统计一次工具结果。真实终端可能先截断输出，其他分词器、路径和日志内容也会影响数字。回读完整日志会额外占用上下文。已安装仓库依赖和引擎虚拟环境后，在仓库根目录运行并对比[原始计数](log-budget.json)。
+
+```sh
+demo=docs/demo/ci-retries
+node "$demo/log-budget.mjs" runtime/oria-engine/.venv/bin/python | diff -u "$demo/log-budget.json" -
+```
+
+## 复用命中
+
+[40 组请求](../../../tests/unit/rpe-reuse-evaluation.test.ts)分别在空历史和带模拟回执的历史下调用同一套[匹配代码](../../../electron/modules/rpe-workflow/experience.ts)。8 组应返回参数，其中 4 组取回 CSV 去重列和保留首行的设置，4 组取回 JSON 格式化样式。用例包含明确复用、同义改写和已批准的默认值。
+
+| 历史     | 正确提示 | 漏提示 | 正确不提示 | 错误提示 |
+| -------- | -------: | -----: | ---------: | -------: |
+| 空历史   |        0 |      8 |         32 |        0 |
+| 模拟回执 |        8 |      0 |         32 |        0 |
+
+32 组应当保持空白的请求覆盖表头或结构变化、跨工作区或配置、过期、撤回、更改要求和能力不可用等情况。测试逐字段核对参数提示，未调用模型执行任务。[CSV 筛选](../../../tests/unit/rpe-filter-reuse.test.tsx)和[技能检索](../../../tests/unit/plugin-skill-runtime.test.ts)另行测试，均未计入这 40 组。
+
+```sh
+node_modules/.bin/vitest run tests/unit/rpe-reuse-evaluation.test.ts tests/unit/rpe-filter-reuse.test.tsx tests/unit/plugin-skill-runtime.test.ts
+```
+
 ## 专项回归
 
 本次在 Apple 芯片 Mac 上使用 Python 3.14.7、Vitest 5.1.2，针对这版首页介绍的机制运行了以下测试。5 个 Oria Core 测试文件共 144 项通过，覆盖严格编辑、工具回执、下一轮队列和定时补投。12 个桌面测试文件共 222 项通过，覆盖工作区、工作树、代码审查、凭据脱敏和 RPE。测试范围仅限下方文件，不代表全平台、全量或真人验收。

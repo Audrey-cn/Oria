@@ -9,11 +9,72 @@
 
 **Oria is a desktop workbench for building software with multiple AI agents.**
 
-Work in parallel Git worktrees, review staged changes, run tests and verify the files you receive.
+Run agents in parallel worktrees, review the diff and verify the delivery. Keep the approach that worked for the next task.
 
-[Download Beta 1.0](#download) · [Workbench](#workbench) · [Oria Core](#oria-core) · [File verification](#file-verification) · [Replay the fix](docs/demo/ci-retries/README.md) · [Run from source](#run-from-source)
+[Download Beta 1.0](#download) · [Workbench](#workbench) · [Oria Core](#oria-core) · [RPE](#file-verification) · [Plugins & Skills](#plugins-and-skills) · [Companion mode](#companion-mode) · [Run from source](#run-from-source)
 
 </div>
+
+## How Oria Core and RPE work together
+
+**Oria Core is the execution engine we maintain for desktop development.** In [engineering strict mode](#oria-core), a standalone Bot’s built-in file tools must read an existing file in the current task and turn before editing it. The engine archives oversized build logs locally and gives the model a preview.
+
+**RPE executes and verifies file operations locally.** To export failed jobs, the model can specify the input, filter and destination. Once you review, confirm and run the proposal, RPE processes the rows, checks the output and issues a receipt. The model skips rewriting the entire table.
+
+In a [seven-step RPE 2.3.2 comparison](docs/demo/ci-retries/README.md#kernel-comparison), MiMo v2.6 Pro used **33,819 tokens** processing data directly and **727 tokens** with RPE. The two approaches passed **4/7** and **7/7** checks under that script’s criteria. In this historical run, several direct outputs were graded against RPE files.
+
+### What you can verify in Oria
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-evidence-en-mobile.svg" />
+  <img src="docs/assets/oria-evidence-en.svg" width="100%" alt="Three offline checks. A 2,000-line tool result fell from 22,000 to 601 tokens. All 87 exported rows matched. All 8 eligible requests got the expected settings, with no false hints in 32 other cases." />
+</picture>
+
+- **Where do the savings come from?** For a [2,000-line synthetic log](docs/demo/ci-retries/README.md#log-tokens), engineering strict mode returned a preview and an archive path. That one tool result used **21,399 fewer tokens**. The full trace remained available. We saw no extra savings on short logs or very long logs that both modes archived.
+- **How do you check the output?** An [independent script](docs/demo/ci-retries/README.md#from-report-to-file) selected failures from 2,000 jobs and checked every row in the 87-row RPE export. Changing one byte in a copy broke the match with the receipt’s SHA-256. One check tests the selection, the other detects a changed file.
+- **What carries over?** In [40 paired offline cases](docs/demo/ci-retries/README.md#parameter-recall), adding synthetic receipts raised correct hints from 0 to 8 across 8 eligible requests for deduplication and formatting. Oria withheld hints in the other 32 cases, including workspace changes and new instructions.
+
+_These checks use synthetic inputs. They measure one tool result, one file and parameter recall. Session costs and project success rates depend on your workload._
+
+## Plugins and Skills
+
+**Plugins provide tools and skills. A Skill describes the steps for a task.**
+
+- **Find a workflow.** Enable packages in **Skills & plugins**. The four [bundled packages](resources/plugins/builtin) contain 61 `SKILL.md` files. Trace a failure with [Superpowers](resources/plugins/builtin/superpowers/6.2.0/skills/systematic-debugging/SKILL.md), review changes with GitHub Code Review, diagram calls with Excalidraw or write a skill with Skills Collection.
+- **Load just the instructions you need.** In a [test with all four packages enabled](tests/unit/plugin-skill-runtime.test.ts), `skill.search` found `systematic-debugging` for `test failure`. Search returns names and descriptions. `skill.load` reads one skill by name in chunks and flags repeated reads of the same chunk in a turn. [Plugin manifests grant no permissions](electron/modules/plugins/README.md). Disabling a plugin removes its skills from matching.
+- **Keep a project checklist.** Use `/learn` in Oria Core to turn a conversation or reference into a Skill. For example, replay out-of-order events, test duplicate delivery and compare the export. Review [skill proposals](tests/unit/skill-progressive-disclosure.test.ts) before installing them. With memory enabled, Oria Core can suggest up to three [inactive or archived skills](runtime/oria-engine/tests/agent/test_oria_skill_recall.py) previously used in the same profile and workspace. You choose whether to reactivate them.
+- **Reuse app connections.** [Connectors](electron/modules/connectors/README.md) support [independent plugin bindings to the same account](tests/unit/connector-account-bindings.test.ts). Removing one binding leaves the other intact. Account authorization and tool readiness are checked separately.
+- **Schedule recurring checks.** Enable the [Morning Workspace Brief](src/modules/oria-shell/model/automationRecipes.ts) for a 9 a.m. weekday summary of commits, uncommitted changes and TODOs. There’s a separate Monday dependency and security check.
+
+### Which settings carry over?
+
+> Filter next.csv using the previous filter column. Keep only rows equal to “windows-latest” and save them to out.csv.
+
+[This request](tests/unit/rpe-filter-reuse.test.tsx) leaves out the column name. In the same profile and workspace with matching headers, Oria can suggest `runner` and the equality operator from the last verified run. The new value, `windows-latest`, comes from this request. Omit it and the old value stays out of the suggestion.
+
+Three consecutive verified deliveries with matching settings and version can trigger a proposed default. You decide whether to accept it. New instructions take priority, and you can withdraw a choice. To [share a rule](electron/modules/rpe-workflow/README.md#sharing-a-verified-recipe) with another local profile in the workspace, grant access explicitly. The recipient must ask to use it. Each new proposal still needs confirmation.
+
+## Companion mode
+
+**Keep Paper Boat at the edge of your desktop while you code.** Under **Settings → General & Appearance**, turn on **Switch to Desktop Companion on close**. As Bots work in the background, the panel puts pending approvals first. Inspect a request, deny it or allow it once. When a result arrives, choose **Open in workbench** to pick it up.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-companion-en-mobile.png" />
+  <img src="docs/assets/oria-companion-en.png" width="100%" alt="Desktop Companion shows a request to write a regression test and a delivered CSV with 87 failed jobs." />
+</picture>
+
+_The [actual panel](src/companion/CompanionMicroPanel.tsx) shows two states with sample data. The approval is for a regular tool call. Confirm and run RPE proposals in Workbench._
+
+Use **⌥ Space** on macOS or **Alt+Space** on Windows and Linux when available. Switch conversations, drop in a file, dictate a note or preview a window capture before sending. Enable **Nightly Dream** and **Companion Dream reminders** to see ideas while idle. Quiet mode silences them. Insert an idea into your draft before sending.
+
+### Desktop Companion
+
+Paper Boat is the default Chief. Choose a paper plane, book, cloud, crescent moon, star, cup, bell or envelope, or upload a photo. The nine illustrations share the same appearance across the sidebar, chat and companion window. They look toward the pointer and have distinct working motions.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
+  <img src="docs/assets/oria-companions.svg" width="100%" alt="Miniature Desktop Companion components. Paper Boat rocks, Paper Plane glides and Little Book turns its pages alongside six more companions." />
+</picture>
 
 ## Attempt 11 failed. Why is the report still green?
 
@@ -65,16 +126,14 @@ We maintain Oria Core 0.22.7 on a [pinned upstream release](#license-and-attribu
 
 ## File verification
 
-**Tests check the calculation. Receipts identify the file you received.** For supported CSV, JSON and spreadsheet operations, the model drafts a proposal. Oria reads it back from the local RPE Harness 2.3.2 Host. Your approval is tied to that digest and revision.
+**Tests check the calculation. Receipts identify the file you received.** For supported CSV and JSON operations, the model drafts a proposal. Oria reads it back from the local RPE Harness 2.3.2 Host. Your approval is tied to that digest and revision.
 
 1. **Review** the input, proposed operation and output destination in Workbench.
 2. **Confirm** the reviewed revision. This step leaves the output untouched.
 3. **Run** the confirmed operation separately. Background Bots cannot approve or execute the proposal for you.
 4. **Inspect** the file and receipt. Task completion and verification have independent states. A matching SHA-256 digest identifies the file at delivery. You still need to check the business rules and any later edits.
 
-[Verified choices](electron/modules/rpe-workflow/README.md#reusing-a-verified-choice) can carry over within a profile and workspace when the input structure matches. If you filtered `status = failed` last time and now request `passed`, Oria can reuse the column and equality operator. The value comes from your new request.
-
-[How proposal review works](electron/modules/rpe-workflow/README.md) · [Background tasks](electron/modules/bot-task-runner/README.md) · [Delivery ledger](electron/modules/bot-task-ledger/README.md)
+[How verified choices match](electron/modules/rpe-workflow/README.md#reusing-a-verified-choice) · [How proposal review works](electron/modules/rpe-workflow/README.md) · [Background tasks](electron/modules/bot-task-runner/README.md) · [Delivery ledger](electron/modules/bot-task-ledger/README.md)
 
 ## Download
 
@@ -164,21 +223,10 @@ _Both screenshots use the same scripted example. London is one hour ahead of UTC
 - **Pick up a delivery.** Open a brief or file in the inbox. Marking it as received updates your inbox. You decide separately whether to approve a step or accept a stage.
 - **Resume interrupted work.** After a restart, eligible overnight tasks start a new attempt from a checkpoint. Ordinary interrupted tasks wait for you to resume them.
 
-### Desktop Companion
-
-Use **⌥ Space** on macOS or **Alt+Space** on Windows and Linux when the shortcut is available. Select a conversation, drop in a file, dictate a note or preview a window capture before sending. The compact panel puts approval requests ahead of deliveries and can take you back to the relevant task.
-
-Paper Boat is the default Chief. Choose a paper plane, book, cloud, crescent moon, star, cup, bell or envelope, or upload a photo. The nine illustrations share the same appearance across the sidebar, chat and companion window. They look toward the pointer and have distinct working motions.
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
-  <img src="docs/assets/oria-companions.svg" width="100%" alt="Miniature Desktop Companion components. Paper Boat rocks, Paper Plane glides and Little Book turns its pages alongside six more companions." />
-</picture>
-
 ## Models, memory and privacy
 
 - Connect a provider during setup or explore first. Select a model later in Settings. When creating a standalone Bot, choose Oria Core, `OpenAI CLI` (`Codex CLI`) or `Claude Code`. The separate **Engines & Routing** panel also checks for `Antigravity CLI` and `Grok Build`. Local CLIs require their own installation and sign-in.
-- **Memory Starmap** keeps the sources behind saved knowledge and lets you review proposed workflow or routing changes. **Nightly inspirations** are off by default. Enabling them lets the selected model process relevant memory excerpts. Generate ideas on demand or on a schedule, then check an idea against the two memory excerpts behind it. Use the default model or another available chat model from the same provider.
+- **Memory Starmap** keeps the sources behind saved knowledge and lets you review proposed workflow or routing changes. **Nightly Dream** are off by default. Enabling them lets the selected model process relevant memory excerpts. Generate ideas on demand or on a schedule, then check an idea against the two memory excerpts behind it. Use the default model or another available chat model from the same provider.
 - Oria keeps session state on disk. Providers, remote machines, CLI tools, plugins, MCP servers and speech services may receive task content. Review the destination, tool permissions and attachment preview before sharing sensitive material. [Security model](SECURITY.md#security-model)
 
 ## Run from source

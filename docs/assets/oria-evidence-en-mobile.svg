@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="510" viewBox="0 0 420 510" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" fill="#f5f9ff">
+  <title>Oria Core and RPE · Three offline checks</title>
+  <defs><linearGradient id="surface" x2="1" y2=".7"><stop stop-color="#182e46"/><stop offset=".65" stop-color="#101d2f"/><stop offset="1" stop-color="#0f2d37"/></linearGradient></defs>
+  <rect width="100%" height="100%" rx="21" fill="url(#surface)"/>
+  <g transform="translate(28 34)">
+    <path transform="translate(0 -19)" d="M2 4l7 7-7 7m10 0h10" fill="none" stroke="#81ebc7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="36" font-size="21" font-weight="600">Oria Core<tspan fill="#b7c8d9">  /  Log budget</tspan></text>
+    <text y="57" font-size="47" font-weight="650" fill="#81ebc7">22,000 → 601</text>
+    <text y="90" font-size="22">Tokens for a 2,000-line log</text>
+    <text y="117" font-size="19" fill="#bbcadf">Standard → strict mode</text>
+  </g>
+  <g transform="translate(28 202)">
+    <path d="M0 -34H364" stroke="#425669"/>
+    <path transform="translate(0 -19)" d="M4 2h11l5 5v15H4ZM8 13l3 3 5-6" fill="none" stroke="#81ebc7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="36" font-size="21" font-weight="600">RPE Host<tspan fill="#b7c8d9">  /  Delivery</tspan></text>
+    <text y="57" font-size="47" font-weight="650" fill="#81ebc7">87 / 87</text>
+    <text y="90" font-size="22">Exported rows matched</text>
+    <text y="117" font-size="19" fill="#bbcadf">Header, order and values checked</text>
+  </g>
+  <g transform="translate(28 370)">
+    <path d="M0 -34H364" stroke="#425669"/>
+    <path transform="translate(0 -19)" d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l4 2" fill="none" stroke="#81ebc7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="36" font-size="21" font-weight="600">RPE<tspan fill="#b7c8d9">  /  Reuse</tspan></text>
+    <text y="57" font-size="47" font-weight="650" fill="#81ebc7">8 / 8</text>
+    <text y="90" font-size="22">Eligible requests matched</text>
+    <text y="117" font-size="19" fill="#bbcadf">0 false hints in 32 other cases</text>
+  </g>
+</svg>

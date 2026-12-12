@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildSkillLoadTool } from '@electron/modules/tool-registry/skill-tools';
+import {
+  buildSkillLoadTool,
+  buildSkillSearchTool,
+} from '@electron/modules/tool-registry/skill-tools';
 import { buildSkillInstruction as buildAgentSkillInstruction } from '@electron/modules/agent-bridge/instructions';
 import { clearSkillCache, scanDeclaredPluginSkills } from '@electron/modules/skill-injector';
 import { partitionSkillsBySecurity } from '@electron/modules/skill-security';
@@ -332,6 +335,33 @@ describe('declared plugin skill runtime', () => {
       'writing-skills',
     ]);
     expect(partitionSkillsBySecurity(skills).blocked).toEqual([]);
+  });
+
+  it('finds a debugging workflow by symptom before loading its instructions once', async () => {
+    const sources = [
+      ['superpowers', '6.2.0'],
+      ['excalidraw', '1.0.0'],
+      ['github-code-review', '2.0.0'],
+      ['skills-collection', '1.0.0'],
+    ].map(([pluginId, version]) => ({
+      pluginId,
+      rootPath: join(process.cwd(), 'resources', 'plugins', 'builtin', pluginId, version),
+    }));
+    const options = {
+      rootDir: electronMock.userDataPath,
+      commandsDir: join(electronMock.homePath, 'commands'),
+      pluginSources: () => sources,
+    };
+    const context = { agentId: 'agent', iteration: 1, runId: 'debug-ci' };
+    const results = await buildSkillSearchTool(options).execute({ query: 'test failure' }, context);
+    const name = 'systematic-debugging';
+    expect(results).toMatchObject({
+      skills: expect.arrayContaining([expect.objectContaining({ name })]),
+    });
+    expect(JSON.stringify(results)).not.toContain('# Systematic Debugging');
+    const load = buildSkillLoadTool(options);
+    expect(await load.execute({ name }, context)).toContain('# Systematic Debugging');
+    expect(await load.execute({ name }, context)).toContain('already loaded this turn');
   });
 
   it('progressively loads an oversized bundled workflow without truncating its instructions', async () => {

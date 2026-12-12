@@ -1,0 +1,26 @@
+[
+  {
+    "lines": 20,
+    "standard": 220,
+    "strict": 220,
+    "saved": 0
+  },
+  {
+    "lines": 200,
+    "standard": 2200,
+    "strict": 601,
+    "saved": 1599
+  },
+  {
+    "lines": 2000,
+    "standard": 22000,
+    "strict": 601,
+    "saved": 21399
+  },
+  {
+    "lines": 10000,
+    "standard": 601,
+    "strict": 601,
+    "saved": 0
+  }
+]

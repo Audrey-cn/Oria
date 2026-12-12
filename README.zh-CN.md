@@ -9,11 +9,72 @@
 
 **Oria 光屿是一款面向软件开发的多智能体桌面工作台。**
 
-在独立工作树里并行改代码，审查准备提交的差异，运行测试，再核对交付文件。
+让伙伴在独立工作树里并行改代码。你审查差异、核对交付，把验证过的做法留给下一个任务。
 
-[下载 Beta 1.0](#下载) · [工作台](#工作台) · [Oria Core](#oria-core) · [文件验真](#文件验真) · [复现案例](docs/demo/ci-retries/README.zh-CN.md) · [从源码运行](#从源码运行)
+[下载 Beta 1.0](#下载) · [工作台](#工作台) · [Oria Core](#oria-core) · [RPE](#文件验真) · [插件与技能](#插件与技能) · [陪伴模式](#陪伴模式) · [从源码运行](#从源码运行)
 
 </div>
+
+## Oria Core 与 RPE 如何分工
+
+**Oria Core 是我们为桌面开发维护的执行引擎。** 给独立伙伴开启[工程严格模式](#oria-core)后，内置工具要改已有文件，必须在本轮任务里先读过它。构建日志过长时，引擎把全文归档到本机，让模型先看预览。
+
+**RPE 是本地文件执行与校验内核。** 导出失败任务时，模型提出用哪个文件、按什么条件筛选、把结果存到哪里。你确认方案并启动后，RPE 在本机筛选、校验并生成回执，省去了模型逐行重写整张表的开销。
+
+在 [RPE 2.3.2 的 7 步工程对照](docs/demo/ci-retries/README.zh-CN.md#内核对照)中，MiMo v2.6 Pro 直接处理数据用了 **33,819 Token**，通过 4 步。让模型给参数、RPE 做文件处理，用了 **727 Token**，通过 7 步。历史测试按脚本判定，部分直接输出以 RPE 文件为参照。
+
+### 在 Oria 里能验证什么
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-evidence-zh-mobile.svg" />
+  <img src="docs/assets/oria-evidence-zh.svg" width="100%" alt="三项离线验证。2,000 行日志从 22,000 降到 601 Token。87 行导出结果全部与独立复算一致。8 组可复用请求全部命中，另 32 组均未误用旧参数。" />
+</picture>
+
+- **省在哪里？** 对[2,000 行模拟日志](docs/demo/ci-retries/README.zh-CN.md#日志开销)，严格模式只返回预览和归档路径，单次工具输出少了 **21,399 Token**。同样测了 20 行和 10,000 行，前者两种模式都返回原文，后者都归档，均未额外节省。
+- **怎么知道结果对了？** [独立脚本](docs/demo/ci-retries/README.zh-CN.md#从报表到文件)从 2,000 个任务重新选出失败项，逐行核对 RPE 导出的 87 条记录。我们又改了副本的一个字节，回执里的 SHA-256 随即对不上。前一步查筛选逻辑，后一步查文件有没有变。
+- **下次能少说什么？** [40 组离线对照](docs/demo/ci-retries/README.zh-CN.md#复用命中)中，有 8 组可以沿用上次的去重或格式设置。空历史时命中 0 组，加入模拟回执后命中 8 组。换工作区、改要求等其余 32 组都没有误用旧参数。
+
+_三项验证使用合成数据，分别衡量单次工具输出、一个文件和参数提示。整段对话的费用与实际项目成功率会随任务变化。_
+
+## 插件与技能
+
+**插件提供工具和技能，Skill 记录完成任务的步骤。**
+
+- **找现成的排查方法。** 「技能与插件」里可以按需启用插件。公开版的 4 个[内置插件包](resources/plugins/builtin)包含 61 份 `SKILL.md`。用 [Superpowers](resources/plugins/builtin/superpowers/6.2.0/skills/systematic-debugging/SKILL.md) 追查根因，用 GitHub Code Review 审查改动，用 Excalidraw 画调用关系，或用 Skills Collection 编写自己的技能。
+- **只读用得上的说明。** 在[四个包都启用的测试](tests/unit/plugin-skill-runtime.test.ts)里，`skill.search` 搜索 `test failure` 就能找到 `systematic-debugging`。先返回名称和简介，`skill.load` 再按名称分段读取。同一轮重复请求同一段时只提示已读。[插件声明不授予权限](electron/modules/plugins/README.md)，停用插件会让它提供的技能退出匹配。
+- **保存团队自己的检查步骤。** 在 Oria Core 里用 `/learn` 从对话或资料提炼 Skill，例如“先复现乱序，再测重复投递，最后核对导出文件”。[技能提案](tests/unit/skill-progressive-disclosure.test.ts)由你审阅后安装。启用记忆后，同一配置、同一工作区里曾用过的[闲置或归档技能](runtime/oria-engine/tests/agent/test_oria_skill_recall.py)可以再次被建议，最多 3 条，由你决定是否启用。
+- **复用应用连接。** [连接器](electron/modules/connectors/README.md)支持[多个插件分别绑定同一账号](tests/unit/connector-account-bindings.test.ts)。解除其中一个绑定，另一个仍然保留。账号授权后，系统还会单独检查工具是否可用。
+- **让检查定期运行。** 用[自动化模板](src/modules/oria-shell/model/automationRecipes.ts)启用「晨间工作区简报」，工作日 9 点就能汇总近期提交、未提交改动和待办。也可以单独开启周一的依赖与安全周检。
+
+### 哪些参数可以沿用
+
+> 按上次的筛选列筛选 next.csv，只保留值为 windows-latest 的行，另存为 out.csv。
+
+[这条请求](tests/unit/rpe-filter-reuse.test.tsx)省略了列名。上次验真通过的操作用的是 `runner` 列和“等于”，同一配置、工作区和表头下，Oria 会把这两项提示给模型。筛选值只取这次的 `windows-latest`。如果你没给新值，系统不会从旧表里猜一个。
+
+连续三次以同一版本和设置通过验真，Oria 可以提议把这套设置作为默认值，等你批准。新要求优先，撤回的规则不再提示。想让另一个本地配置的伙伴使用同一条规则，可以在同一工作区[单独分享](electron/modules/rpe-workflow/README.md#sharing-a-verified-recipe)，接收方仍需明确要求使用。每份新提案都要重新确认。
+
+## 陪伴模式
+
+**写代码时，纸船可以留在桌面边缘。** 在「设置 → 常规与外观」开启「关闭窗口时切为桌面伴侣」。伙伴在后台跑任务，有请求时，小窗优先显示待审批项。你可以细看、拒绝或仅允许这一次。交付后，点「在工作台打开」回到对应结果。
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-companion-zh-mobile.png" />
+  <img src="docs/assets/oria-companion-zh.png" width="100%" alt="桌面伴侣小窗展示写入回归测试的审批请求，以及含 87 条记录的失败清单交付入口。" />
+</picture>
+
+_用[实际小窗组件](src/companion/CompanionMicroPanel.tsx)和预设数据演示两种状态。图中是普通工具审批，RPE 文件提案需回工作台确认并执行。_
+
+快捷键可用时，macOS 按 **⌥ Space**，Windows 和 Linux 按 **Alt+Space**。可以切换对话、拖入文件、语音输入，或选择窗口截图，预览后再发送。开启「夜间灵感」和「陪伴模式灵感轻提醒」后，空闲时还能收到灵感气泡。免打扰时保持安静，选中灵感可先放进草稿。
+
+### 桌面伴侣
+
+首席助理默认是纸船。你还可以选择纸飞机、小书、小云、月牙、小星、小杯、小铃、信封，或上传照片。九款小物在侧栏、对话和伴侣小窗使用同一套形象，待机时会看向鼠标，执行时各有自己的动作。
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
+  <img src="docs/assets/oria-companions.svg" width="100%" alt="桌面伴侣组件微缩演示。纸船摇晃、纸飞机滑行、小书翻页，每位伙伴都有自己的工作动作。" />
+</picture>
 
 ## 第 11 次构建失败了，为什么报表还是绿色？
 
@@ -65,16 +126,14 @@ Oria Core 0.22.7 是我们基于[固定上游版本](runtime/engine-manifest.jso
 
 ## 文件验真
 
-**代码测试说明程序算得对不对，文件回执说明你拿到的是哪一版。** 对支持的 CSV、JSON 和表格操作，模型先起草提案。Oria 再从本机 RPE Harness 2.3.2 读取待审版本。你确认的是这个版本的内容摘要和修订号。
+**代码测试说明程序算得对不对，文件回执说明你拿到的是哪一版。** 对支持的 CSV 和 JSON 操作，模型先起草提案。Oria 再从本机 RPE Harness 2.3.2 读取待审版本。你确认的是这个版本的内容摘要和修订号。
 
 1. **审阅。** 在工作台核对输入、拟执行的操作和输出位置。
 2. **确认。** 批准当前看到的版本，此时还没有写入交付文件。
 3. **执行。** 单独启动已确认的操作。后台伙伴不能代你确认或执行提案。
 4. **核对。** 打开文件并查看回执。任务完成和验真通过分别显示。SHA-256 一致可以核对交付时的文件内容，业务规则和交付后的修改仍需另行检查。
 
-对重复任务，[已验证的选择](electron/modules/rpe-workflow/README.md#reusing-a-verified-choice)可以在同一配置、工作区和匹配的输入结构下复用。例如上次按 `status = failed` 筛选，这次明确要求 `passed`，可以沿用列和等于条件，筛选值取自本次要求。
-
-[提案审阅机制](electron/modules/rpe-workflow/README.md) · [后台执行](electron/modules/bot-task-runner/README.md) · [交付与签收](electron/modules/bot-task-ledger/README.md)
+[已验证参数的匹配规则](electron/modules/rpe-workflow/README.md#reusing-a-verified-choice) · [提案审阅机制](electron/modules/rpe-workflow/README.md) · [后台执行](electron/modules/bot-task-runner/README.md) · [交付与签收](electron/modules/bot-task-ledger/README.md)
 
 ## 下载
 
@@ -163,17 +222,6 @@ _伙伴和工作台截图使用同一组预设数据。7 月的伦敦比 UTC 快
 - **切换对话。** 各会话单独保留草稿。迟到的工具回执仍归属原来的那一轮。收起执行过程，正文和交付附件仍然可见。
 - **接收交付。** 在收件箱打开简报或文件。「标为已收到」只更新收件状态。是否批准执行、是否验收这一阶段，都由你另行决定。
 - **中断后继续。** 重启后，符合条件的过夜任务会从检查点发起新尝试。普通中断任务等你手动恢复。
-
-### 桌面伴侣
-
-快捷键可用时，macOS 按 **⌥ Space**，Windows 和 Linux 按 **Alt+Space**。在小窗切换对话、拖入文件、语音输入，或选择窗口截图，预览后再发送。小窗优先显示待审批事项，再显示交付回执，点开即可回到对应任务。
-
-首席助理默认是纸船。你还可以选择纸飞机、小书、小云、月牙、小星、小杯、小铃、信封，或上传照片。九款小物在侧栏、对话和伴侣小窗使用同一套形象，待机时会看向鼠标，执行时各有自己的动作。
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
-  <img src="docs/assets/oria-companions.svg" width="100%" alt="桌面伴侣组件微缩演示。纸船摇晃、纸飞机滑行、小书翻页，每位伙伴都有自己的工作动作。" />
-</picture>
 
 ## 模型、记忆与隐私
 

@@ -7,29 +7,74 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Oria brings AI assistants and a coding workbench together on your desktop.**
+**Oria is a desktop workbench for building software with multiple AI agents.**
 
-[Download Beta 1.0](#download) · [See the app](#bots) · [Watch two Bots hand off a task](#how-two-bots-work-together) · [Run from source](#run-from-source)
+Work in parallel Git worktrees, review staged changes, run tests and verify the files you receive.
+
+[Download Beta 1.0](#download) · [Workbench](#workbench) · [Oria Core](#oria-core) · [File verification](#file-verification) · [Replay the fix](docs/demo/ci-retries/README.md) · [Run from source](#run-from-source)
 
 </div>
 
-**The poster says 7 pm. Why does the calendar tell everyone to arrive at 8?**
+## Attempt 11 failed. Why is the report still green?
+
+An old success notification for attempt 3 arrived after attempt 11 failed on `build-0069`. Oria Core read the reporting code and changed it to keep the highest attempt number per job. We replayed the same 10,000 synthetic CI events against both versions and checked each of the 2,000 jobs.
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-premiere-en-mobile-still.svg" />
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-premiere-en-still.svg" />
-  <source media="(max-width: 600px)" srcset="docs/assets/oria-premiere-en-mobile.svg" />
-  <img src="docs/assets/oria-premiere-en.svg" width="100%" alt="Paper Boat spots an invitation that is an hour late. Changing the export from 19:00 to 18:00 UTC would show 7 pm in London and 2 pm in New York." />
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-ci-en-mobile.svg" />
+  <img src="docs/assets/oria-ci-en.svg" width="100%" alt="Mixed-order replay. Missed failures fell from 41 to zero and false alarms from 185 to zero. All 87 rows exported by RPE matched an independent check." />
 </picture>
 
-_Illustrated walkthrough · Paper Boat checks three times. [Workbench](#workbench) shows a one-line fix and the time in each city before you decide whether to edit the file._
+**The fix recovered 41 missed failures and removed 185 false alarms.** RPE exported all 87 failing jobs from the corrected report. A separate check compared every row and confirmed that a one-byte change to a copy broke the SHA-256 match.
 
-## Start with what you already do
+[Patch and four replays](docs/demo/ci-retries/README.md) · [Result data](docs/demo/ci-retries/result.json) · [RPE verification code](docs/demo/ci-retries/verify_delivery.py)
 
-- **Delegate in chat.** If you use an assistant like [Grok Bot](https://x.ai/news/introducing-grok-bot), try asking a [Bot](#bots) for a background brief. Handle approvals in the inbox. For scheduled reports, check separately whether the report was generated and whether it was sent.
-- **Show a friend your website.** Open a local preview in [Workbench](#workbench). Copy a screenshot or save a PNG to share before you publish.
-- **Run coding agents in parallel.** Coming from [Orca](https://orca.dev/docs)? Give each change a Git worktree and choose **Staged only** to review what you plan to commit. For a [two-Bot review](#how-two-bots-work-together), you decide when to hand over the work.
-- **Check a spreadsheet delivery.** For supported operations, inspect inputs and destinations before approving and running the job. Use the [receipt](#file-verification) to check your file against the delivered version.
+_Oria Core used MiMo to patch the example. A separate harness simulated confirmation and ran the bundled RPE Host. The numbers compare the two versions of this program._
+
+## Workbench
+
+**Open a repository.** Oria suggests next steps based on recent conversations, commits and file changes. A suggestion fills the composer. Add scope, acceptance commands and files to leave untouched before you send it.
+
+- **Work in parallel.** Give a fix and a refactor separate [Git worktrees](electron/modules/worktree/README.md). Cleanup checks the repository and path and refuses to remove a dirty tree or one in use by a terminal. Normal task removal keeps the branch.
+- **Steer a run.** Comment on individual plan steps, add instructions during execution and jump from terminal output to a file. Preview a local site and copy a screenshot or save a PNG for design review.
+- **Review before committing.** Choose **Staged only** to inspect what you plan to ship. A changed staging area invalidates the old preview. Large diffs may be truncated. [Review scope tests](tests/unit/code-review-staged-preview.test.ts)
+
+### Where your existing tools fit
+
+| If you already use…                                                                                                        | Try this in Oria                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Codex`](https://openai.com/index/introducing-the-codex-app/) or [`Orca`](https://orca.dev/docs) for parallel development | Choose `OpenAI CLI` (`Codex CLI`) for a standalone Bot. Workbench binds managed worktrees to tasks and checks for live sessions before cleanup.                                     |
+| [`Claude Code`](https://code.claude.com/docs/en/overview) to edit files and run commands                                   | Assign your local `Claude Code` to a Bot with a working directory. Follow approvals and deliveries in the inbox, or [split implementation and review](#how-two-bots-work-together). |
+| [`Hermes Agent`](https://hermes-agent.nousresearch.com/ai-agent-platform) for skills and persistent memory                 | Choose Oria Core for engineering strict mode, a durable queue and RPE proposal review. The next section covers changes to our pinned upstream version.                              |
+| A chat assistant like [`Grok Bot`](https://x.ai/news/introducing-grok-bot)                                                 | Delegate a report to a [Bot](#bots). Check execution and delivery separately to see whether to investigate the job or the delivery channel.                                         |
+
+Install and sign in to local CLIs separately. Each engine has its own tools and permission rules.
+
+## Oria Core
+
+We maintain Oria Core 0.22.7 on a [pinned upstream release](#license-and-attribution) with changes for desktop development. Workbench and Desktop Companion share a local runtime. The engine manages sessions, tool calls and approvals. The desktop main process verifies window and workspace identity. A separate RPE Host handles supported file operations. [Architecture](docs/ARCHITECTURE.md) · [Upstream revision](runtime/engine-manifest.json) · [File-level changes](runtime/engine-localizations.json)
+
+**Guard edits.** With [engineering strict mode](runtime/oria-engine/tests/gateway/test_engineering_strict_mode.py) enabled for a standalone Oria Core Bot, built-in file tools must read an existing file in the same task and turn before editing it. A multi-file patch checks every target first. This rule exempts new files and does not govern arbitrary shell commands or independent CLIs.
+
+**Keep debugging evidence.** In strict mode, oversized command output gets a preview in model context. A successful archive write adds a path to the complete log in the current profile. You can revisit a failing stack trace without filling the conversation with build output.
+
+**Recover interrupted work.** Stopping a turn pauses the [durable queue](docs/decisions/0012-oria-core-native-turn-queue.md) and preserves follow-ups. [Tool receipts](runtime/oria-engine/tests/gateway/test_tool_effect_receipts.py) help identify a repeated step or late result. Eligible [scheduled deliveries](runtime/oria-engine/tests/cron/test_oria_redelivery.py) require a definite pre-send failure and a verifiable message and destination before redelivery.
+
+**Protect workspaces and credentials.** The desktop checks window ownership, session and approval revision. The [secret vault](tests/unit/secret-vault-service.test.ts) refuses storage without suitable system encryption. Renderer reads return metadata, and log redaction checks for secrets split across chunks. Review scopes and network destinations for external tools. [Security model](SECURITY.md#security-model)
+
+[Targeted regression run](docs/demo/ci-retries/README.md#targeted-regression-run) · 144 tests passed across five Core files and 222 across twelve desktop files.
+
+## File verification
+
+**Tests check the calculation. Receipts identify the file you received.** For supported CSV, JSON and spreadsheet operations, the model drafts a proposal. Oria reads it back from the local RPE Harness 2.3.2 Host. Your approval is tied to that digest and revision.
+
+1. **Review** the input, proposed operation and output destination in Workbench.
+2. **Confirm** the reviewed revision. This step leaves the output untouched.
+3. **Run** the confirmed operation separately. Background Bots cannot approve or execute the proposal for you.
+4. **Inspect** the file and receipt. Task completion and verification have independent states. A matching SHA-256 digest identifies the file at delivery. You still need to check the business rules and any later edits.
+
+[Verified choices](electron/modules/rpe-workflow/README.md#reusing-a-verified-choice) can carry over within a profile and workspace when the input structure matches. If you filtered `status = failed` last time and now request `passed`, Oria can reuse the column and equality operator. The value comes from your new request.
+
+[How proposal review works](electron/modules/rpe-workflow/README.md) · [Background tasks](electron/modules/bot-task-runner/README.md) · [Delivery ledger](electron/modules/bot-task-ledger/README.md)
 
 ## Download
 
@@ -50,48 +95,6 @@ Check the [SHA-256 checksums](https://github.com/Audrey-cn/Oria/releases/downloa
 **Getting updates** · Open Settings → About & Diagnostics to check manually. Oria also notifies you after startup when a newer version is available. Supported Windows and Linux installations show download progress. Save your work and confirm before restarting. On macOS and other unsupported installations, use the [official downloads](https://github.com/Audrey-cn/Oria/releases). [Changelog](CHANGELOG.md)
 
 **Try it without a key.** On first launch, select **See a local example**. A note about 36 signups becomes two to-dos. Or paste a note of your own, one task per line, and choose **Turn into a list**. This exercise runs locally, saves no notes and sends no messages.
-
-## Bots
-
-Paste the times from the poster, event page and calendar invite into a chat with Paper Boat. Try a short request.
-
-> Convert all three to London time. Which one is off, and why? Leave the files alone for now.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/oria-bots-dark-en.png" />
-  <img src="docs/assets/oria-bots-light-en.png" width="100%" alt="Paper Boat compares three times and identifies an invitation that says 19:00 UTC instead of 18:00 UTC." />
-</picture>
-
-_Both screenshots use the same scripted example. London is one hour ahead of UTC in July, so the invite’s 19:00 UTC becomes 20:00 in London._
-
-- **Delegate work.** Give each Bot a workspace, an engine and an approval policy.
-- **Switch conversations.** Each conversation keeps its draft. Late tool results stay with the turn that started them. Hide routine execution details and keep the reply and attachments visible.
-- **Pick up a delivery.** Open a brief or file in the inbox. Marking it as received updates your inbox. You decide separately whether to approve a step or accept a stage.
-- **Resume interrupted work.** After a restart, eligible overnight tasks start a new attempt from a checkpoint. Ordinary interrupted tasks wait for you to resume them.
-
-### Desktop Companion
-
-Use **⌥ Space** on macOS or **Alt+Space** on Windows and Linux when the shortcut is available. Select a conversation, drop in a file, dictate a note or preview a window capture before sending. The compact panel puts approval requests ahead of deliveries and can take you back to the relevant task.
-
-Paper Boat is the default Chief. Choose a paper plane, book, cloud, crescent moon, star, cup, bell or envelope, or upload a photo. The nine illustrations share the same appearance across the sidebar, chat and companion window. They look toward the pointer and have distinct working motions.
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
-  <img src="docs/assets/oria-companions.svg" width="100%" alt="Miniature Desktop Companion components. Paper Boat rocks, Paper Plane glides and Little Book turns its pages alongside six more companions." />
-</picture>
-
-## Workbench
-
-**Check the new times before you regenerate the invite.** Open the calendar project and ask which line needs to change. In `calendar.ts`, moving the export from `19:00Z` to `18:00Z` would put the same premiere at 19:00 in London and 14:00 in New York.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/oria-workbench-dark-en.png" />
-  <img src="docs/assets/oria-workbench-light-en.png" width="100%" alt="Workbench shows the proposed calendar export change and the corresponding London and New York times. No files have been edited." />
-</picture>
-
-- **Start with the project.** Choose a folder or create a Git worktree. The welcome screen surfaces unfinished work and suggests next steps from recent conversations, commits and changes. Select a suggestion to put it in the composer for review.
-- **Steer a run.** Comment on a plan, add instructions while work is running, expand a tool step or jump from terminal output to a file. Review changes and open the files delivered in that turn.
-- **Choose what the agent can do.** Engineering strict mode for a standalone Oria Core Bot requires a read in the same turn before a built-in file tool edits an existing file. New files can be created directly. Long command results get a preview with the full log stored separately. Independent CLI agents and arbitrary shell commands fall outside this rule.
 
 ## How two Bots work together
 
@@ -118,16 +121,59 @@ _Illustrated handoff with preset data. All eight tests pass on the corrected cop
 
 The device panel distinguishes reachability, screen connection and control. If the remote command target cannot be verified, execution stops. Check the device and directory before retrying.
 
-## File verification
+## Bots
 
-For supported file and spreadsheet operations, **RPE Harness 2.3.2** records the proposed operation, the revision you approved and the file that was delivered. The desktop build includes the local RPE Host in its Python runtime.
+**Keep engineering work running in the background.** Have one Bot investigate a failing test and another prepare release notes. Return to the inbox to see which steps need approval. [Background execution](electron/modules/bot-task-runner/README.md)
 
-1. **Review** the input, proposed operation and output destination in Workbench.
-2. **Confirm** the reviewed revision. This step leaves the output untouched.
-3. **Run** the confirmed operation separately. Background Bots cannot approve or execute the proposal for you.
-4. **Inspect** the file and receipt. Task completion and verification have independent states. A matching SHA-256 digest identifies the file at delivery. You still need to check the business rules and any later edits.
+### From a chat message to a line of code
 
-[How proposal review works](electron/modules/rpe-workflow/README.md) · [Background tasks](electron/modules/bot-task-runner/README.md) · [Delivery ledger](electron/modules/bot-task-ledger/README.md)
+**The poster says 7 pm. Why does the calendar tell everyone to arrive at 8?**
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-premiere-en-mobile-still.svg" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-premiere-en-still.svg" />
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-premiere-en-mobile.svg" />
+  <img src="docs/assets/oria-premiere-en.svg" width="100%" alt="Paper Boat spots an invitation that is an hour late. Changing the export from 19:00 to 18:00 UTC would show 7 pm in London and 2 pm in New York." />
+</picture>
+
+Paste the times from the poster, event page and calendar invite into a chat with Paper Boat. Try a short request.
+
+> Convert all three to London time. Which one is off, and why? Leave the files alone for now.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/oria-bots-dark-en.png" />
+  <img src="docs/assets/oria-bots-light-en.png" width="100%" alt="Paper Boat compares three times and identifies an invitation that says 19:00 UTC instead of 18:00 UTC." />
+</picture>
+
+_Both screenshots use the same scripted example. London is one hour ahead of UTC in July, so the invite’s 19:00 UTC becomes 20:00 in London._
+
+<details>
+<summary>See the proposed edit in Workbench for the same premiere.</summary>
+
+**Check the new times before you regenerate the invite.** Open the calendar project and ask which line needs to change. In `calendar.ts`, moving the export from `19:00Z` to `18:00Z` would put the same premiere at 19:00 in London and 14:00 in New York.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/oria-workbench-dark-en.png" />
+  <img src="docs/assets/oria-workbench-light-en.png" width="100%" alt="Workbench shows the proposed calendar export change and the corresponding London and New York times. No files have been edited." />
+</picture>
+
+</details>
+
+- **Delegate work.** Give each Bot a workspace, an engine and an approval policy.
+- **Switch conversations.** Each conversation keeps its draft. Late tool results stay with the turn that started them. Hide routine execution details and keep the reply and attachments visible.
+- **Pick up a delivery.** Open a brief or file in the inbox. Marking it as received updates your inbox. You decide separately whether to approve a step or accept a stage.
+- **Resume interrupted work.** After a restart, eligible overnight tasks start a new attempt from a checkpoint. Ordinary interrupted tasks wait for you to resume them.
+
+### Desktop Companion
+
+Use **⌥ Space** on macOS or **Alt+Space** on Windows and Linux when the shortcut is available. Select a conversation, drop in a file, dictate a note or preview a window capture before sending. The compact panel puts approval requests ahead of deliveries and can take you back to the relevant task.
+
+Paper Boat is the default Chief. Choose a paper plane, book, cloud, crescent moon, star, cup, bell or envelope, or upload a photo. The nine illustrations share the same appearance across the sidebar, chat and companion window. They look toward the pointer and have distinct working motions.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
+  <img src="docs/assets/oria-companions.svg" width="100%" alt="Miniature Desktop Companion components. Paper Boat rocks, Paper Plane glides and Little Book turns its pages alongside six more companions." />
+</picture>
 
 ## Models, memory and privacy
 

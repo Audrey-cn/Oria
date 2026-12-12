@@ -1,0 +1,63 @@
+{
+  "events": 10000,
+  "jobs": 2000,
+  "cases": {
+    "ordered": {
+      "before": {
+        "stale": 0,
+        "missed_failures": 0,
+        "false_alarms": 0
+      },
+      "after": {
+        "stale": 0,
+        "missed_failures": 0,
+        "false_alarms": 0
+      }
+    },
+    "reverse": {
+      "before": {
+        "stale": 1600,
+        "missed_failures": 58,
+        "false_alarms": 270
+      },
+      "after": {
+        "stale": 0,
+        "missed_failures": 0,
+        "false_alarms": 0
+      }
+    },
+    "mixed": {
+      "before": {
+        "stale": 1212,
+        "missed_failures": 41,
+        "false_alarms": 185
+      },
+      "after": {
+        "stale": 0,
+        "missed_failures": 0,
+        "false_alarms": 0
+      }
+    },
+    "redelivered": {
+      "before": {
+        "stale": 1217,
+        "missed_failures": 39,
+        "false_alarms": 186
+      },
+      "after": {
+        "stale": 0,
+        "missed_failures": 0,
+        "false_alarms": 0
+      }
+    }
+  },
+  "delivery": {
+    "rpe_version": "2.3.2",
+    "confirmation": "test_harness",
+    "input_rows": 2000,
+    "output_rows": 87,
+    "rows_match": true,
+    "sha256": "dbf68ee5ca1d62a98b5971c3505b3cf84a7047594dada1daab5eaf2cb69f4e96",
+    "one_byte_change_detected": true
+  }
+}

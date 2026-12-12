@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 546" width="620" height="546" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" fill="#f1f6fa" role="img">
+  <title>Oria Core · CI replay · Synthetic data</title>
+  <defs>
+    <linearGradient id="surface" x2="1" y2=".7">
+      <stop stop-color="#182e46"/><stop offset=".65" stop-color="#101d2f"/><stop offset="1" stop-color="#0f2d37"/>
+    </linearGradient>
+  </defs>
+  <rect width="100%" height="100%" rx="21" fill="url(#surface)"/>
+  <path d="M38 24v20q0 8 8 8h13M38 39q23 0 23-12" fill="none" stroke="#81ebc7" stroke-width="3"/>
+  <g stroke="#81ebc7" stroke-width="2.7" fill="#172a40"><circle cx="38" cy="24" r="4.5"/><circle cx="61" cy="25" r="4.5"/><circle cx="60" cy="52" r="4.5"/></g>
+  <text x="83" y="46" font-size="24" font-weight="600">Oria Core <tspan fill="#95aabf"> / </tspan> latest.py <tspan fill="#95aabf"> / </tspan> CI replay</text>
+  <text x="30" y="92" text-anchor="start" fill="#bbcadf" font-size="22">10,000 events  /  2,000 jobs</text>
+  <path stroke="#405368" d="M30 115H590M30 431H590"/>
+  <g transform="translate(30 156)">
+      <text font-size="21" fill="#bbcadf">Missed failures</text>
+      <text y="56" font-size="39" font-weight="660" fill="#ffb894">41<tspan fill="#93acc3" font-weight="400"> → </tspan><tspan fill="#81ebc7">0</tspan></text>
+    </g>
+    <g transform="translate(225 156)">
+      <text font-size="21" fill="#bbcadf">False alarms</text>
+      <text y="56" font-size="39" font-weight="660" fill="#ffb894">185<tspan fill="#93acc3" font-weight="400"> → </tspan><tspan fill="#81ebc7">0</tspan></text>
+    </g>
+    <g transform="translate(420 156)">
+      <text font-size="21" fill="#bbcadf">Failed jobs</text>
+      <text y="56" font-size="39" font-weight="660" fill="#f9f3dd">87</text>
+    </g>
+  <rect x="16" y="246" width="588" height="30" rx="5" fill="#382d33"/>
+  <rect x="16" y="277" width="588" height="123" rx="5" fill="#133b38"/>
+  <g xml:space="preserve" transform="translate(0 -10)" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="17"><text x="29" y="279" fill="#ffb894">− by_job[event["job"]]&#160;=&#160;event</text>
+    <text x="29" y="309" fill="#81ebc7">+ job&#160;=&#160;event["job"]</text>
+    <text x="29" y="339" fill="#81ebc7">+ if&#160;job&#160;not&#160;in&#160;by_job&#160;or</text>
+    <text x="56" y="369" fill="#81ebc7">int(event["attempt"])&#160;&gt;&#160;int(by_job[job]["attempt"]):</text>
+    <text x="29" y="399" fill="#81ebc7">+ &#160;&#160;&#160;&#160;by_job[job]&#160;=&#160;event</text></g>
+  <path d="M32 471l7 7 14-16" stroke="#81ebc7" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+  <text x="68" y="478" font-size="22" font-weight="550">RPE 2.3.2 · failed.csv · 87 rows checked</text>
+  <text x="30" y="520" font-size="20" text-anchor="start" fill="#bbcadf" font-family="ui-monospace, Menlo, Consolas, monospace">SHA-256  dbf68ee5ca1d62a9…</text>
+</svg>

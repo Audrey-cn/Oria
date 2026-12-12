@@ -338,12 +338,17 @@ describe('built-in plugin first-run lifecycle', () => {
 
   it('exposes only available local plugins in the packaged app and preserves saved choices', async () => {
     const resources = join(mocks.userData, 'resources');
-    const manifest = join(resources, 'plugins', 'builtin', 'excalidraw', '1.0.0', '.codex-plugin');
-    mkdirSync(manifest, { recursive: true });
-    writeFileSync(
-      join(manifest, 'plugin.json'),
-      JSON.stringify({ name: 'excalidraw', version: '1.0.0' })
-    );
+    const bundle = join(resources, 'plugins', 'builtin', 'excalidraw', '1.0.0');
+    const writeBundle = () => {
+      mkdirSync(join(bundle, '.codex-plugin'), { recursive: true });
+      writeFileSync(
+        join(bundle, '.codex-plugin', 'plugin.json'),
+        JSON.stringify({ name: 'excalidraw', version: '1.0.0', skills: 'skills' })
+      );
+      mkdirSync(join(bundle, 'skills', 'excalidraw'), { recursive: true });
+      writeFileSync(join(bundle, 'skills', 'excalidraw', 'SKILL.md'), 'Excalidraw skill');
+    };
+    writeBundle();
     const previous = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
     Object.defineProperty(process, 'resourcesPath', { configurable: true, value: resources });
     mocks.packaged = true;
@@ -356,13 +361,13 @@ describe('built-in plugin first-run lifecycle', () => {
         await expect(installOrUpdateBuiltinPlugin(id)).rejects.toThrow(/not found/);
       }
       await installOrUpdateBuiltinPlugin('excalidraw');
+      await rm(join(bundle, '.codex-plugin', 'plugin.json'));
+      expect(listBuiltinPlugins().some((p) => p.id === 'excalidraw')).toBe(false);
+      expect(listEnabledBuiltinSkillSources()).toEqual([]);
+      await expect(installOrUpdateBuiltinPlugin('excalidraw')).rejects.toThrow(/not found/);
       await rm(join(resources, 'plugins', 'builtin', 'excalidraw'), { recursive: true });
       expect(listBuiltinPlugins().some((p) => p.id === 'excalidraw')).toBe(false);
-      mkdirSync(manifest, { recursive: true });
-      writeFileSync(
-        join(manifest, 'plugin.json'),
-        JSON.stringify({ name: 'excalidraw', version: '1.0.0' })
-      );
+      writeBundle();
       expect(listBuiltinPlugins().find((p) => p.id === 'excalidraw')).toMatchObject({
         enabled: true,
         installed: true,
@@ -381,9 +386,13 @@ describe('built-in plugin first-run lifecycle', () => {
     const beforeInstall = listBuiltinPlugins();
 
     for (const definition of bundledDefinitions) {
+      const root = resolve('resources', 'plugins', 'builtin', definition.id);
       if (
         ['visualize', 'browser', 'chrome'].includes(definition.id) &&
-        !existsSync(resolve('resources', 'plugins', 'builtin', definition.id))
+        (!existsSync(root) ||
+          readdirSync(root, { recursive: true, withFileTypes: true }).every((entry) =>
+            entry.isDirectory()
+          ))
       ) {
         expect(beforeInstall.find((p) => p.id === definition.id)).toMatchObject({
           installed: false,

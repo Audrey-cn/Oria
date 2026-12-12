@@ -13,6 +13,7 @@ import { app } from 'electron';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -515,6 +516,31 @@ function bundledPluginsRoot(): string {
   });
 }
 
+function hasBundleFile(path: string): boolean {
+  const file = lstatSync(path, { throwIfNoEntry: false });
+  return !!file?.isFile() && file.size > 0;
+}
+
+function hasBundlePayload(bundle: string, name: string): boolean {
+  if (
+    (name === 'browser' || name === 'chrome') &&
+    !hasBundleFile(join(bundle, 'scripts', 'browser-client.mjs'))
+  ) {
+    return false;
+  }
+  const skills = join(bundle, 'skills');
+  return (
+    hasBundleFile(join(skills, 'SKILL.md')) ||
+    readdirSync(skills, { withFileTypes: true }).some(
+      (entry) =>
+        entry.isDirectory() &&
+        !entry.name.startsWith('.') &&
+        entry.name !== 'node_modules' &&
+        hasBundleFile(join(skills, entry.name, 'SKILL.md'))
+    )
+  );
+}
+
 export function findVersionedPluginBundle(
   pluginsRoot: string,
   cachedSourcePath: string
@@ -526,30 +552,41 @@ export function findVersionedPluginBundle(
     const entries = readdirSync(root, { withFileTypes: true })
       .filter((e: { isDirectory: () => boolean }) => e.isDirectory())
       .map((e: { name: string }) => e.name)
-      .filter((n: string) => /^\d/.test(n))
+      .filter((n: string) => /^\d+(?:\.\d+)*$/.test(n))
       .sort((left: string, right: string) =>
         right.localeCompare(left, undefined, { numeric: true })
       );
-    if (entries.length > 0) return join(root, entries[0]);
+    for (const version of entries) {
+      const bundle = join(root, version);
+      const manifest = join(bundle, '.codex-plugin', 'plugin.json');
+      // Excluded bundles can leave empty directory trees. Only those may be skipped:
+      // a damaged upgrade must not silently reactivate an older package.
+      if (!hasBundleFile(manifest)) {
+        const contents = readdirSync(bundle, { recursive: true, withFileTypes: true });
+        if (contents.every((entry) => entry.isDirectory())) continue;
+        return null;
+      }
+      const raw: unknown = JSON.parse(readFileSync(manifest, 'utf-8'));
+      const name = basename(root);
+      if (
+        !isRecord(raw) ||
+        raw.name !== name ||
+        raw.version !== version ||
+        typeof raw.skills !== 'string' ||
+        !/^(?:\.\/)?skills\/?$/.test(raw.skills)
+      ) {
+        return null;
+      }
+      return hasBundlePayload(bundle, name) ? bundle : null;
+    }
   } catch {
-    // ignore
+    // A broken or unreadable package is unavailable.
   }
   return null;
 }
 
 function findBundledPlugin(cachedSourcePath: string): string | null {
   return findVersionedPluginBundle(bundledPluginsRoot(), cachedSourcePath);
-}
-
-function readBundleVersion(bundlePath: string): string | undefined {
-  try {
-    const manifestPath = join(bundlePath, '.codex-plugin', 'plugin.json');
-    if (!existsSync(manifestPath)) return undefined;
-    const raw = JSON.parse(readFileSync(manifestPath, 'utf-8'));
-    return typeof raw.version === 'string' ? raw.version : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function compareReleaseVersions(
@@ -968,7 +1005,7 @@ export function listBuiltinPlugins(): BuiltinPluginInfo[] {
         installable: true,
         canUninstall: isInstalled,
         installationSource: 'bundled',
-        version: readBundleVersion(bundledPath) || 'bundled',
+        version: basename(bundledPath),
         canUpdate: false,
         path: isInstalled ? bundledPath : undefined,
       };
@@ -997,7 +1034,7 @@ export function listBuiltinPlugins(): BuiltinPluginInfo[] {
       installable: true,
       canUninstall: isInstalled,
       installationSource: 'bundled',
-      version: readBundleVersion(bundledPath) || 'bundled',
+      version: basename(bundledPath),
       canUpdate: false,
       path: isInstalled ? bundledPath : undefined,
     };
@@ -1171,7 +1208,7 @@ function installLocalBundle(def: BuiltinPluginDefinition): BuiltinPluginInfo[] {
   states[def.id] = {
     enabled: true,
     updatedAt: new Date().toISOString(),
-    lastCommit: readBundleVersion(bundledPath) || 'bundled',
+    lastCommit: basename(bundledPath),
     installed: true,
     installationSource: 'bundled',
   };

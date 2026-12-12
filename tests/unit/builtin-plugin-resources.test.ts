@@ -1,7 +1,7 @@
 import { existsSync } from 'fs';
-import { mkdtemp, mkdir, readFile, readdir, rm } from 'fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { dirname, join, relative } from 'path';
+import { dirname, join, relative, sep } from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +20,35 @@ import {
 } from '../../electron/modules/plugins/builtin-plugins';
 
 const temporaryDirectories: string[] = [];
+const builtinRoot = join(process.cwd(), 'resources', 'plugins', 'builtin');
+
+// Inventory files independently of discovery so a broken optional bundle still fails the contract.
+async function resourceVersions(pluginRoot: string) {
+  if (!existsSync(pluginRoot)) return [];
+  const entries = await readdir(pluginRoot, { recursive: true, withFileTypes: true });
+  const versions = entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(pluginRoot, join(entry.parentPath, entry.name)).split(sep)[0]);
+  return [...new Set(versions)].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+}
+
+async function temporaryPluginRoot() {
+  const root = await mkdtemp(join(tmpdir(), 'oria-builtin-plugin-'));
+  temporaryDirectories.push(root);
+  return root;
+}
+
+async function writeBundle(root: string, version: string) {
+  const bundle = join(root, 'chrome', version);
+  const manifest = join(bundle, '.codex-plugin', 'plugin.json');
+  await mkdir(dirname(manifest), { recursive: true });
+  await writeFile(manifest, JSON.stringify({ name: 'chrome', version, skills: './skills/' }));
+  await mkdir(join(bundle, 'skills', 'control-chrome'), { recursive: true });
+  await writeFile(join(bundle, 'skills', 'control-chrome', 'SKILL.md'), 'Chrome skill');
+  await mkdir(join(bundle, 'scripts'));
+  await writeFile(join(bundle, 'scripts', 'browser-client.mjs'), 'export {};');
+  return bundle;
+}
 
 afterEach(async () => {
   await Promise.all(
@@ -31,30 +60,24 @@ afterEach(async () => {
 
 describe('built-in plugin resource contract', () => {
   it('loads one shared ClassicLevel runtime for Browser and Chrome bundles', async () => {
-    const builtinRoot = join(process.cwd(), 'resources', 'plugins', 'builtin');
     const sharedRuntime = join(builtinRoot, 'runtime', 'classic-level.mjs');
-    const browserClients = [
-      join(builtinRoot, 'browser', '26.715.72359', 'scripts', 'browser-client.mjs'),
-      join(builtinRoot, 'chrome', '26.715.31925', 'scripts', 'browser-client.mjs'),
-    ];
 
     const runtimeModule = (await import(pathToFileURL(sharedRuntime).href)) as {
       ClassicLevel?: unknown;
     };
     expect(typeof runtimeModule.ClassicLevel).toBe('function');
 
-    for (const client of browserClients) {
-      const plugin = dirname(dirname(dirname(client)));
-      if (!existsSync(plugin)) {
-        expect(findVersionedPluginBundle(builtinRoot, relative(builtinRoot, plugin))).toBeNull();
-        continue;
+    for (const id of ['browser', 'chrome']) {
+      const plugin = join(builtinRoot, id);
+      for (const version of await resourceVersions(plugin)) {
+        const client = join(plugin, version, 'scripts', 'browser-client.mjs');
+        const source = await readFile(client, 'utf8');
+        const expectedImport = relative(dirname(client), sharedRuntime).replaceAll('\\', '/');
+        expect(source).toContain(
+          `from"${expectedImport.startsWith('.') ? expectedImport : `./${expectedImport}`}"`
+        );
+        expect(source).not.toContain('./node_modules/classic-level.mjs');
       }
-      const source = await readFile(client, 'utf8');
-      const expectedImport = relative(dirname(client), sharedRuntime).replaceAll('\\', '/');
-      expect(source).toContain(
-        `from"${expectedImport.startsWith('.') ? expectedImport : `./${expectedImport}`}"`
-      );
-      expect(source).not.toContain('./node_modules/classic-level.mjs');
     }
   });
 
@@ -97,17 +120,48 @@ describe('built-in plugin resource contract', () => {
     ).toBe(join('/Applications/New CC.app/Contents/Resources', 'plugins', 'builtin'));
   });
 
-  it('selects the newest numeric bundle and never the latest alias', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'new-cc-builtin-plugin-'));
-    temporaryDirectories.push(root);
-    const pluginRoot = join(root, 'builtin', 'chrome');
-    await Promise.all(
-      ['latest', '26.715.31925', '27.100.0'].map((version) =>
-        mkdir(join(pluginRoot, version), { recursive: true })
-      )
-    );
+  it('ignores empty trees and latest aliases when selecting the newest numeric bundle', async () => {
+    const root = await temporaryPluginRoot();
+    expect(findVersionedPluginBundle(root, 'chrome')).toBeNull();
+    await mkdir(join(root, 'chrome', '28.0.0', '.codex-plugin'), { recursive: true });
+    await mkdir(join(root, 'chrome', '28.0.0', 'skills', 'empty'), { recursive: true });
+    expect(findVersionedPluginBundle(root, 'chrome')).toBeNull();
+    await writeBundle(root, 'latest');
+    expect(findVersionedPluginBundle(root, 'chrome')).toBeNull();
+    await writeBundle(root, '27.9.0');
+    const newest = await writeBundle(root, '27.10.0');
+    expect(findVersionedPluginBundle(root, 'chrome')).toBe(newest);
+  });
 
-    expect(findVersionedPluginBundle(root, 'builtin/chrome')).toBe(join(pluginRoot, '27.100.0'));
+  it.each([
+    ['missing manifest', '.codex-plugin/plugin.json', undefined],
+    ['malformed JSON', '.codex-plugin/plugin.json', '{'],
+    ['missing fields', '.codex-plugin/plugin.json', '{}'],
+    [
+      'missing skills declaration',
+      '.codex-plugin/plugin.json',
+      '{"name":"chrome","version":"2.0.0"}',
+    ],
+    [
+      'wrong name',
+      '.codex-plugin/plugin.json',
+      '{"name":"other","version":"2.0.0","skills":"skills"}',
+    ],
+    [
+      'wrong version',
+      '.codex-plugin/plugin.json',
+      '{"name":"chrome","version":"1.0.0","skills":"skills"}',
+    ],
+    ['missing skill', 'skills/control-chrome/SKILL.md', undefined],
+    ['missing browser client', 'scripts/browser-client.mjs', undefined],
+  ])('rejects a newer bundle with %s without reviving an older version', async (_, file, text) => {
+    const root = await temporaryPluginRoot();
+    await writeBundle(root, '1.0.0');
+    const newer = await writeBundle(root, '2.0.0');
+    if (text === undefined) await rm(join(newer, file));
+    else await writeFile(join(newer, file), text);
+    expect(await resourceVersions(join(root, 'chrome'))).toEqual(['2.0.0', '1.0.0']);
+    expect(findVersionedPluginBundle(root, 'chrome')).toBeNull();
   });
 
   it('packages built-in plugins as extraResources', async () => {
@@ -174,45 +228,44 @@ describe('built-in plugin resource contract', () => {
   });
 
   it('backs every bundled definition with a versioned manifest in packaged resources', async () => {
-    const root = join(process.cwd(), 'resources', 'plugins', 'builtin');
     const bundledDefinitions = BUILTIN_DEFINITIONS.filter(
       (definition) => definition.cachedSourcePath
     );
 
-    expect(bundledDefinitions.map((definition) => definition.id)).toContain('superpowers');
+    expect(bundledDefinitions.map((definition) => definition.id)).toEqual(
+      expect.arrayContaining([
+        'superpowers',
+        'excalidraw',
+        'github-code-review',
+        'skills-collection',
+      ])
+    );
     for (const definition of bundledDefinitions) {
-      const bundle = findVersionedPluginBundle(root, definition.cachedSourcePath!);
-      if (
-        ['visualize', 'browser', 'chrome'].includes(definition.id) &&
-        !existsSync(join(root, definition.id))
-      ) {
+      const pluginRoot = join(builtinRoot, definition.cachedSourcePath!);
+      const versions = await resourceVersions(pluginRoot);
+      const bundle = findVersionedPluginBundle(builtinRoot, definition.cachedSourcePath!);
+      if (['visualize', 'browser', 'chrome'].includes(definition.id) && !versions.length) {
         expect(bundle).toBeNull();
         continue;
       }
-      expect(bundle, `missing bundle for ${definition.id}`).not.toBeNull();
-      await expect(
-        readFile(join(bundle!, '.codex-plugin', 'plugin.json'), 'utf8')
-      ).resolves.toContain(`"name"`);
+      expect(versions, `missing bundle for ${definition.id}`).not.toHaveLength(0);
+      for (const version of versions) {
+        expect(version).toMatch(/^\d+(?:\.\d+)*$/);
+        const path = join(pluginRoot, version);
+        const manifest = JSON.parse(
+          await readFile(join(path, '.codex-plugin', 'plugin.json'), 'utf8')
+        );
+        expect(manifest).toMatchObject({ name: definition.id, version });
+        expect(await readdir(join(path, 'skills'), { recursive: true })).toContainEqual(
+          expect.stringMatching(/(^|[\\/])SKILL\.md$/)
+        );
+      }
+      expect(bundle).toBe(join(pluginRoot, versions[0]));
     }
   });
 
-  it('keeps only the versioned Chrome bundle as the source of packaged resources', async () => {
-    const builtinRoot = join(process.cwd(), 'resources', 'plugins', 'builtin');
+  it('does not ship a Chrome latest alias', () => {
     const chromeRoot = join(builtinRoot, 'chrome');
-    if (!existsSync(chromeRoot)) {
-      expect(findVersionedPluginBundle(builtinRoot, 'chrome')).toBeNull();
-      await expect(readdir(chromeRoot)).rejects.toMatchObject({ code: 'ENOENT' });
-      return;
-    }
-    const directories = (await readdir(chromeRoot, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name);
-    expect(directories).not.toContain('latest');
-    const selected = findVersionedPluginBundle(builtinRoot, 'chrome');
-    expect(selected).not.toBeNull();
-    const manifest = JSON.parse(
-      await readFile(join(selected!, '.codex-plugin', 'plugin.json'), 'utf8')
-    ) as { name: string; version: string };
-    expect(manifest).toMatchObject({ name: 'chrome', version: selected!.split(/[\\/]/).at(-1) });
+    expect(existsSync(join(chromeRoot, 'latest'))).toBe(false);
   });
 });

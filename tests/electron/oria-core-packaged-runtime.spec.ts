@@ -1,0 +1,105 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+
+import {
+  launchPackagedRenderer,
+  stopIsolatedStandardGateway,
+  usesStandardGatewayForE2E,
+} from './electron-launch';
+import { completeOriaCoreFirstRun } from './oria-core-first-run';
+import { packagedSkipReason, resolvePackagedExecutable } from './packaged-test-gate';
+
+test('boots the real packaged Oria Core Gateway and renderer shell', async () => {
+  const executablePath = resolvePackagedExecutable();
+  const skipReason = packagedSkipReason({ executablePath });
+  test.skip(Boolean(skipReason), skipReason ?? 'Packaged Electron E2E is enabled.');
+  test.skip(
+    process.platform !== 'darwin' && !(process.platform === 'win32' && process.arch === 'arm64'),
+    'Packaged Oria Core desktop smoke covers macOS and Windows ARM64.'
+  );
+  const verifyRestart = process.platform === 'win32' || process.arch === 'x64';
+  if (verifyRestart) test.setTimeout(150_000);
+  const userDataDir = await mkdtemp(join(tmpdir(), 'oria-core-packaged-'));
+  const launch = () =>
+    launchPackagedRenderer(executablePath, userDataDir, { NEW_CC_ORIA_CORE_REQUIRE_REAL: '1' });
+  const verify = async (page: Awaited<ReturnType<typeof launch>>['page']) => {
+    const result = await page.evaluate(async () => ({
+      authority: await window.electronAPI.oriaCore.getAuthority(),
+      status: await window.electronAPI.oriaCore.getStatus(),
+      sessions: await window.electronAPI.oriaCore.listSessions(),
+    }));
+    expect(result.authority).toBe('oriaCore');
+    expect(result.status).toMatchObject({ state: 'ready' });
+    expect(result.status.version).toEqual(expect.any(String));
+    expect(Array.isArray(result.sessions)).toBe(true);
+    await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible();
+  };
+  try {
+    const launched = await launch();
+    try {
+      await completeOriaCoreFirstRun(launched.page, { waitReady: true });
+      await verify(launched.page);
+      const instanceDirectories = (await readdir(userDataDir, { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name);
+      expect(instanceDirectories).toEqual(
+        expect.arrayContaining(['oria-core', 'oria-core-control'])
+      );
+      expect(instanceDirectories.filter((name) => /hermes/i.test(name))).toEqual([]);
+      const { page } = launched;
+      const sidebar = page.locator('[data-shell-sidebar-row]');
+      await expect(sidebar).toBeAttached();
+      if ((await sidebar.getAttribute('data-shell-sidebar-open')) !== 'true') {
+        await page.locator('[data-shell-toggle-sidebar]').click();
+      }
+      await sidebar.getByRole('button', { name: /^(Automations|自动化)$/u }).click();
+      const hub = page.locator('[data-settings-view="automations"] [data-oria-core-hub-panel]');
+      await expect(
+        hub.getByRole('button', { name: /^(Refresh cron jobs|刷新定时任务)$/u })
+      ).toBeEnabled({ timeout: 35_000 });
+      await hub.locator('[data-oria-core-cron-create-toggle]').click();
+      const policy = hub.locator('[data-oria-core-cron-field-approval]');
+      await expect(policy).toHaveValue('inherit');
+      await policy.selectOption('deny');
+      await hub.locator('[data-oria-core-cron-field-name]').fill('Packaged approval verification');
+      await hub.locator('[data-oria-core-cron-field-prompt]').fill('Return the word fixture.');
+      await hub.locator('[data-cron-schedule-mode="daily"]').click();
+      await hub.locator('[data-cron-schedule-time]').fill('09:00');
+      const save = hub.locator('[data-oria-core-cron-save]');
+      await save.click();
+      const readPolicy = () =>
+        page.evaluate(async () => {
+          const jobs = await window.electronAPI.oriaCore.listHubCronJobs({ profile: null });
+          const job = jobs.find((item) => item.name === 'Packaged approval verification');
+          return job ? (job.approvalPolicy ?? 'inherit') : 'missing';
+        });
+      await expect.poll(readPolicy).toBe('deny');
+      await hub.locator('[data-oria-core-cron-edit]').click();
+      await expect(policy).toHaveValue('deny');
+      await policy.selectOption('inherit');
+      await save.click();
+      await expect.poll(readPolicy).toBe('inherit');
+    } finally {
+      await launched.cleanup();
+    }
+    if (verifyRestart) {
+      const relaunched = await launch();
+      try {
+        expect(
+          await relaunched.page.evaluate(() => window.electronAPI.oriaCoreInitialization.status())
+        ).toMatchObject({ initialized: true });
+        await completeOriaCoreFirstRun(relaunched.page, { waitReady: true });
+        await verify(relaunched.page);
+      } finally {
+        await relaunched.cleanup();
+      }
+    }
+  } finally {
+    if (usesStandardGatewayForE2E())
+      await stopIsolatedStandardGateway(join(userDataDir, 'oria-core'), executablePath);
+    await rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});

@@ -1,0 +1,163 @@
+/* DS Bot-grade TurnProcess telemetry & Subagent Lineage breadcrumb — Wave 16B */
+
+.bot-turn-process {
+  margin-bottom: 6px;
+}
+
+.bot-turn-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 33px;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--oria-text-muted, rgba(226, 232, 240, 0.62));
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.bot-turn-process-toggle:hover {
+  color: var(--oria-text-primary, rgba(248, 250, 252, 0.92));
+}
+
+.bot-turn-process-chevron {
+  flex: none;
+  transition: transform 220ms var(--spring-tap, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.bot-turn-process-toggle[aria-expanded='true'] .bot-turn-process-chevron {
+  transform: rotate(90deg);
+}
+
+.bot-turn-process-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--oria-accent);
+  animation: bot-process-pulse 1.4s ease-in-out infinite;
+}
+
+.bot-turn-process[data-bot-turn-process-state='error'] .bot-turn-process-toggle {
+  color: var(--oria-red, #f87171);
+}
+
+.bot-turn-process-details {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--oria-border-subtle) transparent;
+}
+
+.bot-turn-process-error-pill {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--oria-red, #f87171);
+  font-weight: 500;
+}
+
+.bot-turn-tool-list li[data-tool-status='running'] .bot-turn-tool-status {
+  color: var(--oria-accent);
+  animation: bot-process-pulse 1.2s ease-in-out infinite;
+}
+
+.bot-turn-tool-list li[data-tool-status='error'] .bot-turn-tool-status {
+  color: var(--oria-red, #f87171);
+}
+
+.bot-turn-tool-duration {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--oria-text-muted, rgba(226, 232, 240, 0.45));
+}
+
+@keyframes bot-process-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+/* DS Bot-grade Parent-Child Subagent Lineage Breadcrumb */
+.bot-lineage-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 16px;
+  border-bottom: 0.5px solid var(--oria-border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--oria-surface-subtle, rgba(255, 255, 255, 0.02));
+  font-size: 12px;
+  color: var(--oria-text-muted, rgba(226, 232, 240, 0.65));
+}
+
+.bot-lineage-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 4px;
+  border: 0.5px solid var(--oria-border-subtle, rgba(255, 255, 255, 0.1));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--oria-text-primary, rgba(248, 250, 252, 0.88));
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    transform 160ms var(--spring-tap, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.bot-lineage-back:hover {
+  background: var(--oria-surface-card-hover, rgba(255, 255, 255, 0.06));
+  border-color: var(--oria-border-accent);
+}
+
+.bot-lineage-sep {
+  opacity: 0.4;
+}
+
+.bot-lineage-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--oria-text-primary, rgba(248, 250, 252, 0.86));
+  font-weight: 500;
+}
+
+.bot-lineage-dismiss {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oria-text-muted, rgba(226, 232, 240, 0.55));
+  cursor: pointer;
+}
+
+.bot-lineage-dismiss:hover {
+  background: var(--oria-surface-card-hover, rgba(255, 255, 255, 0.06));
+  color: var(--oria-text-primary, rgba(248, 250, 252, 0.9));
+}

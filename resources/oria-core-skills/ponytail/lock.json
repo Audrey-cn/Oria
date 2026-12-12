@@ -1,0 +1,7 @@
+{
+  "upstream": "https://github.com/DietrichGebert/ponytail",
+  "commit": "96608e078b2d5ea607c5c3b8b5a54d1c1fba6846",
+  "revision": 2,
+  "sha256": "d3821fed512c494b07534035d62c675196b9ad8dfcea85a3a25eb67cc38e7b51",
+  "replaces": ["ccd2626220f17f73ceae1cb0b297a3872803ee3a9ca882b6d29c46305bec79c6"]
+}

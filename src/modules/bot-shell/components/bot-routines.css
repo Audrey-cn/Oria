@@ -1,0 +1,37 @@
+.bot-routines-section .bot-info-section-header,
+.bot-routines-actions,
+.bot-routine-modal-actions {
+  flex-wrap: wrap;
+}
+.bot-routines-actions,
+.bot-routines-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bot-routines-link,
+button.bot-routine-title {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+.bot-routines-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.bot-routines-link:hover,
+button.bot-routine-title:hover {
+  text-decoration: underline;
+}
+.bot-modal-button.bot-routine-danger {
+  color: var(--oria-text-error-bot);
+}
+.bot-routine-modal-actions .bot-routine-danger {
+  margin-inline-end: auto;
+}

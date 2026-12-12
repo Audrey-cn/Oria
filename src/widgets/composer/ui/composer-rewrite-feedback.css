@@ -1,0 +1,15 @@
+@media (prefers-reduced-motion: no-preference) {
+  .composer-rewrite-notice {
+    animation: composer-rewrite-notice 2.5s linear both;
+  }
+
+  @keyframes composer-rewrite-notice {
+    0%,
+    88% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}

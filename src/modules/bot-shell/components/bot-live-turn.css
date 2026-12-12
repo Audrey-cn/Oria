@@ -1,0 +1,45 @@
+.bot-live-turn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--oria-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+}
+.bot-live-turn-orb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.bot-live-turn-orb .bot-orb {
+  width: 22px;
+  height: 22px;
+}
+.bot-live-turn time {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bot-live-turn p {
+  margin: 3px 0 0;
+  opacity: 0.7;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@keyframes bot-live-breathe {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-live-turn-dot {
+    animation: none;
+  }
+}

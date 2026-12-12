@@ -1,0 +1,488 @@
+/* Signature palettes are shared by the app root and the live settings previews. */
+html,
+html[data-brand-theme='obsidian'],
+[data-brand-theme-preview='obsidian'] {
+  --oria-brand-canvas: light-dark(#f5f6f7, #0e1013);
+  --oria-brand-sidebar: light-dark(#eceef1, #13161a);
+  --oria-brand-card: light-dark(#fafbfb, #181b20);
+  --oria-brand-elevated: light-dark(#ffffff, #1f232a);
+  --oria-brand-text-primary: light-dark(#1a1d24, #e1e5ec);
+  --oria-brand-text-secondary: light-dark(#4a515e, #aeb5c2);
+  --oria-brand-accent: light-dark(#525c6c, #a4b0c2);
+  --oria-companion-ambient: light-dark(#97a2ad, #3c4b60);
+  --oria-brand-sheen: light-dark(rgb(255 255 255 / 0.82), rgb(226 232 240 / 0.08));
+}
+
+html[data-brand-theme='lunar'],
+[data-brand-theme-preview='lunar'] {
+  --oria-brand-canvas: light-dark(#f6f4f0, #131211);
+  --oria-brand-sidebar: light-dark(#eeeae3, #191816);
+  --oria-brand-card: light-dark(#fbfaf7, #1f1e1b);
+  --oria-brand-elevated: light-dark(#ffffff, #272522);
+  --oria-brand-text-primary: light-dark(#24201b, #e5dfd7);
+  --oria-brand-text-secondary: light-dark(#514a41, #bdb5aa);
+  --oria-brand-accent: light-dark(#9c6b43, #ddb089);
+  --oria-companion-ambient: light-dark(#c2ac91, #856346);
+  --oria-brand-sheen: light-dark(rgb(255 251 239 / 0.9), rgb(255 223 184 / 0.09));
+}
+
+html[data-brand-theme='atelier'],
+[data-brand-theme-preview='atelier'] {
+  --oria-brand-canvas: light-dark(#f3f6fa, #0d1117);
+  --oria-brand-sidebar: light-dark(#e9eef5, #111722);
+  --oria-brand-card: light-dark(#f9fbfd, #151c28);
+  --oria-brand-elevated: light-dark(#ffffff, #1b2434);
+  --oria-brand-text-primary: light-dark(#162032, #dce6f4);
+  --oria-brand-text-secondary: light-dark(#415168, #aebcd0);
+  --oria-brand-accent: light-dark(#3569b8, #82aef5);
+  --oria-companion-ambient: light-dark(#a3b5c9, #385f8a);
+  --oria-brand-sheen: light-dark(rgb(255 255 255 / 0.82), rgb(213 231 255 / 0.08));
+}
+
+:root {
+  color-scheme: light;
+  --oria-border: var(--oria-border-subtle);
+  --oria-surface-canvas: var(--oria-brand-canvas);
+  --oria-bg-canvas: var(--oria-surface-canvas);
+  --oria-surface-sidebar: var(--oria-brand-sidebar);
+  --oria-surface-inspector: var(--oria-surface-sidebar);
+  --oria-surface-card: var(--oria-brand-card);
+  --oria-companion-ambient-mix: 4%;
+  /* Translucent so the same material follows the row underneath on selection. */
+  --oria-chief-portrait-base: color-mix(in srgb, var(--oria-brand-text-secondary) 7%, transparent);
+  --oria-chief-portrait-sheen: none;
+  --oria-chief-portrait-dark-sheen: radial-gradient(
+    ellipse at 28% 12%,
+    rgb(255 255 255 / 3%),
+    transparent 72%
+  );
+  --oria-surface-card-hover: color-mix(
+    in srgb,
+    var(--oria-surface-card) 92%,
+    var(--oria-text-primary)
+  );
+  --oria-surface-elevated: var(--oria-brand-elevated);
+  --oria-surface-floating: var(--oria-surface-elevated);
+  --oria-surface-composer: var(--oria-surface-elevated);
+  --oria-composer-cradle-bg: var(--oria-surface-sidebar);
+  --oria-card-top-sheen: inset 0 1px 0 var(--oria-brand-sheen);
+  --oria-specular-top: var(--oria-card-top-sheen);
+  --oria-brand-focus-ring: 0 0 0 2px color-mix(in srgb, var(--oria-brand-accent) 24%, transparent);
+  --oria-composer-border-focus: color-mix(in srgb, var(--oria-text-primary) 18%, transparent);
+  --oria-composer-halo:
+    var(--oria-card-top-sheen), 0 2px 8px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.16));
+  --oria-composer-primary-bg: light-dark(rgb(15 23 42 / 0.08), rgb(255 255 255 / 0.14));
+  --oria-composer-primary-fg: var(--oria-cta-fg);
+}
+
+:root[data-surface-material='crystalline'] {
+  --oria-crystalline-blur: blur(18px) saturate(1.22);
+  --oria-crystalline-edge: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--oria-brand-accent) 32%, transparent) 22%,
+    color-mix(in srgb, var(--oria-brand-accent) 12%, transparent) 72%,
+    transparent
+  );
+  --oria-crystalline-depth: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--oria-brand-accent) 5%, transparent),
+    transparent 60%,
+    color-mix(in srgb, var(--oria-text-primary) 3%, transparent)
+  );
+}
+
+/* Keep the native macOS material visible through the sidebar and inspector. */
+html.is-mac {
+  --oria-mac-sidebar-opacity: 96%;
+  --oria-mac-surface-hairline: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.06));
+  --oria-surface-sidebar: color-mix(
+    in srgb,
+    var(--oria-brand-sidebar) var(--oria-mac-sidebar-opacity),
+    transparent
+  );
+  --oria-surface-inspector: color-mix(in srgb, var(--oria-brand-sidebar) 98%, transparent);
+  --oria-composer-cradle-bg: var(--oria-brand-sidebar);
+}
+
+/* Shared Workbench and Bots tokens. */
+:root,
+:root[data-mode='light'] {
+  --oria-bg-app: var(--oria-surface-canvas);
+  /* Layout and coordinates. */
+  --oria-sidebar-w: 276px;
+  --oria-sidebar-thread-hover: rgba(0, 0, 0, 0.04);
+  --oria-sidebar-thread-active: rgba(0, 0, 0, 0.06);
+  --oria-topbar-h: 52px;
+  --oria-header-h: 52px;
+  --oria-dock-h: 62px;
+  --oria-icon-btn: 32px;
+  --oria-composer-btn: 32px;
+  --oria-radius-sm: 10px;
+  --oria-radius-md: 14px;
+  --oria-radius-card: 14px;
+  --oria-radius-lg: 18px;
+  --oria-radius-pill: 999px;
+
+  /* Z-index layer scale — single ruler shared with tailwind.config.mjs zIndex:
+     shell-base 7 · preview-effect 9 · panel 10 · resize-shield 15 · overlay 20 ·
+     floating 30 · sticky 40 · header-controls 45 · popover 50 · command 60 ·
+     resize-handle 60 · menu 70 · toast 75 · submenu 80 · top-layer 200 ·
+     modal 300 · tooltip 10050 (must stay above Popover.tsx 9998/9999 and
+     proposal-card 10000). Use these tokens instead of raw numbers; the
+     out-of-scale raw layers are tracked in REVIEW-TODO. */
+  --oria-z-popover: 50;
+  --oria-z-toast: 75;
+  --oria-z-modal: 300;
+  --oria-z-tooltip: 10050;
+
+  /* Unified typography and DPI scale. */
+  --oria-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --oria-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: var(--oria-font-sans);
+  --font-mono: var(--oria-font-mono);
+  --oria-text-micro: 11px;
+  --oria-text-micro-lh: 16px;
+  --oria-text-caption: 12px;
+  --oria-text-caption-lh: 18px;
+  --oria-text-ui: 13px;
+  --oria-text-ui-lh: 18px;
+  --oria-text-body: 14px;
+  --oria-text-body-lh: 22px;
+  --oria-text-header: 15px;
+  --oria-text-header-lh: 20px;
+  --oria-text-section: 16px;
+  --oria-text-section-lh: 24px;
+  --oria-accent-teal: #1d635b;
+  --oria-accent-teal-soft: #2b7a70;
+  --oria-accent-emerald: #059669;
+  --oria-accent-cyan: #0369a1;
+  /* Primary accent (monochrome default) and the clickable-link secondary. */
+  --oria-accent: #242b35;
+  --oria-accent-fg: #f2f5f7;
+  --oria-accent-hover: #343c47;
+  --oria-accent-secondary: #2563eb;
+  --oria-active-item-bg: linear-gradient(
+    95deg,
+    rgba(24, 24, 27, 0.06) 0%,
+    rgba(24, 24, 27, 0.025) 58%,
+    rgba(24, 24, 27, 0.01) 100%
+  );
+  --oria-active-item-border: rgba(24, 24, 27, 0.14);
+  --oria-active-item-shadow:
+    0 6px 20px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --oria-aurora-workbench: none;
+  --oria-aurora-bot: none;
+
+  --oria-border-hairline: rgba(15, 23, 42, 0.08);
+  --oria-border-subtle: rgba(15, 23, 42, 0.13);
+  --oria-border-accent: rgba(24, 24, 27, 0.18);
+  --oria-blur-glass: blur(22px) saturate(150%);
+  --oria-composer-border: rgba(15, 23, 42, 0.14);
+  --oria-composer-cradle-border: rgba(15, 23, 42, 0.09);
+  --oria-scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --oria-scrollbar-thumb-hover: rgba(15, 23, 42, 0.3);
+  --oria-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --oria-dur-fast: 160ms;
+  --oria-dur-base: 240ms;
+
+  /* Neutral control surfaces and status semantics shared by Workbench and Bots. */
+  --oria-control-bg: rgba(15, 23, 42, 0.04);
+  --oria-control-hover: rgba(15, 23, 42, 0.08);
+  --oria-status-warning: #803908;
+  --oria-status-danger: #ba2623;
+  --oria-status-success: #065839;
+  --oria-surface-subtle: var(--oria-control-bg);
+  --oria-accent-muted: hsl(from var(--oria-accent) h s l / 0.08);
+  --oria-green: #065839;
+  --oria-green-muted: hsl(from var(--oria-green) h s l / 0.08);
+  --oria-yellow: #803908;
+  --oria-yellow-muted: hsl(from var(--oria-yellow) h s l / 0.08);
+  --oria-red: #7e342a;
+  --oria-red-muted: hsl(from var(--oria-red) h s l / 0.08);
+
+  /* Bot semantic aliases with no root palette counterpart. Root-scoped so dark
+     mode and portaled modals (BotGlassModal on document.body) resolve them in
+     every theme scope. */
+  --oria-text-error-bot: #923e32;
+  --oria-surface-digest-bot: var(--oria-surface-floating);
+
+  /* Bottom-left sliding mode tabs tokens (Light). */
+  --oria-tabs-track-bg: rgba(22, 29, 35, 0.03);
+  --oria-tabs-track-border: transparent;
+  --oria-tabs-thumb-bg: rgba(22, 29, 35, 0.08);
+  --oria-tabs-thumb-shadow: none;
+  --oria-tabs-text: var(--oria-brand-text-secondary);
+  --oria-tabs-text-hover: #3a4650;
+  --oria-tabs-text-active: #161d23;
+}
+
+/* Explicit Dark Mode; Workbench and Bots inherit the same active theme. */
+:root.dark,
+:root[data-mode='dark'] {
+  color-scheme: dark;
+  --oria-companion-ambient-mix: 30%;
+  --oria-chief-portrait-sheen: var(--oria-chief-portrait-dark-sheen);
+  --oria-sidebar-thread-hover: rgba(255, 255, 255, 0.04);
+  --oria-sidebar-thread-active: rgba(255, 255, 255, 0.07);
+
+  --oria-accent-teal: #30887d;
+  --oria-accent-teal-soft: #4d9a8e;
+  --oria-accent-emerald: #34d399;
+  --oria-accent-cyan: #38bdf8;
+  --oria-accent: #d6dce6;
+  --oria-accent-fg: #0b0d10;
+  --oria-accent-hover: #e4e4e7;
+  --oria-accent-secondary: #7fb3ff;
+  --oria-active-item-bg: linear-gradient(
+    95deg,
+    rgba(244, 244, 245, 0.1) 0%,
+    rgba(255, 255, 255, 0.045) 58%,
+    rgba(255, 255, 255, 0.015) 100%
+  );
+  --oria-active-item-border: rgba(244, 244, 245, 0.22);
+  --oria-active-item-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --oria-aurora-workbench: none;
+  --oria-aurora-bot: none;
+
+  --oria-border-hairline: rgba(255, 255, 255, 0.04);
+  --oria-border-subtle: rgba(255, 255, 255, 0.068);
+  --oria-border-accent: rgba(244, 244, 245, 0.22);
+  --oria-blur-glass: blur(22px) saturate(150%);
+  --oria-composer-border: rgba(255, 255, 255, 0.07);
+  --oria-composer-cradle-border: rgba(255, 255, 255, 0.05);
+  --oria-scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --oria-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
+  /* Neutral control surfaces and status semantics shared by Workbench and Bots. */
+  --oria-control-bg: rgba(255, 255, 255, 0.05);
+  --oria-control-hover: rgba(255, 255, 255, 0.1);
+  --oria-status-warning: #d69e2e;
+  --oria-status-danger: #fa423e;
+  --oria-status-success: #34d399;
+  --oria-surface-subtle: var(--oria-control-bg);
+  --oria-accent-muted: hsl(from var(--oria-accent) h s l / 0.12);
+  --oria-green: var(--oria-accent-emerald);
+  --oria-green-muted: hsl(from var(--oria-green) h s l / 0.12);
+  --oria-yellow: #fbbf24;
+  --oria-yellow-muted: hsl(from var(--oria-yellow) h s l / 0.12);
+  --oria-red: #fca5a5;
+  --oria-red-muted: hsl(from var(--oria-red) h s l / 0.12);
+
+  /* Bot semantic aliases with no root palette counterpart (dark values). */
+  --oria-text-error-bot: #ef4444;
+
+  /* Bottom-left sliding mode tabs tokens (Dark Obsidian). */
+  --oria-tabs-track-bg: rgba(255, 255, 255, 0.025);
+  --oria-tabs-track-border: transparent;
+  --oria-tabs-thumb-bg: rgba(255, 255, 255, 0.07);
+  --oria-tabs-thumb-shadow: none;
+  --oria-tabs-text: #8b93a3;
+  --oria-tabs-text-hover: #d0d6e2;
+  --oria-tabs-text-active: var(--oria-text-primary);
+}
+
+/* System-matched Dark Mode (data-mode="auto" + macOS/OS Dark Mode). */
+@media (prefers-color-scheme: dark) {
+  :root[data-mode='auto'] {
+    color-scheme: dark;
+    --oria-companion-ambient-mix: 30%;
+    --oria-chief-portrait-sheen: var(--oria-chief-portrait-dark-sheen);
+    --oria-sidebar-thread-hover: rgba(255, 255, 255, 0.04);
+    --oria-sidebar-thread-active: rgba(255, 255, 255, 0.07);
+
+    --oria-accent-teal: #30887d;
+    --oria-accent-teal-soft: #4d9a8e;
+    --oria-accent-emerald: #34d399;
+    --oria-accent-cyan: #38bdf8;
+    --oria-accent: #d6dce6;
+    --oria-accent-fg: #0b0d10;
+    --oria-accent-hover: #e4e4e7;
+    --oria-accent-secondary: #7fb3ff;
+    --oria-active-item-bg: linear-gradient(
+      95deg,
+      rgba(244, 244, 245, 0.1) 0%,
+      rgba(255, 255, 255, 0.045) 58%,
+      rgba(255, 255, 255, 0.015) 100%
+    );
+    --oria-active-item-border: rgba(244, 244, 245, 0.22);
+    --oria-active-item-shadow:
+      0 6px 20px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --oria-aurora-workbench: none;
+    --oria-aurora-bot: none;
+
+    --oria-border-hairline: rgba(255, 255, 255, 0.04);
+    --oria-border-subtle: rgba(255, 255, 255, 0.068);
+    --oria-border-accent: rgba(244, 244, 245, 0.22);
+    --oria-blur-glass: blur(22px) saturate(150%);
+    --oria-composer-border: rgba(255, 255, 255, 0.07);
+    --oria-composer-cradle-border: rgba(255, 255, 255, 0.05);
+    --oria-scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --oria-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
+    /* Neutral control surfaces and status semantics shared by Workbench and Bots. */
+    --oria-control-bg: rgba(255, 255, 255, 0.05);
+    --oria-control-hover: rgba(255, 255, 255, 0.1);
+    --oria-status-warning: #d69e2e;
+    --oria-status-danger: #fa423e;
+    --oria-status-success: #34d399;
+    --oria-surface-subtle: var(--oria-control-bg);
+    --oria-accent-muted: hsl(from var(--oria-accent) h s l / 0.12);
+    --oria-green: var(--oria-accent-emerald);
+    --oria-green-muted: hsl(from var(--oria-green) h s l / 0.12);
+    --oria-yellow: #fbbf24;
+    --oria-yellow-muted: hsl(from var(--oria-yellow) h s l / 0.12);
+    --oria-red: #fca5a5;
+    --oria-red-muted: hsl(from var(--oria-red) h s l / 0.12);
+
+    /* Bot semantic aliases with no root palette counterpart (dark values). */
+    --oria-text-error-bot: #ef4444;
+
+    --oria-tabs-track-bg: rgba(255, 255, 255, 0.025);
+    --oria-tabs-track-border: transparent;
+    --oria-tabs-thumb-bg: rgba(255, 255, 255, 0.07);
+    --oria-tabs-thumb-shadow: none;
+    --oria-tabs-text: #8b93a3;
+    --oria-tabs-text-hover: #d0d6e2;
+    --oria-tabs-text-active: var(--oria-text-primary);
+  }
+}
+
+/* Swatches preview the same mineral colors the renderer applies for each scheme. */
+:root[data-accent-preset='graphite'],
+[data-accent-option='graphite'] {
+  --oria-accent: light-dark(#525966, #9ea4b0);
+  --oria-accent-fg: light-dark(#fafafa, #0b0d10);
+  --oria-accent-hover: light-dark(#424954, #b0b6c1);
+}
+
+:root[data-accent-preset='ocean'],
+[data-accent-option='ocean'] {
+  --oria-accent: light-dark(#456180, #7b9ec9);
+  --oria-accent-fg: light-dark(#fafafa, #0b0d10);
+  --oria-accent-hover: light-dark(#384f6a, #90afd4);
+}
+
+:root[data-accent-preset='teal'],
+[data-accent-option='teal'] {
+  --oria-accent: light-dark(#45665c, #7aa397);
+  --oria-accent-fg: light-dark(#fafafa, #0b0d10);
+  --oria-accent-hover: light-dark(#3a554d, #90b3a9);
+}
+
+:root[data-accent-preset='amber'],
+[data-accent-option='amber'] {
+  --oria-accent: light-dark(#7e525f, #c8919f);
+  --oria-accent-fg: light-dark(#fafafa, #0b0d10);
+  --oria-accent-hover: light-dark(#69454f, #d4a4b0);
+}
+
+:root[data-accent-preset='violet'],
+[data-accent-option='violet'] {
+  --oria-accent: light-dark(#635678, #9f93bd);
+  --oria-accent-fg: light-dark(#fafafa, #0b0d10);
+  --oria-accent-hover: light-dark(#534763, #b0a5ca);
+}
+
+:root {
+  --oria-surface-user-bubble: light-dark(
+    color-mix(in srgb, var(--oria-surface-card) 92%, var(--oria-text-primary)),
+    color-mix(in srgb, var(--oria-text-primary) 5%, transparent)
+  );
+  --oria-surface-assistant-bubble: light-dark(var(--oria-surface-card), transparent);
+
+  --oria-text-primary: var(--oria-brand-text-primary);
+  --oria-text-body-tone: color-mix(
+    in srgb,
+    var(--oria-brand-text-primary) 65%,
+    var(--oria-brand-text-secondary)
+  );
+  --oria-text-secondary: var(--oria-brand-text-secondary);
+  --oria-text-muted: color-mix(
+    in srgb,
+    var(--oria-brand-text-secondary) 80%,
+    var(--oria-surface-canvas)
+  );
+  --oria-text-faint: color-mix(
+    in srgb,
+    var(--oria-brand-text-secondary) 65%,
+    var(--oria-surface-canvas)
+  );
+
+  --oria-cta-bg: light-dark(rgba(15, 23, 42, 0.055), rgba(255, 255, 255, 0.055));
+  --oria-cta-hover: light-dark(rgba(15, 23, 42, 0.1), rgba(255, 255, 255, 0.1));
+  --oria-cta-border: light-dark(rgba(15, 23, 42, 0.11), rgba(255, 255, 255, 0.1));
+  --oria-cta-fg: light-dark(#2d3440, #c4cbd6);
+  --oria-cta-hover-fg: light-dark(#1a202c, #dce2ec);
+  --oria-composer-voice-bg: light-dark(rgba(22, 29, 35, 0.08), #202734);
+  --oria-composer-voice-border: light-dark(transparent, rgba(255, 255, 255, 0.08));
+  --oria-composer-voice-fg: light-dark(#485460, #b8c0ce);
+
+  --oria-toggle-checked-bg: light-dark(#2f3742, #4b586e);
+  --oria-toggle-checked-border: color-mix(
+    in srgb,
+    var(--oria-toggle-checked-bg) 80%,
+    var(--oria-toggle-thumb-checked)
+  );
+  --oria-toggle-thumb-checked: light-dark(#f4f6f8, #dde2ea);
+  --oria-toggle-thumb-unchecked: light-dark(#5e6b78, #8d96a6);
+}
+
+:root:is(
+  [data-accent-preset='ocean'],
+  [data-accent-preset='teal'],
+  [data-accent-preset='amber'],
+  [data-accent-preset='violet']
+) {
+  --oria-toggle-checked-bg: color-mix(
+    in srgb,
+    var(--oria-accent) 35%,
+    light-dark(#2f3742, #353e50)
+  );
+}
+
+:root[data-text-contrast='soft'] {
+  --oria-text-primary: color-mix(
+    in srgb,
+    var(--oria-brand-text-primary) 55%,
+    var(--oria-brand-text-secondary)
+  );
+  --oria-text-body-tone: color-mix(
+    in srgb,
+    var(--oria-brand-text-primary) 25%,
+    var(--oria-brand-text-secondary)
+  );
+  --oria-text-secondary: color-mix(
+    in srgb,
+    var(--oria-brand-text-secondary) 92%,
+    var(--oria-surface-canvas)
+  );
+  --oria-text-muted: color-mix(
+    in srgb,
+    var(--oria-brand-text-secondary) 76%,
+    var(--oria-surface-canvas)
+  );
+  --oria-text-faint: color-mix(
+    in srgb,
+    var(--oria-brand-text-secondary) 62%,
+    var(--oria-surface-canvas)
+  );
+}
+
+/* Unified interactive card geometry & surface tokens (shared by Bot & Workbench). */
+:root {
+  --oria-card-radius: var(--oria-radius-md, 12px);
+  --oria-card-radius-inner: 8px;
+  --oria-card-radius-control: 6px;
+  --oria-card-padding: 12px 16px;
+  --oria-card-surface: var(--oria-surface-card);
+  --oria-card-border: var(--oria-border-subtle);
+  --oria-card-border-hover: color-mix(in srgb, var(--oria-border), var(--oria-text-primary) 10%);
+  --oria-card-action-height: 28px;
+  --oria-card-icon-badge-size: 28px;
+  --oria-card-icon-badge-radius: 7px;
+  /* Neutral, restrained focus tokens shared by inputs, selects, menus, and buttons. */
+  --oria-focus-border: var(--oria-border-accent);
+  --oria-focus-outline: color-mix(in srgb, var(--oria-text-primary) 26%, transparent);
+}

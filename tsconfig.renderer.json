@@ -1,0 +1,43 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "@electron/*": ["./electron/*"]
+    },
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.renderer.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*",
+    "electron/shared/desktop-preferences.ts",
+    "electron/shared/oria-self-awareness.ts",
+    "electron/shared/oria-output-guidance.ts",
+    "electron/shared/cli-routing.ts",
+    "electron/shared/connector-snapshot.ts",
+    "electron/shared/bot-task-ledger.ts",
+    "electron/shared/bot-goals.ts",
+    "electron/shared/secret-vault.ts",
+    "electron/shared/sentry-data-collection.ts",
+    "electron/modules/bot-task-ledger/types.ts",
+    "electron/shared/oria-initialization.ts",
+    "electron/shared/oria-core-ipc-protocol.ts",
+    "electron/shared/startup-budgets.ts",
+    "electron/shared/rpe-workflow.ts",
+    "electron/shared/rsi.ts",
+    "electron/shared/shared-desktop.ts",
+    "electron/shared/companion-screen.ts",
+    "electron/shared/companion.ts",
+    "electron/shared/ssh-identity-path.ts",
+    "electron/shared/ssh-terminal.ts",
+    "electron/shared/voiceTranscriptionEndpoint.ts",
+    "electron/shared/cache-telemetry.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="信封">
+  <defs>
+    <linearGradient id="desk-letter-paper" gradientUnits="userSpaceOnUse" x1="50" y1="90" x2="189" y2="166">
+      <stop stop-color="#f2e9dc"/>
+      <stop offset=".57" stop-color="#e2d7c7"/>
+      <stop offset="1" stop-color="#cfc2b0"/>
+    </linearGradient>
+    <linearGradient id="desk-letter-edge" gradientUnits="userSpaceOnUse" x1="46" y1="157" x2="193" y2="178">
+      <stop stop-color="#e3d7c6"/>
+      <stop offset=".57" stop-color="#cfc2b0"/>
+      <stop offset="1" stop-color="#bcae9b"/>
+    </linearGradient>
+    <linearGradient id="desk-letter-front" gradientUnits="userSpaceOnUse" x1="81" y1="125" x2="168" y2="182">
+      <stop stop-color="#f8f0e4"/>
+      <stop offset=".58" stop-color="#ece2d4"/>
+      <stop offset="1" stop-color="#dfd2c1"/>
+    </linearGradient>
+    <linearGradient id="desk-letter-flap" gradientUnits="userSpaceOnUse" x1="84" y1="75" x2="131" y2="130">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".62" stop-color="#faf3e7"/>
+      <stop offset="1" stop-color="#ede3d4"/>
+    </linearGradient>
+    <linearGradient id="desk-letter-flap-edge" gradientUnits="userSpaceOnUse" x1="55" y1="90" x2="174" y2="122">
+      <stop stop-color="#e6daca"/>
+      <stop offset="1" stop-color="#c9bcaa"/>
+    </linearGradient>
+    <radialGradient id="desk-letter-shadow">
+      <stop stop-color="#0e0d0d" stop-opacity=".63"/>
+      <stop offset="1" stop-color="#0e0d0d" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="desk-letter-pocket" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#desk-letter-edge)"/>
+      <path d="M34 74 H200 L199 162 Q199 171 189 172 Q118 177 46 174 Q36 174 34 164 Z" fill="url(#desk-letter-paper)"/>
+      <path d="M44 82 Q120 79 197 83 Q169 100 128 123 Q120 128 112 123 Z" fill="#bfb09e"/>
+      <path d="M35 165 C61 150 88 132 109 120 Q118 115 130 120 C151 132 179 151 199 162 Q199 171 189 172 Q118 177 46 174 Q38 174 35 169 Z" fill="url(#desk-letter-front)"/>
+    </pattern>
+    <pattern id="desk-letter-fold" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#desk-letter-flap-edge)"/>
+      <path d="M32 74 H207 V84 C181 96 148 113 128 124 Q120 128 112 124 C91 113 60 94 32 83 Z" fill="url(#desk-letter-flap)"/>
+    </pattern>
+  </defs>
+  <ellipse class="contact" cx="109" cy="183" rx="75" ry="8" fill="url(#desk-letter-shadow)"/>
+  <g class="body">
+    <g transform="rotate(-6 120 130)">
+      <path d="M47 76 Q116 74 192 77 Q204 78 205 91 L204 165 Q204 177 192 178 Q122 183 48 179 Q35 179 35 166 L35 89 Q35 78 47 76 Z" fill="url(#desk-letter-pocket)"/>
+      <path class="letter-flap" d="M35.6 85 Q37 77 47 76 Q116 74 192 77 Q201 77.8 204 85.5 C184 97 151 116 129 128 Q120 133 111 128 C90 115 58 96 35.6 85 Z" fill="url(#desk-letter-fold)"/>
+      <g class="gaze" fill="#49453f">
+        <ellipse cx="109" cy="148" rx="5.8" ry="6.4"/>
+        <ellipse cx="137" cy="150" rx="5.8" ry="6.4"/>
+      </g>
+    </g>
+  </g>
+</svg>

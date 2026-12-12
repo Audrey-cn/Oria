@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="小云">
+  <defs>
+    <radialGradient id="sky-cloud-stone" gradientUnits="userSpaceOnUse" cx="82" cy="89" r="138">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".54" stop-color="#f6efe4"/>
+      <stop offset="1" stop-color="#dfd5c6"/>
+    </radialGradient>
+    <linearGradient id="sky-cloud-underside" gradientUnits="userSpaceOnUse" x1="57" y1="135" x2="170" y2="184">
+      <stop stop-color="#e5dac9"/>
+      <stop offset=".58" stop-color="#d0c3b2"/>
+      <stop offset="1" stop-color="#b7aa98"/>
+    </linearGradient>
+    <pattern id="sky-cloud-finish" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#sky-cloud-underside)"/>
+      <path fill="url(#sky-cloud-stone)" d="M29 69 H211 L212 105 L178 105
+        C192 109 199 120 197 133 C195 149 185 158 167 162
+        C145 167 98 169 70 166 C50 164 38 156 32 141 Z"/>
+    </pattern>
+    <radialGradient id="sky-cloud-shadow">
+      <stop stop-color="#090b0c" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#090b0c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse class="contact" cx="123" cy="178" rx="71" ry="9" fill="url(#sky-cloud-shadow)"/>
+  <g class="body">
+    <path fill="url(#sky-cloud-finish)" d="M34 138
+      C35 117 51 101 72 104 Q77 104 81 106
+      C89 87 103 75 122 75 C143 74 159 88 165 108
+      C185 103 203 116 206 135 C210 154 197 171 178 174
+      C153 178 89 179 65 175 C45 172 32 159 34 138Z"/>
+    <path fill="url(#sky-cloud-finish)" d="M34 144
+      C39 160 49 169 67 170 C94 172 150 172 174 167
+      C193 163 204 149 204 128 C212 151 199 171 178 174
+      C153 178 89 179 65 175 C46 172 35 160 34 144Z"/>
+    <g class="gaze" fill="#41423e">
+      <ellipse cx="102" cy="138" rx="5.7" ry="5.6"/>
+      <ellipse cx="138" cy="136" rx="5.6" ry="5.4"/>
+    </g>
+  </g>
+</svg>

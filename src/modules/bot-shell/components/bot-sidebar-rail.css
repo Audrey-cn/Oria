@@ -1,0 +1,58 @@
+/* DS Bot-grade collapsed 86px orb rail — wave 15B */
+
+/* Use the spring-shape easing variable for the collapse/expand transition. */
+.bot-rail {
+  transition:
+    width 350ms var(--spring-shape, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    min-width 350ms var(--spring-shape, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    max-width 350ms var(--spring-shape, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    flex-basis 350ms var(--spring-shape, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+/* Routine lifecycle rows — quiet DS Bot hairline separator, no heavy stacked boxes. */
+.bot-info-card[data-routine-lifecycle-row],
+[data-routine-lifecycle-row] {
+  padding: 10px 2px;
+  border: none;
+  border-bottom: 0.5px solid var(--oria-border-subtle, rgba(255, 255, 255, 0.08));
+  border-radius: 0;
+  background: transparent;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.bot-info-card[data-routine-lifecycle-row]:last-child,
+[data-routine-lifecycle-row]:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+/* Lifecycle status pills */
+[data-routine-state] {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+[data-routine-state='running'] {
+  background: var(--oria-accent-muted, rgba(99, 102, 241, 0.15));
+  color: var(--oria-accent, #6366f1);
+}
+
+[data-routine-state='active'] {
+  background: var(--oria-green-muted, rgba(34, 197, 94, 0.1));
+  color: var(--oria-green, #22c55e);
+}
+
+[data-routine-state='paused'] {
+  background: var(--oria-yellow-muted, rgba(234, 179, 8, 0.1));
+  color: var(--oria-yellow, #eab308);
+}
+
+[data-routine-state='error'] {
+  background: var(--oria-red-muted, rgba(239, 68, 68, 0.1));
+  color: var(--oria-red, #ef4444);
+}

@@ -1,0 +1,582 @@
+/*
+ * Task inbox, delivery card, timeline and the conversation task strip.
+ * Only repository --oria-* tokens are used (see src/index.css and
+ * src/styles/obsidian-tokens.css); tints are derived with color-mix so both
+ * Obsidian Dark and Alabaster Light stay readable.
+ */
+.bot-task-panel,
+.bot-task-drawer,
+.bot-task-strip {
+  --bot-task-glass: color-mix(in srgb, var(--oria-surface-floating) 82%, transparent);
+  --bot-task-highlight: color-mix(in srgb, var(--oria-text-primary) 10%, transparent);
+  --bot-task-warm: var(--oria-status-warning);
+}
+
+/* Monochrome count pills; amber is reserved for the awaiting-approval dot. */
+.bot-task-entry-badge,
+.bot-task-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: var(--oria-radius-pill);
+  background: color-mix(in srgb, var(--oria-text-primary) 12%, transparent);
+  color: var(--oria-text-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.bot-task-count {
+  margin-left: 6px;
+}
+.bot-task-count[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.bot-task-count-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--oria-status-warning);
+}
+
+.bot-task-drawer {
+  padding: 0;
+  overflow: hidden;
+  animation: bot-task-drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bot-task-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bot-task-drawer button,
+.bot-task-panel button,
+.bot-task-card button,
+.bot-task-strip button {
+  padding: 4px 10px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-sm);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.bot-task-drawer button:hover:not(:disabled),
+.bot-task-panel button:hover:not(:disabled),
+.bot-task-card button:hover:not(:disabled),
+.bot-task-strip button:hover:not(:disabled) {
+  border-color: var(--oria-border-accent);
+  background: var(--oria-surface-card-hover);
+}
+
+.bot-task-drawer button:disabled,
+.bot-task-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bot-task-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bot-task-tabs button {
+  display: inline-flex;
+  align-items: center;
+}
+
+.bot-task-tabs [aria-selected='true'] {
+  border-color: var(--oria-border-accent);
+  background: var(--oria-active-item-bg);
+}
+
+.bot-task-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--oria-text-secondary);
+  animation: bot-task-fade-up 180ms ease;
+}
+
+.bot-task-form-body select,
+.bot-task-form-body textarea {
+  width: 100%;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-sm);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-primary);
+}
+
+.bot-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-md);
+  background: var(--oria-surface-card);
+  box-shadow: inset 0 1px 0 var(--bot-task-highlight);
+  animation: bot-task-fade-up 200ms ease;
+}
+
+.bot-task-card .bot-task-review-action {
+  height: var(--oria-card-action-height);
+  border-radius: var(--oria-card-radius-control);
+  border-color: var(--oria-border-accent);
+}
+
+.bot-task-card > .bot-turn--assistant {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bot-task-card:hover {
+  border-color: var(--oria-border-accent);
+}
+.bot-drawer .bot-task-card {
+  animation: none;
+}
+
+.bot-task-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bot-task-card-head h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.bot-task-badges,
+.bot-task-actions,
+.bot-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.bot-task-badge {
+  padding: 1px 8px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-secondary);
+  font-size: 11px;
+}
+
+.bot-task-badge[data-status='failed'],
+.bot-task-badge[data-verification='failed'] {
+  color: var(--oria-text-error-bot);
+}
+
+.bot-task-badge[data-verification='verified'] {
+  border-color: var(--oria-green);
+}
+
+.bot-task-badge[data-status='awaiting_approval'],
+.bot-task-badge[data-verification='awaiting_confirmation'],
+.bot-task-badge[data-verification='confirmed'],
+.bot-task-badge[data-verification='pending'] {
+  border-color: color-mix(in srgb, var(--oria-status-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--oria-status-warning) 14%, transparent);
+  color: var(--oria-text-primary);
+}
+
+.bot-task-summary {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Plain-language check line: badge + one readable sentence. */
+.bot-task-verification {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+}
+
+/* Backend, duration and usage live here so the card face stays plain. */
+.bot-task-details {
+  color: var(--oria-text-muted);
+  font-size: 12px;
+}
+
+.bot-task-details summary {
+  width: fit-content;
+  border-radius: var(--oria-card-radius-control);
+  color: var(--oria-text-secondary);
+  cursor: pointer;
+}
+
+.bot-task-details summary:focus-visible {
+  outline: 1px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+
+.bot-task-details .bot-task-meta {
+  margin-top: 6px;
+}
+
+.bot-task-artifacts {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+}
+
+.bot-task-meta,
+.bot-task-muted {
+  color: var(--oria-text-muted);
+  font-size: 12px;
+}
+
+.bot-task-artifacts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.bot-task-artifact-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--oria-card-action-height, 28px);
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bot-task-artifact-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bot-project-web-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--oria-card-action-height, 28px);
+}
+
+.bot-project-web-preview-open {
+  border: 1px solid var(--oria-card-border, var(--oria-border-subtle)) !important;
+  border-radius: var(--oria-card-radius-control, 6px);
+  padding: 0 8px !important;
+  min-height: var(--oria-card-action-height, 28px);
+  text-decoration: none !important;
+}
+
+.bot-project-web-preview-open:hover:not(:disabled) {
+  border-color: var(--oria-card-border-hover, var(--oria-border));
+  text-decoration: none !important;
+}
+
+.bot-project-web-preview-open:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.bot-project-web-preview-note {
+  color: var(--oria-text-muted);
+  font-size: 11px;
+}
+
+.bot-glass-modal.bot-project-web-preview {
+  width: min(1440px, 100%);
+  height: calc(100dvh - 56px);
+  max-height: none;
+}
+.bot-project-web-preview .bot-modal-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 8px;
+}
+.bot-project-web-preview .bot-modal-button {
+  align-self: flex-end;
+}
+
+.bot-project-web-preview-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: var(--oria-card-radius-inner, 8px);
+  overflow: hidden;
+}
+
+.bot-task-artifact-path {
+  overflow-wrap: anywhere;
+}
+
+.bot-task-artifact-blocked code,
+.bot-task-artifact-path {
+  display: block;
+  font-size: 11px;
+  color: var(--oria-text-secondary);
+}
+
+.bot-task-artifact-blocked .bot-task-badge {
+  margin-right: 6px;
+}
+
+.bot-task-warning {
+  margin: 0;
+  color: var(--oria-text-error-bot);
+  font-size: 12px;
+}
+
+.bot-task-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  animation: bot-task-fade-up 180ms ease;
+}
+
+.bot-task-timeline-item {
+  display: flex;
+  gap: 8px;
+}
+
+.bot-task-timeline-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--oria-text-muted);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--oria-text-primary) 10%, transparent);
+  flex: none;
+}
+
+.bot-task-timeline-head {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.bot-task-timeline-head time,
+.bot-task-timeline-detail {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font-size: 11px;
+}
+
+/* Conversation-anchored task strip and the lightweight task-mode capsule. */
+.bot-task-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 auto 8px;
+  padding: 8px 10px;
+  width: min(760px, 100%);
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-md);
+  background: var(--bot-task-glass);
+  box-shadow: inset 0 1px 0 var(--bot-task-highlight);
+  -webkit-backdrop-filter: var(--oria-blur-glass);
+  backdrop-filter: var(--oria-blur-glass);
+  color: var(--oria-text-primary);
+  font-size: 12px;
+  animation: bot-task-fade-up 200ms ease;
+}
+
+.bot-task-strip[data-attention='true'] {
+  border-color: color-mix(in srgb, var(--oria-status-warning) 45%, transparent);
+}
+
+.bot-task-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bot-task-strip-list {
+  display: flex;
+  max-height: 132px;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.bot-task-strip-list:has(.bot-task-strip-item--expanded) {
+  max-height: min(35vh, 320px);
+}
+.bot-task-strip-list > .bot-task-strip-item {
+  flex-shrink: 0;
+}
+.bot-task-strip-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bot-task-strip-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-task-notice {
+  margin: 0 auto 8px;
+  padding: 6px 12px;
+  width: min(760px, 100%);
+  border: 1px solid var(--oria-border-accent);
+  border-radius: var(--oria-radius-md);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-primary);
+  font-size: 12px;
+  animation: bot-task-fade-up 180ms ease;
+}
+
+.bot-task-mode {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-surface-card);
+}
+
+.bot-task-mode button {
+  padding: 2px 9px;
+  border: 0;
+  border-radius: var(--oria-radius-pill);
+  background: transparent;
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.bot-task-mode button[aria-checked='true'] {
+  background: var(--oria-active-item-bg);
+  color: var(--oria-text-primary);
+}
+
+.bot-info-dirty-banner {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--oria-status-warning) 45%, transparent);
+  border-radius: var(--oria-radius-sm);
+  background: color-mix(in srgb, var(--oria-status-warning) 12%, transparent);
+  color: var(--oria-text-primary);
+  font-size: 12px;
+}
+
+@keyframes bot-task-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes bot-task-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-task-drawer,
+  .bot-task-card,
+  .bot-task-strip,
+  .bot-task-notice,
+  .bot-task-timeline,
+  .bot-task-form-body {
+    animation: none;
+  }
+  .bot-task-mode button,
+  .bot-task-drawer button,
+  .bot-task-panel button,
+  .bot-task-card button,
+  .bot-task-strip button {
+    transition: none;
+  }
+}
+
+.bot-composer-tools {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 6px;
+}
+
+.bot-task-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Global inbox: wider centered glass surface in the shared modal family. */
+.bot-glass-modal.bot-task-inbox-modal {
+  width: 92vw;
+  max-width: 620px;
+}
+
+/* Task titles act as quiet jump links, not button pills. */
+.bot-task-panel button.bot-task-jump,
+.bot-task-panel button.bot-task-jump:hover:not(:disabled),
+.bot-task-card button.bot-task-jump,
+.bot-task-card button.bot-task-jump:hover:not(:disabled) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  text-align: left;
+}
+.bot-task-panel button.bot-task-jump:hover:not(:disabled),
+.bot-task-card button.bot-task-jump:hover:not(:disabled) {
+  text-decoration: underline;
+}

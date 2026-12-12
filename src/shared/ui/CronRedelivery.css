@@ -1,0 +1,77 @@
+/* Saved-result redelivery block for cron job details. Geometry and tokens
+ * follow docs/BOT-CARD-DESIGN-SPEC.md: 8px rhythm, 10px radius, muted captions. */
+.cron-redelivery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-default, rgba(127, 127, 127, 0.28));
+  border-radius: 10px;
+  background: var(--surface-raised, rgba(127, 127, 127, 0.06));
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cron-redelivery-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cron-redelivery-title {
+  font-weight: 600;
+}
+
+.cron-redelivery-refresh,
+.cron-redelivery-start,
+.cron-redelivery-cancel,
+.cron-redelivery-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default, rgba(127, 127, 127, 0.35));
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.cron-redelivery-send {
+  border-color: var(--accent-default, #4c7dff);
+  color: var(--accent-default, #4c7dff);
+}
+
+.cron-redelivery-refresh:disabled,
+.cron-redelivery-start:disabled,
+.cron-redelivery-cancel:disabled,
+.cron-redelivery-send:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cron-redelivery-target,
+.cron-redelivery-state,
+.cron-redelivery-note,
+.cron-redelivery-none {
+  margin: 0;
+  color: var(--text-muted, rgba(127, 127, 127, 0.95));
+}
+
+.cron-redelivery-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cron-redelivery-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cron-redelivery-actions {
+  display: flex;
+  gap: 8px;
+}

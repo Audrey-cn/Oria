@@ -1,0 +1,25 @@
+.oria-home-dive-arrival {
+  animation: oria-home-dive 460ms ease-in-out both;
+}
+@keyframes oria-home-dive {
+  0% {
+    transform: scale(0.92) translateY(4px) rotate(0deg);
+  }
+  22% {
+    transform: scale(1.04) translateY(-2px) rotate(-7deg);
+  }
+  48% {
+    transform: scale(1.01) translateY(0) rotate(6deg);
+  }
+  74% {
+    transform: scale(1) translateY(0) rotate(-2.5deg);
+  }
+  100% {
+    transform: scale(1) translateY(0) rotate(0deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oria-home-dive-arrival {
+    animation: none;
+  }
+}

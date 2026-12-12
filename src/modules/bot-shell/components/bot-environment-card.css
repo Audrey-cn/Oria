@@ -1,0 +1,708 @@
+.bot-env {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--oria-text-primary);
+}
+
+.bot-env-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-md);
+  background: var(--oria-surface-card);
+}
+
+.bot-env-card-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--oria-radius-sm);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.bot-env-card-copy:not(button) {
+  cursor: default;
+}
+.bot-env[aria-busy='true'] .bot-env-card-copy {
+  visibility: hidden;
+}
+.bot-env-card-copy:hover:enabled {
+  background: var(--oria-control-hover);
+}
+.bot-env-card-settings-trigger,
+.bot-env-active-remove,
+.bot-env-sleep {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 5px;
+  border: 0;
+  border-radius: var(--oria-radius-sm);
+  color: var(--oria-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.bot-env-card-settings-trigger {
+  margin-inline-start: auto;
+}
+.bot-env-card-settings-trigger:hover:enabled,
+.bot-env-active-remove:hover:enabled,
+.bot-env-sleep:hover:enabled {
+  background: var(--oria-control-hover);
+}
+.bot-env-sleep {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-start: 5px;
+  background: var(--oria-surface-floating);
+}
+.bot-env-preview-stack {
+  display: grid;
+  min-width: 0;
+}
+.bot-env-preview-stack > * {
+  grid-area: 1 / 1;
+}
+.bot-env-live {
+  position: relative;
+  min-width: 0;
+}
+
+.bot-env-card-title,
+.bot-env-card-sub {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bot-env-card-title {
+  font-size: var(--oria-text-ui);
+  line-height: var(--oria-text-ui-lh);
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.bot-env-card-sub,
+.bot-env-message,
+.bot-env-workspace,
+.bot-env-host-copy small,
+.bot-env-modal p {
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  line-height: var(--oria-text-caption-lh);
+}
+
+.bot-env-card-copy .bot-env-card-sub {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-control-bg);
+  white-space: nowrap;
+}
+
+.bot-env-card-preview {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  box-sizing: border-box;
+  place-items: center;
+  width: 100%;
+  min-height: 164px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--oria-border-accent);
+  border-radius: var(--oria-radius-sm);
+  background:
+    radial-gradient(
+      ellipse at 72% 22%,
+      color-mix(in srgb, var(--oria-accent) 35%, transparent),
+      transparent 55%
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--oria-surface-elevated) 75%, var(--oria-accent)) 0%,
+      var(--oria-surface-canvas) 65%,
+      var(--oria-surface-elevated) 100%
+    );
+  color: var(--oria-text-secondary);
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.bot-env .bot-env-card-standby:disabled {
+  /* Configuration reads disable the action, while the preview keeps its pixels. */
+  opacity: 1;
+}
+.bot-env-card-standby[data-visible='false'] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.bot-env-card-standby::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--oria-text-primary) 13%, transparent) 0%,
+    color-mix(in srgb, var(--oria-text-primary) 4%, transparent) 48%,
+    color-mix(in srgb, var(--oria-surface-canvas) 16%, transparent) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--oria-text-primary) 24%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--oria-text-primary) 7%, transparent);
+  -webkit-backdrop-filter: blur(7px) saturate(155%) brightness(1.08);
+  backdrop-filter: blur(7px) saturate(155%) brightness(1.08);
+  pointer-events: none;
+}
+
+.bot-env-card-standby::before {
+  content: '';
+  z-index: 1;
+}
+
+.bot-env-standby-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(135deg, #27384d 0%, #1c2838 55%, #2f435a 100%);
+  pointer-events: none;
+}
+.bot-env-standby-backdrop img,
+.bot-env-standby-silhouette,
+.bot-desktop-mini-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bot-desktop-mini-poster {
+  pointer-events: none;
+}
+.bot-env-standby-backdrop img {
+  opacity: 1;
+  filter: saturate(1.16) contrast(1.04) brightness(1.08);
+  transform: scale(1.04);
+}
+.bot-env-standby-silhouette {
+  pointer-events: none;
+  background: linear-gradient(145deg, rgb(48 53 62 / 0.94), rgb(27 31 39 / 0.96));
+}
+.bot-env-card-standby > :not(.bot-env-standby-backdrop) {
+  position: relative;
+  z-index: 2;
+}
+
+.bot-env-card-play {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--oria-text-primary) 24%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--oria-surface-floating) 65%, transparent);
+  color: var(--oria-text-primary);
+  box-shadow:
+    0 4px 14px color-mix(in srgb, var(--oria-surface-canvas) 45%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--oria-text-primary) 15%, transparent);
+}
+
+.bot-env-card-play svg {
+  transform: translateX(1px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-env-card-play {
+    transition: transform 160ms ease;
+  }
+  .bot-env-card-standby:hover:enabled .bot-env-card-play {
+    transform: scale(1.06);
+  }
+}
+
+.bot-env-card-preview:hover:enabled {
+  border-color: var(--oria-text-secondary);
+}
+
+.bot-env-devices,
+.bot-env-discovery,
+.bot-env-fields,
+.bot-env-hosts,
+.bot-env-modal .bot-modal-content {
+  display: grid;
+  min-width: 0;
+}
+
+.bot-env-footer,
+.bot-env-link,
+.bot-env-route,
+.bot-env-host,
+.bot-env-actions {
+  display: flex;
+  align-items: center;
+}
+
+.bot-env-workspace {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-env-footer,
+.bot-env-link,
+.bot-env-remove {
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oria-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bot-env-footer,
+.bot-env-link {
+  justify-self: start;
+  min-height: 28px;
+  gap: 5px;
+  padding: 3px 5px;
+  font-size: var(--oria-text-caption);
+}
+
+.bot-env-workspace,
+.bot-env-message {
+  margin: 0;
+  padding-inline: 3px;
+}
+
+.bot-env-message[role='alert'],
+.bot-env-modal .bot-env-message[role='alert'],
+.bot-env-remove {
+  color: var(--oria-red);
+}
+
+.bot-env :is(button, summary):focus-visible,
+.bot-env-modal :is(button, summary, input, pre):focus-visible {
+  outline: 2px solid var(--oria-text-primary);
+  outline-offset: 2px;
+}
+
+.bot-env :is(.bot-env-footer, .bot-env-link):hover:enabled,
+.bot-env-modal :is(.bot-env-host, .bot-env-link, .bot-env-remove):hover:enabled {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+
+.bot-env :is(button:disabled),
+.bot-env-modal :is(button:disabled, input:disabled) {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.bot-env-modal .bot-modal-content {
+  gap: 16px;
+}
+
+.bot-env-modal h3,
+.bot-env-modal p {
+  margin: 0;
+}
+
+.bot-env-modal h3 {
+  font-size: var(--oria-text-ui);
+  line-height: var(--oria-text-ui-lh);
+}
+
+.bot-env-modal summary {
+  width: fit-content;
+  padding-block: 4px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.bot-env-discovery,
+.bot-env-screen-settings,
+.bot-env-guide {
+  display: grid;
+  gap: 7px;
+}
+
+.bot-env-screen-settings {
+  gap: 7px;
+  min-width: 0;
+}
+
+.bot-env-active-heading,
+.bot-env-active-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bot-env-active-heading {
+  min-width: 0;
+}
+.bot-env-active-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.bot-env-active-copy small {
+  color: var(--oria-text-secondary);
+  font: var(--oria-text-caption)/var(--oria-text-caption-lh) var(--oria-font-mono);
+}
+.bot-env-active-name,
+.bot-env-scope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.bot-env-scope {
+  padding: 1px 6px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-pill);
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  line-height: var(--oria-text-caption-lh);
+  white-space: nowrap;
+}
+.bot-env-status {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: var(--oria-radius-lg);
+  background: var(--oria-control-bg);
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.bot-env-status[data-state='connected'] {
+  color: var(--oria-green);
+  background: var(--oria-green-muted);
+}
+.bot-env-status[data-state='connecting'] {
+  color: var(--oria-yellow);
+  background: var(--oria-yellow-muted);
+}
+.bot-env-status[data-state='error'] {
+  color: var(--oria-red);
+  background: var(--oria-red-muted);
+}
+.bot-env-active-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bot-env-active-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-lg);
+  background: transparent;
+  color: var(--oria-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.bot-env-active-actions .bot-env-active-primary {
+  border-color: color-mix(in srgb, var(--oria-accent) 25%, transparent);
+  background: color-mix(in srgb, var(--oria-accent) 10%, transparent);
+  color: var(--oria-text-primary);
+}
+.bot-env-active-actions button:hover:enabled {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+.bot-env-active-actions .bot-env-active-remove:hover:enabled {
+  border-color: var(--oria-red);
+  background: var(--oria-red-muted);
+  color: var(--oria-red);
+}
+.bot-env-error .bot-env-link {
+  display: inline-flex;
+  color: inherit;
+  font-weight: 600;
+}
+.bot-env-modal .bot-env-error {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--oria-red) 25%, transparent);
+  border-radius: var(--oria-radius-md);
+  background: var(--oria-red-muted);
+  color: var(--oria-red);
+  overflow-wrap: anywhere;
+}
+
+.bot-env-discovery > .bot-env-hosts:empty {
+  display: none;
+}
+
+.bot-env-hosts {
+  gap: 5px;
+}
+
+.bot-env-host {
+  width: 100%;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-sm);
+  background: var(--oria-control-bg);
+  color: var(--oria-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+button.bot-env-host {
+  cursor: pointer;
+}
+
+.bot-env-host-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bot-env-online {
+  color: var(--oria-green);
+  font-size: var(--oria-text-caption);
+}
+
+.bot-env-host-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  white-space: nowrap;
+}
+
+.bot-env-offline {
+  border-radius: 999px;
+  padding: 2px 6px;
+  background: var(--oria-control-hover);
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+
+.bot-env-advanced {
+  padding-top: 8px;
+  border-top: 1px solid var(--oria-border-subtle);
+}
+
+.bot-env-fields {
+  gap: 10px;
+  margin: 0;
+  padding: 10px 0 0;
+  border: 0;
+}
+
+.bot-env-sign-in-device {
+  overflow-wrap: anywhere;
+}
+
+.bot-env-fields label:not(.bot-env-route):not(.bot-env-remember) {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--oria-text-secondary);
+}
+
+.bot-env-fields label.bot-env-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--oria-text-secondary);
+  user-select: none;
+}
+
+.bot-env-fields label.bot-env-remember input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--oria-accent);
+  cursor: pointer;
+}
+
+.bot-env-signin-actions {
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--oria-border-subtle);
+}
+
+.bot-env-signin-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bot-env-ports {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.bot-env-route {
+  gap: 8px;
+  min-height: 32px;
+  color: var(--oria-text-secondary);
+}
+
+.bot-env-route input {
+  accent-color: var(--oria-accent);
+}
+
+.bot-env-actions {
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.bot-env-primary,
+.bot-env-remove {
+  min-height: 34px;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bot-env-primary {
+  justify-self: start;
+  border: 1px solid var(--oria-cta-border);
+  border-radius: var(--oria-radius-sm);
+  background: var(--oria-cta-bg);
+  color: var(--oria-cta-fg);
+}
+
+.bot-env-primary:hover:not(:disabled) {
+  background: var(--oria-cta-hover);
+}
+
+.bot-env-guide {
+  padding: 12px;
+  border-radius: var(--oria-radius-sm);
+  background: var(--oria-control-bg);
+}
+
+.bot-env-guide ol,
+.bot-env-guide pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bot-env-guide ol {
+  padding-inline-start: 20px;
+}
+
+.bot-env-guide pre {
+  min-width: 0;
+  padding: 6px;
+  white-space: pre-wrap;
+  user-select: text;
+  font: var(--oria-text-caption)/1.5 var(--oria-font-mono);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-env-spinner {
+    animation: bot-env-spin 1s linear infinite;
+  }
+
+  @keyframes bot-env-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+
+.bot-env-discovery-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bot-env-group-switcher {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 2px;
+  margin-block-end: 6px;
+}
+
+.bot-env-group-switcher > button {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-pill);
+  color: var(--oria-text-secondary);
+  background: var(--oria-control-bg);
+  font: inherit;
+  font-size: var(--oria-text-caption);
+  line-height: var(--oria-text-caption-lh);
+  cursor: pointer;
+}
+
+.bot-env-group-switcher > button > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bot-env-group-switcher > button[aria-selected='true'] {
+  border-color: var(--oria-border-accent);
+  color: var(--oria-text-primary);
+  background: var(--oria-control-hover);
+}
+
+.bot-env-group-switcher > button:hover {
+  color: var(--oria-text-primary);
+  background: var(--oria-control-hover);
+}
+
+.bot-env-group-switcher > button:focus-visible {
+  outline: 2px solid var(--oria-text-primary);
+  outline-offset: -2px;
+}
+
+.bot-env-group-switcher > button[data-running='true']::before {
+  content: '';
+  flex: 0 0 5px;
+  height: 5px;
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-green);
+}

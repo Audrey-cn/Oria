@@ -1,0 +1,146 @@
+name: Release Multi-Platform Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release-mac:
+    name: macOS (arm64 .dmg and .zip)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: node tools/install-locked.mjs
+      - run: npm run ensure:electron
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: npm run oria-core:source:verify
+      - run: npm run oria-core:python:prepare:arm64
+      - run: npm run build
+      - run: npx electron-builder --mac dmg zip --arm64 --publish never
+      - run: npm run verify:package-runtime
+      - run: node tools/verify-release-assets.mjs mac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oria-macos-arm64
+          path: release-upload/
+          if-no-files-found: error
+
+  release-win:
+    name: Windows (x64 .exe NSIS)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: node tools/install-locked.mjs
+      - run: npm run ensure:electron
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: npm run oria-core:source:verify
+      - run: npm run oria-core:python:prepare:win-x64
+      - run: npm run build
+      - run: npx electron-builder --win nsis --x64 --config.npmRebuild=false --publish never
+      - run: npm run verify:package-runtime
+      - run: node tools/verify-release-assets.mjs windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oria-windows-x64
+          path: release-upload/
+          if-no-files-found: error
+
+  release-linux:
+    name: Linux (x64 .AppImage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: node tools/install-locked.mjs
+      - run: npm run ensure:electron
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: npm run oria-core:source:verify
+      - run: npm run oria-core:python:prepare:linux-x64
+      - run: npm run build
+      - run: npx electron-builder --linux AppImage --x64 --publish never
+      - name: Check the sandboxed desktop launcher inside the AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=("$PWD"/release/*.AppImage)
+          test "${#images[@]}" = 1
+          cd "$(mktemp -d)"
+          "${images[0]}" --appimage-extract '*.desktop'
+          entries=(squashfs-root/*.desktop)
+          test "${#entries[@]}" = 1
+          test "$(grep '^Exec=' "${entries[0]}")" = 'Exec=AppRun %U'
+      - run: npm run verify:package-runtime
+      - run: node tools/verify-release-assets.mjs linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oria-linux-x64
+          path: release-upload/
+          if-no-files-found: error
+
+  publish-draft-release:
+    name: Publish Draft GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-mac, release-win, release-linux]
+    permissions:
+      contents: write
+    concurrency:
+      group: draft-release-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Verify downloaded files and assemble release checksums
+        working-directory: release-artifacts
+        run: |
+          for platform in mac windows linux; do
+            sha256sum --check --strict "SHA256SUMS-$platform.txt"
+          done
+          cat SHA256SUMS-{mac,windows,linux}.txt > SHA256SUMS.txt
+          rm SHA256SUMS-{mac,windows,linux}.txt
+          diff <(cut -c 67- SHA256SUMS.txt | sort) <(find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort)
+      - name: Create Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          existing_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG_NAME" <<<"$existing_tags"; then
+            echo "Release $TAG_NAME already exists. Skipping draft creation."
+            exit 0
+          fi
+          gh release create "$TAG_NAME" release-artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --draft \
+            --prerelease \
+            --title "Oria $TAG_NAME" \
+            --generate-notes

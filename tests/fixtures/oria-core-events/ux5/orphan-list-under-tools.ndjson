@@ -1,0 +1,11 @@
+{"type":"message.start","session_id":"s-orphan","payload":{},"receivedAt":1}
+{"type":"message.delta","session_id":"s-orphan","payload":{"text":"好的！本轮聚焦 AI 应用优劣。\n\n1. 采集硬件概况\n2. 核对电池与散热\n3. 汇总网络与磁盘\n4. 交叉验证 AI 推理负载\n5. 整理优缺点\n6.\n7.\n1."},"receivedAt":2}
+{"type":"message.interim","session_id":"s-orphan","payload":{"text":"好的！本轮聚焦 AI 应用优劣。\n\n1. 采集硬件概况\n2. 核对电池与散热\n3. 汇总网络与磁盘\n4. 交叉验证 AI 推理负载\n5. 整理优缺点\n6.\n7.\n1.","already_streamed":true},"receivedAt":3}
+{"type":"tool.start","session_id":"s-orphan","payload":{"tool_id":"t1","name":"terminal","args_text":"uname -a"},"receivedAt":4}
+{"type":"tool.complete","session_id":"s-orphan","payload":{"tool_id":"t1","name":"terminal","duration_s":0.2,"result_text":"Linux"},"receivedAt":5}
+{"type":"tool.start","session_id":"s-orphan","payload":{"tool_id":"t2","name":"terminal","args_text":"df -h"},"receivedAt":6}
+{"type":"tool.complete","session_id":"s-orphan","payload":{"tool_id":"t2","name":"terminal","duration_s":0.2,"result_text":"/"},"receivedAt":7}
+{"type":"tool.start","session_id":"s-orphan","payload":{"tool_id":"t3","name":"terminal","args_text":"free -h"},"receivedAt":8}
+{"type":"tool.complete","session_id":"s-orphan","payload":{"tool_id":"t3","name":"terminal","duration_s":0.1,"result_text":"Mem"},"receivedAt":9}
+{"type":"message.delta","session_id":"s-orphan","payload":{"text":"6. 汇总电池信息\n7. 输出 AI 优缺点报告。"},"receivedAt":10}
+{"type":"message.complete","session_id":"s-orphan","payload":{"text":"6. 汇总电池信息\n7. 输出 AI 优缺点报告。\n\n完成。","status":"complete"},"receivedAt":11}

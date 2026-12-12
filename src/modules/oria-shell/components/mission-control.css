@@ -1,0 +1,97 @@
+.mission-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.mission-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 999px;
+  background: var(--oria-surface-floating);
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mission-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--oria-status-warning);
+}
+.mission-drawer {
+  position: absolute;
+  z-index: 100;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+  width: min(620px, 80vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 12px;
+  background: var(--oria-surface-floating);
+  color: var(--oria-text-primary);
+  box-shadow: var(--oria-active-item-shadow);
+  animation: mission-enter 160ms ease-out;
+}
+.mission-column h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.mission-card {
+  padding: 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 8px;
+  background: var(--oria-surface-canvas);
+  font-size: var(--oria-text-caption);
+}
+.mission-card strong,
+.mission-card p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mission-card p {
+  margin: 5px 0;
+  color: var(--oria-text-secondary);
+}
+.mission-card small {
+  color: var(--oria-text-muted);
+}
+.mission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.mission-actions button {
+  color: var(--oria-text-secondary);
+  cursor: pointer;
+}
+@keyframes mission-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mission-drawer {
+    animation: none;
+  }
+}

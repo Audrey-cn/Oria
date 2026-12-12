@@ -1,0 +1,7 @@
+{
+  "name": "@oria/temp-rimraf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remove literal paths tracked by the Windows packager's temp dependency",
+  "main": "index.cjs"
+}

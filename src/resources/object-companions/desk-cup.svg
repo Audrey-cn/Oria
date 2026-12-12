@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="小杯">
+  <defs>
+    <radialGradient id="desk-cup-clay" gradientUnits="userSpaceOnUse" cx="66" cy="100" r="113">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".56" stop-color="#f7efe3"/>
+      <stop offset="1" stop-color="#e0d5c5"/>
+    </radialGradient>
+    <linearGradient id="desk-cup-side" gradientUnits="userSpaceOnUse" x1="126" y1="91" x2="154" y2="175">
+      <stop stop-color="#eee5d8"/>
+      <stop offset=".63" stop-color="#dcd1c2"/>
+      <stop offset="1" stop-color="#c8bcab"/>
+    </linearGradient>
+    <linearGradient id="desk-cup-foot" gradientUnits="userSpaceOnUse" x1="44" y1="180" x2="147" y2="192">
+      <stop stop-color="#e4d9ca"/>
+      <stop offset=".62" stop-color="#d2c6b4"/>
+      <stop offset="1" stop-color="#bfb29e"/>
+    </linearGradient>
+    <linearGradient id="desk-cup-loop" gradientUnits="userSpaceOnUse" x1="168" y1="91" x2="193" y2="154">
+      <stop stop-color="#f9f1e5"/>
+      <stop offset=".4" stop-color="#e7ddcf"/>
+      <stop offset="1" stop-color="#c0b3a1"/>
+    </linearGradient>
+    <linearGradient id="desk-cup-rim" gradientUnits="userSpaceOnUse" x1="60" y1="68" x2="138" y2="96">
+      <stop stop-color="#fffaf1"/>
+      <stop offset=".6" stop-color="#f8f0e4"/>
+      <stop offset="1" stop-color="#e4d9c8"/>
+    </linearGradient>
+    <linearGradient id="desk-cup-inside" gradientUnits="userSpaceOnUse" x1="93" y1="69" x2="97" y2="89">
+      <stop stop-color="#a99b87"/>
+      <stop offset="1" stop-color="#c9bdac"/>
+    </linearGradient>
+    <linearGradient id="desk-cup-liquid" gradientUnits="userSpaceOnUse" x1="71" y1="76" x2="128" y2="93">
+      <stop stop-color="#e2d6c4"/>
+      <stop offset="1" stop-color="#cdbfaa"/>
+    </linearGradient>
+    <radialGradient id="desk-cup-shadow">
+      <stop stop-color="#0e0d0d" stop-opacity=".66"/>
+      <stop offset="1" stop-color="#0e0d0d" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="desk-cup-wall" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#desk-cup-clay)"/>
+      <path d="M143 81 C147 111 141 152 129 169 C122 180 111 186 96 190 L109 198 H163 V78 Z" fill="url(#desk-cup-side)"/>
+      <path d="M37 163 C47 179 68 185 93 186 C120 187 142 179 155 164 L158 198 H36 Z" fill="url(#desk-cup-foot)"/>
+      <path d="M31 79 C35 92 62 97 95 97 C129 97 155 90 162 81 V61 H31 Z" fill="url(#desk-cup-rim)"/>
+    </pattern>
+    <pattern id="desk-cup-opening" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#desk-cup-inside)"/>
+      <path d="M41 84 C60 74 115 72 152 81 V93 H41 Z" fill="url(#desk-cup-liquid)"/>
+    </pattern>
+  </defs>
+  <ellipse class="contact" cx="106" cy="193" rx="70" ry="8" fill="url(#desk-cup-shadow)"/>
+  <g class="body">
+    <path d="M148 99 C160 94 170 90 180 92 C198 94 207 108 205 125 C203 147 184 163 155 163 L144 161 L146 149 C169 150 187 137 189 123 C190 113 185 107 177 107 C168 106 158 112 152 117 Z" fill="url(#desk-cup-loop)"/>
+    <path d="M34 81 C34 70 61 64 96 64 C130 64 159 70 160 81 C161 103 159 131 155 153 C151 178 138 192 112 194 C81 197 54 190 46 172 C38 154 34 110 34 81 Z" fill="url(#desk-cup-wall)"/>
+    <path d="M43 80 C45 73 69 69 96 69 C123 69 148 73 151 80 C150 86 126 91 98 91 C67 91 44 87 43 80 Z" fill="url(#desk-cup-opening)"/>
+    <g class="gaze" fill="#49453f">
+      <ellipse cx="67" cy="126" rx="5.7" ry="6.3"/>
+      <ellipse cx="100" cy="128" rx="5.9" ry="6.5"/>
+    </g>
+  </g>
+</svg>

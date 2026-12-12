@@ -1,0 +1,68 @@
+.bot-output-list {
+  display: grid;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.bot-output-row {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 6px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  cursor: pointer;
+}
+
+.bot-output-row {
+  width: 100%;
+}
+
+.bot-output-row span {
+  overflow: hidden;
+  color: var(--oria-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bot-output-row svg {
+  flex: none;
+}
+
+.bot-output-row svg:last-child {
+  margin-inline-start: auto;
+}
+
+.bot-outputs button:hover {
+  background: var(--oria-control-hover);
+}
+
+.bot-outputs button:focus-visible {
+  outline: 2px solid var(--oria-text-primary);
+  outline-offset: 2px;
+}
+
+.bot-output-entry {
+  display: flex;
+  min-width: 0;
+  gap: 3px;
+}
+
+.bot-output-entry .bot-output-row {
+  min-width: 0;
+}
+
+.bot-output-action {
+  display: grid;
+  flex: none;
+  width: 26px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--oria-text-secondary);
+  cursor: pointer;
+}

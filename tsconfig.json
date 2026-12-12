@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/agent-core/tsconfig.json" },
+    { "path": "./tsconfig.renderer.json" },
+    { "path": "./tsconfig.electron.json" }
+  ]
+}

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="小星">
+  <defs>
+    <radialGradient id="sky-star-stone" gradientUnits="userSpaceOnUse" cx="83" cy="75" r="148">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".5" stop-color="#f8efe2"/>
+      <stop offset="1" stop-color="#e0d3c0"/>
+    </radialGradient>
+    <linearGradient id="sky-star-depth" gradientUnits="userSpaceOnUse" x1="63" y1="84" x2="169" y2="178">
+      <stop stop-color="#e4d8c7"/>
+      <stop offset=".5" stop-color="#cebfab"/>
+      <stop offset="1" stop-color="#b6a793"/>
+    </linearGradient>
+    <linearGradient id="sky-star-lower-facet" gradientUnits="userSpaceOnUse" x1="126" y1="168" x2="176" y2="196">
+      <stop stop-color="#d6c9b7"/>
+      <stop offset="1" stop-color="#c8baa6"/>
+    </linearGradient>
+    <pattern id="sky-star-finish" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#sky-star-depth)"/>
+      <path fill="url(#sky-star-lower-facet)" d="M114 155 L157 166 L164 181
+        Q169 190 177 196 L161 203 L122 178 Z"/>
+      <path fill="url(#sky-star-stone)" d="M27 37 H114
+        C118 41 122 51 128 62 L138 84 Q143 94 153 92
+        L166 88 L201 88 Q205 91 196 101 L161 134 Q157 139 159 147
+        L166 177 Q169 186 160 182 L128 168 Q119 164 113 169
+        L76 194 Q70 198 68 191 L73 151 Q75 142 68 136 L38 111
+        Q32 106 31 101 Z"/>
+    </pattern>
+    <radialGradient id="sky-star-shadow">
+      <stop stop-color="#090a0b" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#090a0b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse class="contact" cx="121" cy="195" rx="62" ry="8" fill="url(#sky-star-shadow)"/>
+  <g class="body">
+    <path fill="url(#sky-star-finish)" d="M107 49
+      Q114 35 123 49 L145 84 Q148 89 155 89 L195 91
+      C205 92 209 99 202 107 L172 139 Q169 142 170 148
+      L179 183 C182 195 176 199 165 195 L127 178
+      Q122 175 117 178 L84 198 C74 204 67 199 68 188
+      L73 151 Q74 146 70 142 L37 114 C28 106 31 98 43 96
+      L85 90 Q90 89 92 84Z"/>
+    <path fill="url(#sky-star-finish)" d="M77 198
+      L114 172 Q121 167 128 170 L164 185 Q173 189 172 179
+      L163 146 Q161 137 167 131 L201 98 Q205 93 205 100
+      Q205 104 202 107 L172 139 Q169 142 170 148 L179 183
+      C182 195 176 199 165 195 L127 178 Q122 175 117 178
+      L84 198 Q78 202 73 200Z"/>
+    <g class="gaze" fill="#454039">
+      <ellipse cx="102" cy="126" rx="5.7" ry="6.2"/>
+      <ellipse cx="138" cy="124" rx="5.6" ry="6"/>
+    </g>
+  </g>
+</svg>

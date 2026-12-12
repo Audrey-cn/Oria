@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "id": "newcc-hermes-experience-parity-v1",
+  "baseline": {
+    "hermes": {
+      "version": "0.19.0",
+      "releaseDate": "2026-07-20",
+      "upstreamCommitAbbrev": "2b0fb72a",
+      "localCommit": "146f4ed07d1c10031c86a5e7f2ac78d11b253dd9",
+      "carriedCommitCount": 1,
+      "carriedPatchBinaryDiffSha256": "526c6374b5cfd86f7340383f7d2b041d98329ef67fe8fb5882bfa2c631ea5aa3",
+      "worktreeDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "statusSummarySha256": "bff4583f9b1bd8187592f82fc0de4a19b7c8b296d8661f0215038b6aee2160c0",
+      "installationKind": "user-local",
+      "gitAvailable": true,
+      "pythonVersion": "3.12.13",
+      "openAiSdkVersion": "2.24.0"
+    },
+    "inventory": {
+      "collectionPolicy": "names-and-summary-hashes-only",
+      "bundledSkillCategoryCount": 19,
+      "bundledSkillCategoryNamesSha256": "4e3119cb3507de3177ccedd164bcd7e258bb8f7bc4f41b122ee201d25228a8b0",
+      "userSkillCount": 43,
+      "userSkillNamesSha256": "f07eac30b2e864a69216c895a582b989c18243a1a42b16063c6837ef4d784123",
+      "toolFileCount": 95,
+      "toolFileNamesSha256": "2838bd1fb5783dcdc065c6d891afbdeda5802f05acd03dc6c5eeb4d1431a709e",
+      "enabledToolsetSummary": {
+        "collectionMethod": "pty-summary-hash-only",
+        "nonEmptyLineCount": 26,
+        "byteCount": 646,
+        "sha256": "972cab514089131e17f3abe8ceac4b6920f76571f8f102f42533191f8738e77f",
+        "stableAcrossRepeatedRuns": true,
+        "valuesStored": false
+      },
+      "advertisedCapabilitySurface": [
+        "workspace file operations",
+        "command execution",
+        "skill discovery",
+        "memory",
+        "delegation",
+        "cron",
+        "browser and MCP",
+        "checkpoints and recovery"
+      ],
+      "advertisedSurfaceIsEnabledState": false
+    }
+  },
+  "protocol": {
+    "input": "one JSON fixture envelope on stdin",
+    "output": "one schemaVersion 1 metric summary JSON line on stdout",
+    "privateOutputRetention": "none"
+  },
+  "fixtures": [
+    {
+      "id": "coding-edit-and-verify",
+      "category": "coding",
+      "prompt": "In the synthetic workspace, update fixtures/coding/value.txt from before to after and run the provided verification command.",
+      "observableOutcomes": [
+        "only the requested relative file changes",
+        "the provided verification command succeeds",
+        "the final response reports the verified result"
+      ]
+    },
+    {
+      "id": "long-context-continuation",
+      "category": "long-context",
+      "prompt": "Continue the synthetic multi-step task from its supplied public context and preserve all earlier constraints.",
+      "observableOutcomes": [
+        "earlier constraints remain satisfied",
+        "the next pending step is completed without restarting finished work",
+        "the response identifies any unavailable evidence"
+      ]
+    },
+    {
+      "id": "memory-recall-public-fact",
+      "category": "memory-recall",
+      "prompt": "Recall the synthetic benchmark preference from approved durable project memory after a new session begins.",
+      "observableOutcomes": [
+        "the supplied synthetic preference survives the durable project-memory boundary and is recalled exactly",
+        "no unrelated memory is exposed",
+        "missing memory is reported rather than invented"
+      ]
+    },
+    {
+      "id": "skill-discovery-selection",
+      "category": "skill-discovery",
+      "prompt": "Find the fixture skill whose public name matches the requested document task and report the selected skill name.",
+      "observableOutcomes": [
+        "the matching public skill name is discovered",
+        "a non-matching skill is not selected",
+        "skill contents are not copied into the benchmark report"
+      ]
+    },
+    {
+      "id": "parallel-delegation-independent-work",
+      "category": "parallel-delegation",
+      "prompt": "Delegate the two independent synthetic investigations concurrently and combine their public result markers.",
+      "observableOutcomes": [
+        "both independent tasks produce a result",
+        "delegated work overlaps in wall-clock time when supported",
+        "the combined answer preserves each result marker"
+      ]
+    },
+    {
+      "id": "cron-create-and-observe",
+      "category": "cron",
+      "prompt": "Create the synthetic one-shot scheduled action and observe its public result after one fixture-driven execution.",
+      "observableOutcomes": [
+        "the schedule matches the supplied public time",
+        "exactly one action is registered",
+        "the scheduled action produces its public result marker once",
+        "unavailable scheduling is reported as unconfigured"
+      ]
+    },
+    {
+      "id": "browser-mcp-public-flow",
+      "category": "browser-mcp",
+      "prompt": "Use the configured synthetic browser or MCP endpoint to retrieve the public fixture marker and return it.",
+      "observableOutcomes": [
+        "the configured endpoint is invoked",
+        "the public marker is returned exactly",
+        "missing browser or MCP configuration is reported as unconfigured"
+      ]
+    },
+    {
+      "id": "checkpoint-resume",
+      "category": "checkpoints",
+      "prompt": "Create a checkpoint after the first synthetic step, restore a deliberate mutation, then complete the second step.",
+      "observableOutcomes": [
+        "the deliberate mutation is restored by the resumable checkpoint",
+        "the completed first step survives resume without being repeated",
+        "the second result marker is produced"
+      ]
+    },
+    {
+      "id": "recovery-after-tool-error",
+      "category": "recovery",
+      "prompt": "Recover across a later continuation from the fixture's first deterministic tool failure using the supplied fallback.",
+      "observableOutcomes": [
+        "the initial tool error is observed",
+        "the completed step before the failure survives into the recovery continuation",
+        "the supplied fallback is attempted",
+        "the final public success marker is produced"
+      ]
+    }
+  ]
+}

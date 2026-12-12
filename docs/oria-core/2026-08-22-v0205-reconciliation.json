@@ -1,0 +1,1106 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "fafbdd25ad0e81758df8d30ef34aceb1a8add647",
+  "targetCommit": "fcbd1076a93841fa88855acce810e342a5b78101",
+  "entries": [
+    {
+      "path": "agent/agent_runtime_helpers.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "agent/agent_runtime_helpers.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "agent/anthropic_adapter.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "agent/anthropic_adapter.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "agent/credential_pool.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "agent/credential_pool.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "agent/model_runtime.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "agent/model_runtime.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "agent/profile_handoff.py",
+      "reason": "newcc-profile-handoff",
+      "disposition": "carry-forward",
+      "destination": "agent/profile_handoff.py",
+      "verification": "tests/test_hermes_profile_handoff.py"
+    },
+    {
+      "path": "agent/secret_scope.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "agent/secret_scope.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "agent/semantic_archive.py",
+      "reason": "newcc-semantic-archive",
+      "disposition": "carry-forward",
+      "destination": "agent/semantic_archive.py",
+      "verification": "tests/integration/test_semantic_archive_storage.py"
+    },
+    {
+      "path": "apps/desktop/src/app/session/hooks/use-session-actions.test.tsx",
+      "reason": "newcc-project-workspace",
+      "disposition": "adapter-move",
+      "destination": "tests/unit/oria-core-runtime-service.test.ts",
+      "verification": "npx vitest run tests/unit/oria-core-runtime-service.test.ts"
+    },
+    {
+      "path": "apps/desktop/src/app/session/hooks/use-session-actions/index.ts",
+      "reason": "newcc-project-workspace",
+      "disposition": "adapter-move",
+      "destination": "electron/modules/oria-engine/service.ts",
+      "verification": "npx vitest run tests/unit/oria-core-runtime-service.test.ts"
+    },
+    {
+      "path": "apps/desktop/src/store/updates.test.ts",
+      "reason": "newcc-project-workspace",
+      "disposition": "adapter-move",
+      "destination": "tests/unit/oria-core-runtime-service.test.ts",
+      "verification": "npx vitest run tests/unit/oria-core-runtime-service.test.ts"
+    },
+    {
+      "path": "apps/desktop/src/store/updates.ts",
+      "reason": "newcc-project-workspace",
+      "disposition": "adapter-move",
+      "destination": "electron/modules/oria-engine/service.ts",
+      "verification": "npx vitest run tests/unit/oria-core-runtime-service.test.ts"
+    },
+    {
+      "path": "cli.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "cli.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "cron/jobs.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "cron/jobs.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "gateway/pairing.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "gateway/pairing.py",
+      "verification": "tests/tui_gateway/test_messaging_management.py"
+    },
+    {
+      "path": "gateway/run.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "gateway/run.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "gateway/session.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "gateway/session.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "gateway/session_state.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "gateway/session_state.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "gateway/slash_commands.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "gateway/slash_commands.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "hermes_cli/auth.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/auth.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/auth_commands.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/auth_commands.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/config.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/config.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/credential_lifecycle.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/credential_lifecycle.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/fallback_cmd.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/fallback_cmd.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/fallback_config.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/fallback_config.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/goals.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/goals.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "hermes_cli/inventory.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/inventory.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "hermes_cli/main.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/main.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/messaging_management.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/messaging_management.py",
+      "verification": "tests/tui_gateway/test_messaging_management.py"
+    },
+    {
+      "path": "hermes_cli/model_management_api.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/model_management_api.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "hermes_cli/model_runtime_transaction.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/model_runtime_transaction.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "hermes_cli/models.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/models.py",
+      "verification": "tests/hermes_cli/test_model_validation.py"
+    },
+    {
+      "path": "hermes_cli/model_setup_flows.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/model_setup_flows.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/model_switch.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/model_switch.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "hermes_cli/plugins.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/plugins.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "hermes_cli/profiles.py",
+      "reason": "newcc-profile-lifecycle",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/profiles.py",
+      "verification": "tests/tui_gateway/test_profiles_management.py"
+    },
+    {
+      "path": "hermes_cli/projects_db.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/projects_db.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "hermes_cli/provider_auth_lifecycle.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/provider_auth_lifecycle.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/setup.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/setup.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_cli/urllib_security.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/urllib_security.py",
+      "verification": "tests/hermes_cli/test_urllib_security.py"
+    },
+    {
+      "path": "hermes_cli/web_server.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "hermes_cli/web_server.py",
+      "verification": "tests/tui_gateway/test_messaging_management.py"
+    },
+    {
+      "path": "hermes_profile_handoff.py",
+      "reason": "newcc-profile-handoff",
+      "disposition": "carry-forward",
+      "destination": "hermes_profile_handoff.py",
+      "verification": "tests/test_hermes_profile_handoff.py"
+    },
+    {
+      "path": "hermes_provider_reference.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "hermes_provider_reference.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "hermes_session_workspace.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "hermes_session_workspace.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "hermes_state.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "hermes_state.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "hermes_state_common.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "hermes_state_common.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "hermes_state_portability.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "hermes_state_portability.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "hermes_state_schema.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "hermes_state_schema.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "hermes_state_semantic_archive.py",
+      "reason": "newcc-semantic-archive",
+      "disposition": "carry-forward",
+      "destination": "hermes_state_semantic_archive.py",
+      "verification": "tests/integration/test_semantic_archive_storage.py"
+    },
+    {
+      "path": "hermes_state_turn_queue.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "hermes_state_turn_queue.py",
+      "verification": "tests/test_tui_gateway_turn_queue.py"
+    },
+    {
+      "path": "model_tools.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "model_tools.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "optional-skills/software-development/ast-grep/install.ps1",
+      "reason": "newcc-windows-compatibility",
+      "disposition": "carry-forward",
+      "destination": "optional-skills/software-development/ast-grep/install.ps1",
+      "verification": "scripts/tests/test-install-ps1-gitbash-compatibility.ps1"
+    },
+    {
+      "path": "optional-skills/software-development/ast-grep/tests/smoke.ps1",
+      "reason": "newcc-windows-compatibility",
+      "disposition": "carry-forward",
+      "destination": "optional-skills/software-development/ast-grep/tests/smoke.ps1",
+      "verification": "optional-skills/software-development/ast-grep/tests/smoke.ps1"
+    },
+    {
+      "path": "run_agent.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "run_agent.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "scripts/ci/test_install_ps1_path_migration.ps1",
+      "reason": "newcc-windows-compatibility",
+      "disposition": "carry-forward",
+      "destination": "scripts/ci/test_install_ps1_path_migration.ps1",
+      "verification": "scripts/ci/test_install_ps1_path_migration.ps1"
+    },
+    {
+      "path": "scripts/tests/test-install-ps1-gitbash-compatibility.ps1",
+      "reason": "newcc-windows-compatibility",
+      "disposition": "carry-forward",
+      "destination": "scripts/tests/test-install-ps1-gitbash-compatibility.ps1",
+      "verification": "scripts/tests/test-install-ps1-gitbash-compatibility.ps1"
+    },
+    {
+      "path": "scripts/tests/test-install-ps1-longpath.ps1",
+      "reason": "newcc-windows-compatibility",
+      "disposition": "carry-forward",
+      "destination": "scripts/tests/test-install-ps1-longpath.ps1",
+      "verification": "scripts/tests/test-install-ps1-longpath.ps1"
+    },
+    {
+      "path": "scripts/tests/test-install-ps1-stage-protocol.ps1",
+      "reason": "newcc-windows-compatibility",
+      "disposition": "carry-forward",
+      "destination": "scripts/tests/test-install-ps1-stage-protocol.ps1",
+      "verification": "scripts/tests/test-install-ps1-stage-protocol.ps1"
+    },
+    {
+      "path": "tests/agent/test_anthropic_adapter.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/agent/test_anthropic_adapter.py",
+      "verification": "tests/agent/test_anthropic_adapter.py"
+    },
+    {
+      "path": "tests/agent/test_credential_pool.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/agent/test_credential_pool.py",
+      "verification": "tests/agent/test_credential_pool.py"
+    },
+    {
+      "path": "tests/agent/test_profile_handoff.py",
+      "reason": "newcc-profile-handoff",
+      "disposition": "carry-forward",
+      "destination": "tests/agent/test_profile_handoff.py",
+      "verification": "tests/agent/test_profile_handoff.py"
+    },
+    {
+      "path": "tests/agent/test_secret_scope.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/agent/test_secret_scope.py",
+      "verification": "tests/agent/test_secret_scope.py"
+    },
+    {
+      "path": "tests/agent/test_semantic_archive.py",
+      "reason": "newcc-semantic-archive",
+      "disposition": "carry-forward",
+      "destination": "tests/agent/test_semantic_archive.py",
+      "verification": "tests/agent/test_semantic_archive.py"
+    },
+    {
+      "path": "tests/cli/test_cli_provider_resolution.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/cli/test_cli_provider_resolution.py",
+      "verification": "tests/cli/test_cli_provider_resolution.py"
+    },
+    {
+      "path": "tests/cli/test_cli_save_config_value.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/cli/test_cli_save_config_value.py",
+      "verification": "tests/cli/test_cli_save_config_value.py"
+    },
+    {
+      "path": "tests/cli/test_reasoning_command.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/cli/test_reasoning_command.py",
+      "verification": "tests/cli/test_reasoning_command.py"
+    },
+    {
+      "path": "tests/gateway/test_25107_stale_base_url_api_mode.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_25107_stale_base_url_api_mode.py",
+      "verification": "tests/gateway/test_25107_stale_base_url_api_mode.py"
+    },
+    {
+      "path": "tests/gateway/test_model_command_expensive_confirm.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_model_command_expensive_confirm.py",
+      "verification": "tests/gateway/test_model_command_expensive_confirm.py"
+    },
+    {
+      "path": "tests/gateway/test_model_picker_persist.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_model_picker_persist.py",
+      "verification": "tests/gateway/test_model_picker_persist.py"
+    },
+    {
+      "path": "tests/gateway/test_model_runtime_transaction.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_model_runtime_transaction.py",
+      "verification": "tests/gateway/test_model_runtime_transaction.py"
+    },
+    {
+      "path": "tests/gateway/test_model_switch_persistence.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_model_switch_persistence.py",
+      "verification": "tests/gateway/test_model_switch_persistence.py"
+    },
+    {
+      "path": "tests/gateway/test_pairing.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_pairing.py",
+      "verification": "tests/gateway/test_pairing.py"
+    },
+    {
+      "path": "tests/gateway/test_runtime_config_env_expansion.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_runtime_config_env_expansion.py",
+      "verification": "tests/gateway/test_runtime_config_env_expansion.py"
+    },
+    {
+      "path": "tests/gateway/test_session.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_session.py",
+      "verification": "tests/gateway/test_session.py"
+    },
+    {
+      "path": "tests/gateway/test_session_list_allowed_sources.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_session_list_allowed_sources.py",
+      "verification": "tests/gateway/test_session_list_allowed_sources.py"
+    },
+    {
+      "path": "tests/gateway/test_session_model_identity_repair.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_session_model_identity_repair.py",
+      "verification": "tests/gateway/test_session_model_identity_repair.py"
+    },
+    {
+      "path": "tests/gateway/test_session_model_override_persistence.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/gateway/test_session_model_override_persistence.py",
+      "verification": "tests/gateway/test_session_model_override_persistence.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_25106_global_switch_persists_base_url_api_mode.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_25106_global_switch_persists_base_url_api_mode.py",
+      "verification": "tests/hermes_cli/test_25106_global_switch_persists_base_url_api_mode.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_api_key_providers.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_api_key_providers.py",
+      "verification": "tests/hermes_cli/test_api_key_providers.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_apply_model_switch_result_context.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_apply_model_switch_result_context.py",
+      "verification": "tests/hermes_cli/test_apply_model_switch_result_context.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_auth_codex_provider.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_auth_codex_provider.py",
+      "verification": "tests/hermes_cli/test_auth_codex_provider.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_auth_commands.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_auth_commands.py",
+      "verification": "tests/hermes_cli/test_auth_commands.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_auth_nous_provider.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_auth_nous_provider.py",
+      "verification": "tests/hermes_cli/test_auth_nous_provider.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_cli_global_model_switch_atomic.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_cli_global_model_switch_atomic.py",
+      "verification": "tests/hermes_cli/test_cli_global_model_switch_atomic.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_cli_model_once.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_cli_model_once.py",
+      "verification": "tests/hermes_cli/test_cli_model_once.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_cli_model_runtime_transaction.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_cli_model_runtime_transaction.py",
+      "verification": "tests/hermes_cli/test_cli_model_runtime_transaction.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_config.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_config.py",
+      "verification": "tests/hermes_cli/test_config.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_credential_lifecycle.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_credential_lifecycle.py",
+      "verification": "tests/hermes_cli/test_credential_lifecycle.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_dashboard_admin_endpoints.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_dashboard_admin_endpoints.py",
+      "verification": "tests/hermes_cli/test_dashboard_admin_endpoints.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_env_load_cache.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_env_load_cache.py",
+      "verification": "tests/hermes_cli/test_env_load_cache.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_fallback_cmd.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_fallback_cmd.py",
+      "verification": "tests/hermes_cli/test_fallback_cmd.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_inventory.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_inventory.py",
+      "verification": "tests/hermes_cli/test_inventory.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_model_provider_persistence.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_model_provider_persistence.py",
+      "verification": "tests/hermes_cli/test_model_provider_persistence.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_model_runtime_coordinator.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_model_runtime_coordinator.py",
+      "verification": "tests/hermes_cli/test_model_runtime_coordinator.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_model_validation.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_model_validation.py",
+      "verification": "tests/hermes_cli/test_model_validation.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_non_ascii_credential.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_non_ascii_credential.py",
+      "verification": "tests/hermes_cli/test_non_ascii_credential.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_plugin_auxiliary_tasks.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_plugin_auxiliary_tasks.py",
+      "verification": "tests/hermes_cli/test_plugin_auxiliary_tasks.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_profile_export_credentials.py",
+      "reason": "newcc-profile-lifecycle",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_profile_export_credentials.py",
+      "verification": "tests/hermes_cli/test_profile_export_credentials.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_profiles.py",
+      "reason": "newcc-profile-lifecycle",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_profiles.py",
+      "verification": "tests/hermes_cli/test_profiles.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_projects_db.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_projects_db.py",
+      "verification": "tests/hermes_cli/test_projects_db.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_provider_auth_lifecycle.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_provider_auth_lifecycle.py",
+      "verification": "tests/hermes_cli/test_provider_auth_lifecycle.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_setup.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_setup.py",
+      "verification": "tests/hermes_cli/test_setup.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_setup_model_provider.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_setup_model_provider.py",
+      "verification": "tests/hermes_cli/test_setup_model_provider.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_terminal_menu_fallbacks.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_terminal_menu_fallbacks.py",
+      "verification": "tests/hermes_cli/test_terminal_menu_fallbacks.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_update_config_clears_custom_fields.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_update_config_clears_custom_fields.py",
+      "verification": "tests/hermes_cli/test_update_config_clears_custom_fields.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_user_providers_model_switch.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_user_providers_model_switch.py",
+      "verification": "tests/hermes_cli/test_user_providers_model_switch.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_oauth_dispatch.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_web_oauth_dispatch.py",
+      "verification": "tests/hermes_cli/test_web_oauth_dispatch.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_server.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_web_server.py",
+      "verification": "tests/hermes_cli/test_web_server.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_server_messaging_profiles.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_web_server_messaging_profiles.py",
+      "verification": "tests/hermes_cli/test_web_server_messaging_profiles.py"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_server_oauth_write.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/hermes_cli/test_web_server_oauth_write.py",
+      "verification": "tests/hermes_cli/test_web_server_oauth_write.py"
+    },
+    {
+      "path": "tests/integration/test_semantic_archive_storage.py",
+      "reason": "newcc-semantic-archive",
+      "disposition": "carry-forward",
+      "destination": "tests/integration/test_semantic_archive_storage.py",
+      "verification": "tests/integration/test_semantic_archive_storage.py"
+    },
+    {
+      "path": "tests/run_agent/test_model_runtime_transaction.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/run_agent/test_model_runtime_transaction.py",
+      "verification": "tests/run_agent/test_model_runtime_transaction.py"
+    },
+    {
+      "path": "tests/run_agent/test_switch_model_pool_reload_52727.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/run_agent/test_switch_model_pool_reload_52727.py",
+      "verification": "tests/run_agent/test_switch_model_pool_reload_52727.py"
+    },
+    {
+      "path": "tests/test_hermes_profile_handoff.py",
+      "reason": "newcc-profile-handoff",
+      "disposition": "carry-forward",
+      "destination": "tests/test_hermes_profile_handoff.py",
+      "verification": "tests/test_hermes_profile_handoff.py"
+    },
+    {
+      "path": "tests/test_hermes_state.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/test_hermes_state.py",
+      "verification": "tests/test_hermes_state.py"
+    },
+    {
+      "path": "tests/test_hermes_state_semantic_archive.py",
+      "reason": "newcc-semantic-archive",
+      "disposition": "carry-forward",
+      "destination": "tests/test_hermes_state_semantic_archive.py",
+      "verification": "tests/test_hermes_state_semantic_archive.py"
+    },
+    {
+      "path": "tests/test_hermes_state_turn_queue.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tests/test_hermes_state_turn_queue.py",
+      "verification": "tests/test_hermes_state_turn_queue.py"
+    },
+    {
+      "path": "tests/test_model_runtime_cross_surface_contract.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/test_model_runtime_cross_surface_contract.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "tests/test_provider_reference_fence.py",
+      "reason": "newcc-provider-safety",
+      "disposition": "carry-forward",
+      "destination": "tests/test_provider_reference_fence.py",
+      "verification": "tests/test_provider_reference_fence.py"
+    },
+    {
+      "path": "tests/test_tui_gateway_model_management.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/test_tui_gateway_model_management.py",
+      "verification": "tests/test_tui_gateway_model_management.py"
+    },
+    {
+      "path": "tests/test_tui_gateway_queue_on_busy.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tests/test_tui_gateway_queue_on_busy.py",
+      "verification": "tests/test_tui_gateway_queue_on_busy.py"
+    },
+    {
+      "path": "tests/test_tui_gateway_server.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/test_tui_gateway_server.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "tests/test_tui_gateway_turn_queue.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tests/test_tui_gateway_turn_queue.py",
+      "verification": "tests/test_tui_gateway_turn_queue.py"
+    },
+    {
+      "path": "tests/tools/test_approval.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tools/test_approval.py",
+      "verification": "tests/tools/test_approval.py"
+    },
+    {
+      "path": "tests/tools/test_approval_interrupt.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tools/test_approval_interrupt.py",
+      "verification": "tests/tools/test_approval_interrupt.py"
+    },
+    {
+      "path": "tests/tools/test_hermes_subprocess_env.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/tools/test_hermes_subprocess_env.py",
+      "verification": "tests/tools/test_hermes_subprocess_env.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_approval_methods.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_approval_methods.py",
+      "verification": "tests/tui_gateway/test_approval_methods.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_change_watcher.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_change_watcher.py",
+      "verification": "tests/tui_gateway/test_change_watcher.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_compute_host_phase1.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_compute_host_phase1.py",
+      "verification": "tests/tui_gateway/test_compute_host_phase1.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_goal_command.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_goal_command.py",
+      "verification": "tests/tui_gateway/test_goal_command.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_make_agent_provider.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_make_agent_provider.py",
+      "verification": "tests/tui_gateway/test_make_agent_provider.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_messaging_management.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_messaging_management.py",
+      "verification": "tests/tui_gateway/test_messaging_management.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_model_runtime_transaction.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_model_runtime_transaction.py",
+      "verification": "tests/tui_gateway/test_model_runtime_transaction.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_profiles_management.py",
+      "reason": "newcc-profile-lifecycle",
+      "disposition": "namespace-move",
+      "destination": "tests/tui_gateway/test_newcc_profiles.py",
+      "verification": "runtime/hermes-agent/scripts/run_tests.sh tests/tui_gateway/test_newcc_profiles.py -q"
+    },
+    {
+      "path": "tests/tui_gateway/test_project_tree.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_project_tree.py",
+      "verification": "tests/tui_gateway/test_project_tree.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_projects_rpc.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_projects_rpc.py",
+      "verification": "tests/tui_gateway/test_projects_rpc.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_protocol.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_protocol.py",
+      "verification": "tests/tui_gateway/test_protocol.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_db_ownership_teardown.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_session_db_ownership_teardown.py",
+      "verification": "tests/tui_gateway/test_session_db_ownership_teardown.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_resume_db_ownership.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_session_resume_db_ownership.py",
+      "verification": "tests/tui_gateway/test_session_resume_db_ownership.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_workspace_identity.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_session_workspace_identity.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_workspace_move.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tests/tui_gateway/test_session_workspace_move.py",
+      "verification": "tests/tui_gateway/test_session_workspace_move.py"
+    },
+    {
+      "path": "tools/approval.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tools/approval.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "tools/environments/local.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tools/environments/local.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "tui_gateway/compute_host.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/compute_host.py",
+      "verification": "tests/test_tui_gateway_turn_queue.py"
+    },
+    {
+      "path": "tui_gateway/host_supervisor.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/host_supervisor.py",
+      "verification": "tests/test_tui_gateway_turn_queue.py"
+    },
+    {
+      "path": "tui_gateway/methods_complete.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_complete.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "tui_gateway/methods_config.py",
+      "reason": "newcc-profile-lifecycle",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_config.py",
+      "verification": "tests/tui_gateway/test_profiles_management.py"
+    },
+    {
+      "path": "tui_gateway/methods_messaging.py",
+      "reason": "newcc-messaging",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_messaging.py",
+      "verification": "tests/tui_gateway/test_messaging_management.py"
+    },
+    {
+      "path": "tui_gateway/methods_model_management.py",
+      "reason": "newcc-model-runtime",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_model_management.py",
+      "verification": "tests/test_model_runtime_cross_surface_contract.py"
+    },
+    {
+      "path": "tui_gateway/methods_profile_handoff.py",
+      "reason": "newcc-profile-handoff",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_profile_handoff.py",
+      "verification": "tests/test_hermes_profile_handoff.py"
+    },
+    {
+      "path": "tui_gateway/methods_profiles.py",
+      "reason": "newcc-profile-lifecycle",
+      "disposition": "upstream-adopted",
+      "destination": null,
+      "verification": "runtime/hermes-agent/scripts/run_tests.sh tests/tui_gateway/test_profiles_list_worker_session.py tests/tui_gateway/test_profiles_list_preferred_session.py tests/tui_gateway/test_profiles_ui_meta_cas.py -q"
+    },
+    {
+      "path": "tui_gateway/methods_projects.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_projects.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "tui_gateway/methods_prompt.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_prompt.py",
+      "verification": "tests/test_tui_gateway_turn_queue.py"
+    },
+    {
+      "path": "tui_gateway/methods_queue.py",
+      "reason": "newcc-turn-queue",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_queue.py",
+      "verification": "tests/test_tui_gateway_turn_queue.py"
+    },
+    {
+      "path": "tui_gateway/methods_session.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_session.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "tui_gateway/methods_tools.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/methods_tools.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    },
+    {
+      "path": "tui_gateway/project_tree.py",
+      "reason": "newcc-project-workspace",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/project_tree.py",
+      "verification": "tests/tui_gateway/test_session_workspace_identity.py"
+    },
+    {
+      "path": "tui_gateway/server.py",
+      "reason": "newcc-runtime-integration",
+      "disposition": "carry-forward",
+      "destination": "tui_gateway/server.py",
+      "verification": "tests/test_tui_gateway_server.py"
+    }
+  ]
+}

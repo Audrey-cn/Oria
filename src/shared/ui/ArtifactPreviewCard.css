@@ -1,0 +1,128 @@
+@import './card-icon-badge.css';
+
+.artifact-preview-card {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-radius-md);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  transition: background-color 120ms;
+}
+.artifact-preview-card:hover {
+  background: var(--oria-surface-card-hover);
+}
+.artifact-preview-card-primary {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 54px;
+  padding: 10px 12px;
+  gap: 10px;
+  border-radius: inherit;
+}
+.artifact-preview-card-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  align-items: center;
+  gap: 10px;
+  border-radius: 4px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.artifact-preview-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--oria-text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.artifact-preview-card-menu-anchor {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.artifact-preview-card-menu-trigger {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--oria-text-muted);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity 120ms,
+    background-color 120ms;
+}
+.artifact-preview-card:hover .artifact-preview-card-menu-trigger,
+.artifact-preview-card:focus-within .artifact-preview-card-menu-trigger,
+.artifact-preview-card[data-menu-open='true'] .artifact-preview-card-menu-trigger {
+  opacity: 1;
+}
+.artifact-preview-card-menu-trigger:hover,
+.artifact-preview-card[data-menu-open='true'] .artifact-preview-card-menu-trigger {
+  background: var(--oria-surface-card-hover);
+  color: var(--oria-text-primary);
+}
+.artifact-preview-card-open:focus-visible,
+.artifact-preview-card-menu-trigger:focus-visible,
+.artifact-preview-card-menu button:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+.artifact-preview-card-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 30;
+  display: block;
+  width: max-content;
+  min-width: 148px;
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 8px;
+  background: var(--oria-surface-floating);
+  color: var(--oria-text-secondary);
+}
+.artifact-preview-card-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.artifact-preview-card-menu button:hover,
+.artifact-preview-card-menu button:focus-visible {
+  background: var(--oria-surface-card-hover);
+  color: var(--oria-text-primary);
+}
+.artifact-preview-card-menu svg {
+  flex-shrink: 0;
+  color: var(--oria-text-muted);
+}
+.artifact-preview-card-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}

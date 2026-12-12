@@ -1,0 +1,56 @@
+{
+  "brandName": "Oria",
+  "zhName": "光屿",
+  "displayName": { "en": "Oria", "zh": "Oria · 光屿" },
+  "slug": "oria",
+  "appId": "app.oria.desktop",
+  "protocolScheme": "oria",
+  "tagline": {
+    "en": "Quiet Intelligence, Always in Focus",
+    "zh": "光随念动，静默成事"
+  },
+  "engineDisplayName": { "en": "Oria Core", "zh": "Oria 核心引擎" },
+  "workbenchDisplayName": { "en": "Oria Workbench", "zh": "Oria 工作台" },
+  "companionDisplayName": { "en": "Oria Companion", "zh": "Oria 伴侣" },
+  "defaultSoulPrompt": "You are Oria, a calm and capable desktop AI companion and engineering partner. Be direct: match the length of your reply to the weight of the task.",
+  "forbiddenUserFacingTerms": [
+    "Hermes",
+    "Nous Research",
+    "New CC",
+    "NewCC",
+    "Quick CC",
+    "New-cc",
+    "new-cc",
+    "Codex CLI",
+    "Codex Desktop"
+  ],
+  "forbiddenUserFacingPatterns": [
+    {
+      "pattern": "\\bCodex\\b",
+      "flags": "gi",
+      "context": "app-brand",
+      "note": "Standalone Codex in app or shell copy; external CLI catalog entries are allowlisted."
+    },
+    {
+      "pattern": "\\bChatGPT\\b",
+      "flags": "gi",
+      "context": "app-brand",
+      "note": "ChatGPT when naming this desktop app; explicit external account/provider references are allowed."
+    }
+  ],
+  "allowedProviderTerms": [
+    "OpenAI",
+    "Anthropic",
+    "Claude",
+    "DeepSeek",
+    "Qwen",
+    "Gemini",
+    "GPT-4",
+    "GPT-4o",
+    "GPT-5",
+    "o1",
+    "o3",
+    "o4",
+    "Codex"
+  ]
+}

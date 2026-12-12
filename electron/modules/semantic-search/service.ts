@@ -1,0 +1,151 @@
+/**
+ * Semantic search orchestration: chunk → embed (incremental, cached) → cosine search.
+ * The indexing/search CORE takes injected files + transport + store path (testable);
+ * `semanticSearch` is the Electron entry that wires the real gatherers + userData.
+ *
+ * OPT-IN (`NEW_CC_SEMANTIC_SEARCH=1`) — embedding a repo costs time + needs Ollama.
+ */
+
+import path from 'path';
+import { chunkFile } from './chunking';
+import {
+  embedTexts,
+  embedQuery,
+  DEFAULT_EMBED_MODEL,
+  type EmbedConfig,
+  type EmbedTransport,
+} from './embedder';
+import {
+  allChunks,
+  contentHash,
+  emptyStore,
+  loadStore,
+  saveStore,
+  type SemanticStore,
+} from './index-store';
+import { topKChunks } from './similarity';
+import type { RepoMapFileInput } from '../context-engine/repo-map';
+import type { CodeChunk, EmbeddedChunk, SemanticHit } from './types';
+
+const MAX_INDEX_FILES = 150;
+const MAX_NEW_CHUNKS = 2000;
+const EMBED_BATCH = 48;
+
+export function semanticEnabled(): boolean {
+  return process.env.NEW_CC_SEMANTIC_SEARCH === '1';
+}
+
+export interface IndexOptions {
+  storePath: string;
+  config?: EmbedConfig;
+  transport?: EmbedTransport;
+}
+
+/**
+ * Build/update the index incrementally: only changed/new files (by content hash) are
+ * re-chunked + re-embedded; a file whose embedding fails keeps its previous entry and
+ * is retried next time. Returns the up-to-date store.
+ */
+export async function buildOrUpdateIndex(
+  files: readonly RepoMapFileInput[],
+  options: IndexOptions
+): Promise<SemanticStore> {
+  const model = options.config?.model || DEFAULT_EMBED_MODEL;
+  let store = (await loadStore(options.storePath)) ?? emptyStore(model);
+  if (store.model !== model) store = emptyStore(model); // model changed → vectors invalid
+
+  const current = files.slice(0, MAX_INDEX_FILES);
+  const currentPaths = new Set(current.map((f) => f.relPath));
+  for (const relPath of Object.keys(store.files)) {
+    if (!currentPaths.has(relPath)) delete store.files[relPath];
+  }
+
+  // Queue changed/new files' chunks within the chunk budget.
+  const pending: Array<{ relPath: string; hash: string; chunks: CodeChunk[] }> = [];
+  let chunkBudget = MAX_NEW_CHUNKS;
+  for (const file of current) {
+    const hash = contentHash(file.content);
+    if (store.files[file.relPath]?.hash === hash) continue; // unchanged
+    const chunks = chunkFile(file.relPath, file.content, file.symbols);
+    if (chunks.length === 0) {
+      store.files[file.relPath] = { hash, chunks: [] };
+      continue;
+    }
+    if (chunkBudget <= 0) break;
+    const capped = chunks.slice(0, chunkBudget);
+    chunkBudget -= capped.length;
+    pending.push({ relPath: file.relPath, hash, chunks: capped });
+  }
+
+  // Embed all pending chunks in batches.
+  const flat: Array<{ fileIdx: number; chunk: CodeChunk }> = [];
+  pending.forEach((entry, fileIdx) =>
+    entry.chunks.forEach((chunk) => flat.push({ fileIdx, chunk }))
+  );
+  const vectors: Array<number[] | null> = new Array(flat.length).fill(null);
+  for (let i = 0; i < flat.length; i += EMBED_BATCH) {
+    const batch = flat.slice(i, i + EMBED_BATCH);
+    const result = await embedTexts(
+      batch.map((b) => b.chunk.text),
+      options.config,
+      options.transport
+    );
+    if (result) result.forEach((vec, j) => (vectors[i + j] = vec));
+  }
+
+  // Commit a file only when ALL its chunks embedded (else keep old + retry later).
+  const embeddedByFile = new Map<number, EmbeddedChunk[]>();
+  flat.forEach((item, idx) => {
+    const vec = vectors[idx];
+    if (!vec) return;
+    const list = embeddedByFile.get(item.fileIdx) ?? [];
+    list.push({ ...item.chunk, vector: vec });
+    embeddedByFile.set(item.fileIdx, list);
+  });
+  pending.forEach((entry, fileIdx) => {
+    const embedded = embeddedByFile.get(fileIdx);
+    if (embedded && embedded.length === entry.chunks.length) {
+      store.files[entry.relPath] = { hash: entry.hash, chunks: embedded };
+    }
+  });
+
+  await saveStore(options.storePath, store);
+  return store;
+}
+
+export async function searchIndex(
+  store: SemanticStore,
+  query: string,
+  options: { config?: EmbedConfig; transport?: EmbedTransport; k?: number } = {}
+): Promise<SemanticHit[]> {
+  const vector = await embedQuery(query, options.config, options.transport);
+  if (!vector) return [];
+  return topKChunks(vector, allChunks(store), { k: options.k ?? 6 });
+}
+
+// ── Electron entry ────────────────────────────────────────────────────────────
+
+/** Search the project's semantic index for `query`. Best-effort; `[]` when disabled/unavailable. */
+export async function semanticSearch(
+  rootPath: string,
+  query: string,
+  config?: EmbedConfig
+): Promise<SemanticHit[]> {
+  if (!semanticEnabled() || !rootPath || !query.trim()) return [];
+  try {
+    const { app } = await import('electron');
+    const storePath = path.join(
+      app.getPath('userData'),
+      'semantic',
+      `${contentHash(rootPath).slice(0, 16)}.json`
+    );
+    const { gatherRepoMapFiles } = await import('../context-engine/repo-map-source');
+    const { attachTreeSitterSymbols } = await import('../context-engine/repo-map-treesitter');
+    const raw = await gatherRepoMapFiles(rootPath);
+    const files = await attachTreeSitterSymbols(raw);
+    const store = await buildOrUpdateIndex(files, { storePath, config });
+    return searchIndex(store, query, { config, k: 6 });
+  } catch {
+    return [];
+  }
+}

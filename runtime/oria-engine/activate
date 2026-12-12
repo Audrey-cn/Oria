@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# ============================================================================
+# venv-style activation of the Hermes dev environment for an interactive shell.
+#
+#   source ./activate       (bash / zsh, repo root)
+#   source ./activate.fish  (fish)
+#   .\activate.ps1          (PowerShell)
+#
+# Applies the composed pm env (PATH + tool vars) to the CURRENT shell, with
+# save/restore: `deactivate` undoes exactly what activation changed.
+#
+# `oria-core` becomes a shell function for this checkout. It runs only while the
+# shell is inside this worktree and refuses outside it, so a sibling worktree
+# keeps its own command. A prompt prefix names the worktree.
+#
+# Scripts and other processes do not source this: they run under
+# `scripts/run-in-oria-core-env`. Both build on scripts/_activation.sh.
+#
+# Sync through setup before selecting the environment. PM owns freshness;
+# activation does not maintain a second dependency stamp. It trusts the
+# recorded tool digest instead of re-hashing every entry. `oria-core pm
+# install` and `oria-core update` keep that check.
+# ============================================================================
+_ORIA_CORE_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Options: `--test-extras a,b` selects the test environment's runtime extras
+# (default: [all]); `--` ends options.
+# A bare `source ./activate` inherits the caller's positional parameters.
+# Ignore unrelated words so scripts with their own arguments can source it.
+_oria_core_test_env="--test-environment"
+_oria_core_expect_extras=""
+for _oria_core_arg in "$@"; do
+    if [ -n "$_oria_core_expect_extras" ]; then
+        _oria_core_test_env="--test-environment=$_oria_core_arg"
+        _oria_core_expect_extras=""
+        continue
+    fi
+    case "$_oria_core_arg" in
+        --) break ;;
+        --test-extras) _oria_core_expect_extras=1 ;;
+        --test-extras=*) _oria_core_test_env="--test-environment=${_oria_core_arg#--test-extras=}" ;;
+        *) : ;;
+    esac
+done
+if [ -n "$_oria_core_expect_extras" ]; then
+    printf '%s\n' 'activate: --test-extras needs a comma-separated list' >&2
+    unset _oria_core_arg _oria_core_test_env _oria_core_expect_extras
+    return 2 2>/dev/null || exit 2
+fi
+unset _oria_core_arg _oria_core_expect_extras
+
+# shellcheck source=scripts/_activation.sh
+. "$_ORIA_CORE_REPO/scripts/_activation.sh"
+
+if ! oria_core_sync "$_ORIA_CORE_REPO" "$_oria_core_test_env"; then
+    printf '%s\n' 'activate: setup failed; shell environment unchanged' >&2
+    unset _oria_core_test_env
+    return 1 2>/dev/null || exit 1
+fi
+unset _oria_core_test_env
+
+# Guard against double-sourcing: venv activate precedent (re-activating is a
+# no-op re-save; we keep it idempotent by deactivating first). Key on the
+# function, not the sentinel: child shells inherit __ORIA_CORE_ACTIVATED from an
+# activated parent but never the function, and there is nothing to undo there.
+if [ "$(type -t deactivate 2>/dev/null)" = "function" ]; then
+    deactivate
+fi
+
+_oria_core_script="$(oria_core_compose_env "$_ORIA_CORE_REPO" sh)" || {
+    echo "activate: could not compose the environment (see above)" >&2
+    unset _oria_core_script
+    return 1 2>/dev/null || exit 1
+}
+_oria_core_keys="$(printf '%s\n' "$_oria_core_script" | sed -n 's/^export \([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | tr '\n' ' ')"
+
+# --- snapshot what we are about to change (deactivate restores this) ---
+# __ORIA_CORE_ACTIVATED is part of the composed env below (it carries the
+# installed-state path this environment was built from), so it is snapshotted
+# and exported with every other key — no separate assignment here.
+__ORIA_CORE_SAVED_PATH="$PATH"
+for _oria_core_k in $_oria_core_keys; do
+    eval "__ORIA_CORE_SAVED_$_oria_core_k=\"\${$_oria_core_k+set}\""
+    eval "__ORIA_CORE_PRIOR_$_oria_core_k=\${$_oria_core_k-__ORIA_CORE_UNSET__}"
+done
+oria_core_apply_env "$_oria_core_script"
+
+# This checkout, not whichever `oria-core` PATH finds. A function beats PATH, an
+# alias, and a hashed command, including the MSIX execution alias.
+__ORIA_CORE_WORKTREE="$_ORIA_CORE_REPO"
+# The branch names the worktree. A checkout cannot share a branch with another.
+__ORIA_CORE_WORKTREE_NAME="$(git -C "$_ORIA_CORE_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || :)"
+if [ -z "$__ORIA_CORE_WORKTREE_NAME" ] || [ "$__ORIA_CORE_WORKTREE_NAME" = HEAD ]; then
+    __ORIA_CORE_WORKTREE_NAME="$(basename "$_ORIA_CORE_REPO")"
+fi
+__ORIA_CORE_SAVED_PS1="${PS1-__ORIA_CORE_UNSET__}"
+__ORIA_CORE_SAVED_PROMPT_COMMAND="${PROMPT_COMMAND-__ORIA_CORE_UNSET__}"
+
+_oria_core_worktree_here() {
+    _oria_core_top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+    [ "$(cd "$_oria_core_top" && pwd -P)" = "$(cd "$__ORIA_CORE_WORKTREE" && pwd -P)" ]
+}
+
+oria-core() {
+    _oria_core_worktree_here || {
+        printf '%s\n' "oria-core: $(pwd) is outside $__ORIA_CORE_WORKTREE; refusing (the installed command is hidden while this checkout is active)" >&2
+        return 1
+    }
+    (
+        cd "$__ORIA_CORE_WORKTREE" || exit 1
+        if [ -n "${PYTHON-}" ]; then
+            exec "$PYTHON" oria-core "$@"
+        elif [ -x .venv/Scripts/python.exe ]; then
+            exec .venv/Scripts/python.exe oria-core "$@"
+        elif [ -x .venv/bin/python ]; then
+            exec .venv/bin/python oria-core "$@"
+        elif [ -x venv/Scripts/python.exe ]; then
+            exec venv/Scripts/python.exe oria-core "$@"
+        elif [ -x venv/bin/python ]; then
+            exec venv/bin/python oria-core "$@"
+        else
+            exec python oria-core "$@"
+        fi
+    )
+}
+
+_oria_core_prompt() {
+    if [ "$__ORIA_CORE_SAVED_PS1" = "__ORIA_CORE_UNSET__" ]; then
+        _oria_core_base_ps1=""
+    else
+        _oria_core_base_ps1="$__ORIA_CORE_SAVED_PS1"
+    fi
+    if _oria_core_worktree_here; then
+        PS1="($__ORIA_CORE_WORKTREE_NAME) $_oria_core_base_ps1"
+    else
+        PS1="$_oria_core_base_ps1"
+    fi
+}
+
+if [ -n "${PROMPT_COMMAND-}" ]; then
+    PROMPT_COMMAND="_oria_core_prompt; ${PROMPT_COMMAND}"
+else
+    PROMPT_COMMAND=_oria_core_prompt
+fi
+_oria_core_prompt
+
+deactivate() {
+    export PATH="$__ORIA_CORE_SAVED_PATH"
+    for _oria_core_k in $__ORIA_CORE_KEY_LIST; do
+        eval "_oria_core_was=\"\$__ORIA_CORE_SAVED_$_oria_core_k\""
+        eval "_oria_core_old=\"\$__ORIA_CORE_PRIOR_$_oria_core_k\""
+        if [ "$_oria_core_was" != "set" ]; then
+            unset "$_oria_core_k"
+        else
+            export "$_oria_core_k=$_oria_core_old"
+        fi
+        unset "__ORIA_CORE_SAVED_$_oria_core_k" "__ORIA_CORE_PRIOR_$_oria_core_k"
+    done
+    if [ "$__ORIA_CORE_SAVED_PS1" = "__ORIA_CORE_UNSET__" ]; then
+        unset PS1
+    else
+        PS1="$__ORIA_CORE_SAVED_PS1"
+    fi
+    if [ "$__ORIA_CORE_SAVED_PROMPT_COMMAND" = "__ORIA_CORE_UNSET__" ]; then
+        unset PROMPT_COMMAND
+    else
+        PROMPT_COMMAND="$__ORIA_CORE_SAVED_PROMPT_COMMAND"
+    fi
+    unset __ORIA_CORE_SAVED_PATH __ORIA_CORE_KEY_LIST __ORIA_CORE_ACTIVATED \
+          __ORIA_CORE_WORKTREE __ORIA_CORE_WORKTREE_NAME \
+          __ORIA_CORE_SAVED_PS1 __ORIA_CORE_SAVED_PROMPT_COMMAND
+    unset -f deactivate oria-core _oria_core_worktree_here _oria_core_prompt
+    unset _oria_core_k _oria_core_was _oria_core_old _oria_core_top
+}
+
+# remember the key list for deactivate (kept out of the loop vars above)
+__ORIA_CORE_KEY_LIST="$_oria_core_keys"
+
+# The composition library is not part of the user's shell.
+unset -f oria_core_sync oria_core_bootstrap_python oria_core_compose_env oria_core_apply_env \
+         oria_core_activation_current oria_core_ensure_env
+unset _ORIA_CORE_REPO _oria_core_script _oria_core_keys _oria_core_k _oria_core_top

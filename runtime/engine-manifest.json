@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "oriaCore": {
+    "version": "0.22.7",
+    "commit": "b200f5bc60e31588ba2cb60e288029c4a54ba5fa",
+    "sourceRoot": "runtime/oria-engine",
+    "upstreamSourceSha256": "1698512625ad9f32443f2ca0a193b3be71a54650c574b98f73a92e7f0c0a77e4",
+    "dependencyLockSha256": "2a6dbf9d4a4035501bf0fe82e89de552dfeb58367887ba522f712bbe86433ede",
+    "runtimeSourceSha256": "6118856b480d954ba545bb26b361f1041bea31a8788ad00ca65a0335e11f0b22"
+  },
+  "python": {
+    "version": "3.14.9",
+    "distributionRelease": "20261021",
+    "artifacts": {
+      "darwin-arm64": {
+        "sha256": "226d696642a8a53d03b4d5b255b1c319b1575a6d44bd723a953c9f507755e36a",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-aarch64-apple-darwin-install_only.tar.gz"
+      },
+      "darwin-x64": {
+        "version": "3.14.11",
+        "distributionRelease": "20261208",
+        "sha256": "d9f7f03fe88927dea375902fe779130140fefe5d4dcdf65cdc7875cc1268f0ac",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.14.11+20261208-x86_64-apple-darwin-install_only.tar.gz"
+      },
+      "linux-x64": {
+        "sha256": "dfa4c5a40c47f338f41658017be550c72247c391e6bfb1fa4da03ebc8451abdf",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-x86_64-unknown-linux-gnu-install_only.tar.gz"
+      },
+      "win32-arm64": {
+        "sha256": "b7af5a4655fcf919f00ef9426f9737637de73062bf9953cc0c13e50e516f282a",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-aarch64-pc-windows-msvc-install_only.tar.gz"
+      },
+      "win32-x64": {
+        "sha256": "60739023ce2d9dee1dfde665c73bc61735cd8ecc5e0277345f1dc0ba6c0fc9ba",
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-x86_64-pc-windows-msvc-install_only.tar.gz"
+      }
+    }
+  },
+  "buildDependencies": {
+    "darwin-x64": {
+      "openssl": {
+        "version": "3.6.3",
+        "url": "https://github.com/openssl/openssl/releases/download/openssl-3.6.3/openssl-3.6.3.tar.gz",
+        "sha256": "243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1"
+      }
+    }
+  },
+  "entrypoint": {
+    "module": "tui_gateway.entry",
+    "protocol": "jsonrpc-2.0-ndjson"
+  }
+}

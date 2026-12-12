@@ -1,0 +1,95 @@
+/* Commercial Marketplace Hero & Storefront Motion */
+@keyframes ncc-hero-glow-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(14px, -10px, 0) scale(1.08);
+    opacity: 0.94;
+  }
+}
+
+@keyframes ncc-hero-tile-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(var(--tile-rot, 0deg));
+  }
+  50% {
+    transform: translateY(-5px) rotate(var(--tile-rot, 0deg));
+  }
+}
+
+.ncc-store-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--oria-border-subtle);
+  background: var(--oria-surface-card);
+}
+
+.ncc-store-hero-stage {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      120% 100% at 15% 15%,
+      light-dark(rgba(79, 70, 229, 0.1), rgba(79, 70, 229, 0.36)),
+      transparent 62%
+    ),
+    radial-gradient(
+      95% 95% at 85% 85%,
+      light-dark(rgba(37, 99, 235, 0.12), rgba(37, 99, 235, 0.32)),
+      transparent 60%
+    ),
+    linear-gradient(
+      135deg,
+      light-dark(var(--oria-surface-elevated), #0f172a),
+      light-dark(var(--oria-surface-sidebar), #111827)
+    );
+}
+
+.ncc-store-hero-glow {
+  position: absolute;
+  inset: -25%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 42% 48%,
+    light-dark(rgba(99, 102, 241, 0.12), rgba(99, 102, 241, 0.35)),
+    transparent 56%
+  );
+  animation: ncc-hero-glow-drift 9s ease-in-out infinite;
+}
+
+.ncc-store-hero-tile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: light-dark(var(--oria-surface-card), rgba(15, 23, 42, 0.78));
+  border: 1px solid light-dark(var(--oria-border-subtle), rgba(255, 255, 255, 0.12));
+  box-shadow: 0 10px 26px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.42));
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
+  animation: ncc-hero-tile-float var(--tile-dur, 5.5s) ease-in-out var(--tile-delay, 0s) infinite;
+}
+
+.ncc-store-hero-tile:hover {
+  border-color: light-dark(var(--oria-brand-accent), rgba(255, 255, 255, 0.32));
+  box-shadow: 0 12px 30px light-dark(rgba(59, 130, 246, 0.16), rgba(59, 130, 246, 0.28));
+}
+
+.ncc-store-hero-tile[data-active="true"] {
+  border-color: rgba(96, 165, 250, 0.75);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35), 0 14px 32px rgba(37, 99, 235, 0.38);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ncc-store-hero-glow,
+  .ncc-store-hero-tile {
+    animation: none;
+  }
+}

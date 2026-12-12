@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Start transparent before the module loads. The classic Quick entry clears the marker. -->
+<html lang="zh-CN" data-quick-surface="transparent" style="background-color: transparent">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Oria Quick</title>
+    <style>
+      html[data-quick-surface='transparent'],
+      html[data-quick-surface='transparent'] body,
+      html[data-quick-surface='transparent'] #quick-root {
+        background: transparent !important;
+        background-color: transparent !important;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        -webkit-app-region: no-drag;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="quick-root"></div>
+    <script type="module" src="/src/quick.tsx"></script>
+  </body>
+</html>

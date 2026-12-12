@@ -1,0 +1,945 @@
+{
+  "schemaVersion": 2,
+  "baseCommit": "fcbd1076a93841fa88855acce810e342a5b78101",
+  "reasons": {
+    "newcc-profile-lifecycle": "New CC profile catalog, lifecycle, active-profile management, and contract tests.",
+    "newcc-profile-handoff": "New CC cross-profile session handoff, lineage, repair, and integration tests.",
+    "newcc-semantic-archive": "New CC semantic conversation archive, durable state, search, and lifecycle tests.",
+    "newcc-model-runtime": "New CC transactional model runtime management, recovery, and cross-surface tests.",
+    "newcc-provider-safety": "New CC credential, authentication, provider authority fences, and safety tests.",
+    "newcc-messaging": "New CC messaging profile management, gateway integration, and channel tests.",
+    "newcc-project-workspace": "New CC project tree, managed worktree, session workspace identity, and tests.",
+    "newcc-turn-queue": "New CC durable turn queue persistence, dispatch, ownership, and race tests.",
+    "newcc-runtime-integration": "New CC server, agent, approval, goal, and tool integration not owned by a narrower capability.",
+    "newcc-windows-compatibility": "New CC Windows path, Git Bash, long path, staging, and PowerShell compatibility checks."
+  },
+  "modified": [
+    {
+      "path": "agent/agent_runtime_helpers.py",
+      "upstreamSha256": "9b088972cd0d7d9f6cedb50ae739ddfe71e50c99f3140ea36b7d5379e1c176b1",
+      "currentSha256": "66a6ee5dc7af59e03272d9644de5398ede4b4371ec8f3d69b9b484e36d9b172a",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "agent/anthropic_adapter.py",
+      "upstreamSha256": "adf39193da22331a4e6cff16b5470c012cf1d23ce43d32a625794d999fd28334",
+      "currentSha256": "54c3c306c9ec5ed44b9da07b383e0de0353beb7fd17607b3a750a5fdf6e75f8c",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "agent/credential_pool.py",
+      "upstreamSha256": "ba693a2cc77c6e57d2d10b49c170274a318c756f609aa08d8c2f0497f1f52f45",
+      "currentSha256": "620b456d71842de2af7f5da9ed89da2778165dd5e0dd010b2985ee4e22d9eaf7",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "agent/secret_scope.py",
+      "upstreamSha256": "51d91d280ef05d59c0c450dbfaecd6f50b314a4ff75614cb23b5288a308c645d",
+      "currentSha256": "9b0227869e747257551275d918c7e8e925abc94a1d0d98881e2bf5544d2480ad",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "cli.py",
+      "upstreamSha256": "7a025b2014380b587a736277c77b6a0e9d3b91edcce8afeb70046616e50aa354",
+      "currentSha256": "5af56652d0d0ea875693ba7892966ba33bbe6a9f4063ae4e7751a495e1b758e5",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "cron/jobs.py",
+      "upstreamSha256": "edf2469d61286ba7ec13ffabddfaef2a9b5e7f51b2ac08c3494eb5ea4aa7177b",
+      "currentSha256": "cbb7eb316f7836ed11da08a88afda2677a12319315c3506bd394f48d52271c4d",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "gateway/pairing.py",
+      "upstreamSha256": "996abf73c652cd24d550062140f63168d73def4897f3f8a9e215d617e4d0fbc6",
+      "currentSha256": "36675b137e262f35b569d5142585fd000336a8500c78e73df1a03b76bccbcf9c",
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "gateway/run.py",
+      "upstreamSha256": "ce4ad5d6aae293acb29a308a93b8abd7606bdb7868e3b4f3ad4a0843402d51cf",
+      "currentSha256": "543651011cd0c153ce90cb32cbd9cc4c125487059b37f65db978e180cce346f3",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "gateway/session_state.py",
+      "upstreamSha256": "d0c70e02792a686d555427c78b19100a6136618fd60f5edcc822b7166bebe803",
+      "currentSha256": "97c6eb30e67593e2d6dde967a65897f412f8a4131637543da1a8483a40a223d0",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "gateway/session.py",
+      "upstreamSha256": "19910bc0e551d8475ba1c338799d4218a180e6732ee9f5708ad089280b62ac9c",
+      "currentSha256": "953f04a160100d0824ab299757bb8188a262f1dd1e8840aeef6296e11bf97a14",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "gateway/slash_commands.py",
+      "upstreamSha256": "a4fafca84c9eb11c7eb7918128301929101e8f81edded40335d4c680ab69de8f",
+      "currentSha256": "dddd69a407d8501eef70f44a9227061d20444df8e798c85bd74dc0e35d2cd319",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "hermes_cli/auth_commands.py",
+      "upstreamSha256": "217f189659bffbdf07386f889c2ed8610ae94c12c167ccd19b82481e098fba50",
+      "currentSha256": "a39affbc1c443489e1dfe85412e170aa1e5332913f1e8737620c33d60c917fde",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/auth.py",
+      "upstreamSha256": "42beb209582be18f0b8270e9aa08162fb26c559bf86560b9273eb502cc8708e9",
+      "currentSha256": "e3ba477c0ed090b5f9edd1b819e7ad532cc7def5ada5aa8578f0ea973669e8d3",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/config.py",
+      "upstreamSha256": "adf517e1b49b19a39ef062a6562e4a1e0600c9c64cc9823ca10626155c2f60b6",
+      "currentSha256": "2b5e1584a3052f62600db45d5687b5cbbe3835048d31db87b83a772f90a18128",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/credential_lifecycle.py",
+      "upstreamSha256": "82f503e8be7fd93354b7c3d6358d14147329ec2041321eb2885bb544c0fb5842",
+      "currentSha256": "dc4515555b417754f51bae9f504a9b9963b006e48301a3e6ed8ad9d3cea1dcd1",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/fallback_cmd.py",
+      "upstreamSha256": "0ebd8efc5cc75b801dbc82207a8cf2a7c3550531a6783fed5072daa802b6c29f",
+      "currentSha256": "9075f8e65d7e91806278bf6b1273c88ec9d8446c7c5e06cb72302942ba026815",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/fallback_config.py",
+      "upstreamSha256": "c09a7357f28925f628aa50724ab0d1ad0d1d8fb95954e942ac377e139575cb86",
+      "currentSha256": "e3c7a58861daa90c312c8c19d14b3e2ad2ad06a5871b38a3049d287f86994511",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/goals.py",
+      "upstreamSha256": "965c03d0d60fe57fb6c4c1fdcc747e5ede31639ffcdf80987f831085b5896820",
+      "currentSha256": "36c5041ecfeb7d283f9e3d530dec4b5ffd2a3e2057a35cdba188ae5ef37ff2e5",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "hermes_cli/inventory.py",
+      "upstreamSha256": "723ccb104d6592c25d82a73db37a02f431729ed1087620fd72120e19e658f5cc",
+      "currentSha256": "397961bec23f357e509e6859fdec4de7f103399bc6b581c2cd82692914f6f133",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "hermes_cli/main.py",
+      "upstreamSha256": "53d2b2ac969571b1ec4a45aeb6de851f4c751f421044003b2045786129f83a8c",
+      "currentSha256": "e6beaf5d0c3ce34f42f53a26e9974ea02cc18e0b2bcb7b349d25deea190eb5ea",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/model_setup_flows.py",
+      "upstreamSha256": "8754470352f74b4e6fa8aa430f85b1ce5a06e4695c9f815256d94c93753ebff6",
+      "currentSha256": "9f5a32a9b2ac33af9275436ca3018ca27ff2555e08753618b597c4f3e15fb318",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/model_switch.py",
+      "upstreamSha256": "490ad4ace5c4959200fe04f3ef1d19ad85a1916a2a04ede93354a012565dd661",
+      "currentSha256": "381bc71853ccd806c3502db6f3fcd8959ab18415c2e5b24ceceef7ae0c0752ff",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "hermes_cli/models.py",
+      "upstreamSha256": "ae9f811d7296137a8e96e6a9cc3ecbd8bf45f0bcd7a73f516c01d5e18b6e2cb6",
+      "currentSha256": "81bcf93ca90094656e2ecb4d10cd57ff0495822487350227f90fe4407bbb062c",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/plugins.py",
+      "upstreamSha256": "4a0297785f51dee1c4d59e0001ed92f31afdc8f9f0f7ffe7906931f6021eeb27",
+      "currentSha256": "6c7f018628b72b165022f2c763db0d67c37d72e5733df38d4b11662d0504e3a3",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "hermes_cli/profiles.py",
+      "upstreamSha256": "db1b0ae8657d1731597d33e63502482246b0fd7d7df37b5af13f2d13a65e5ec0",
+      "currentSha256": "1dd25aaa58716aa2cec53696bc45b17c71a2edc47e26cd6876dea75b76172214",
+      "reason": "newcc-profile-lifecycle"
+    },
+    {
+      "path": "hermes_cli/projects_db.py",
+      "upstreamSha256": "6213a030081a0350674438a6e8f923b53d3230729114feb7a37d4e887322ffb5",
+      "currentSha256": "c666d6472a6e22512b1f9d26ade8bc4a34241aec9415a4972751aee751fa85d0",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "hermes_cli/setup.py",
+      "upstreamSha256": "7ad15d937219597ee1497736f7816222bb97366d62c8c159bb6566725888eb1b",
+      "currentSha256": "3ae3f43bdaf316f79249c36af474a228359f115947bc91338e8650ecae08ffad",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/urllib_security.py",
+      "upstreamSha256": "dbeb3be6d995dcc2668cf60f268aa83ca9f76c0bffa31e1355174d3b0b3cee70",
+      "currentSha256": "aa7bc50d718387850a7540f86ad71be07125604e03a128962128da20d552c121",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_cli/web_server.py",
+      "upstreamSha256": "3ea501b07b371d27205a40bd86a1803421a6d7f2d6a1a369a9d1f66a8feffb12",
+      "currentSha256": "b2737892a2a333b7b2851d6a97555f38348c53e5ed64c3115b262b2da08da3a8",
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "hermes_state_common.py",
+      "upstreamSha256": "52c6e960369099f2497015bd3a8033ba47c5be0edc50b8dae163144acf0c9080",
+      "currentSha256": "48974c544c465677738d1b1abdf74ccd2626a7e195860e21e5c478b412e1b486",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "hermes_state_portability.py",
+      "upstreamSha256": "25bf154f4761ec191eaf41a29c52c285fc37d3226b904af0e326c9b632585618",
+      "currentSha256": "f44b4f2b21d104c407ac124985f62b985e0e5ef88824affd527c4e843aa8542f",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "hermes_state_schema.py",
+      "upstreamSha256": "04a60bc99ca439a4e7c7187857a17dd910ff51c805e00999e3af6a5ec8e25c3e",
+      "currentSha256": "267454f4206dbce28bb76046801dda27c44e302e626c8be138577b867addde65",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "hermes_state.py",
+      "upstreamSha256": "cb91e4d0647fe058a9b63ecdc637a15d897cf9541e41578463ed34f427164787",
+      "currentSha256": "0b296c8f2fb84019114d5d9147f109c7b733441d90b3acd5450b31d5734d9c3b",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "model_tools.py",
+      "upstreamSha256": "32a106d66835dc9f88f15624076086a53cbd4bb7ed80889228d0e53f62d4cfac",
+      "currentSha256": "7e841e11e5e32831d3f30fe2195536ae846e6c770bef18507c84705b185e2e51",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "optional-skills/software-development/ast-grep/install.ps1",
+      "upstreamSha256": "7ef8544f6560231ffa4e3886e94dd3038c461c6532e7941b82cb7d3c567c7268",
+      "currentSha256": "e61f32729a8b54dc7bcc27adcafd91511cbbd0ea963493e1d2e79a221b683bbf",
+      "reason": "newcc-windows-compatibility"
+    },
+    {
+      "path": "optional-skills/software-development/ast-grep/tests/smoke.ps1",
+      "upstreamSha256": "9a59314545cbfa5330a65285f98614b4cdcd4302da70e506884021f7e292d7a6",
+      "currentSha256": "36316c7e369f32e74f31c6d1bec0bead7088b87c0d345f85f1f23ca0830c0b56",
+      "reason": "newcc-windows-compatibility"
+    },
+    {
+      "path": "run_agent.py",
+      "upstreamSha256": "b8e0244cfdbdce9328040d92adb9b89d78351000ee88bafae35d71b3e33fb8a1",
+      "currentSha256": "8f2b11eda30bb698cb588d8140ec61788c0b05c351c3559d3481d31dcc997405",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "scripts/ci/test_install_ps1_path_migration.ps1",
+      "upstreamSha256": "fa7086c2eab038a27cffc60f8c74b81f8533d1cf735a7143cc6c07685cb88dcc",
+      "currentSha256": "c5120d54058d280c4a8fa742d184ac261ae825c93857a9f4d5ce12ef4f0a2e11",
+      "reason": "newcc-windows-compatibility"
+    },
+    {
+      "path": "scripts/tests/test-install-ps1-gitbash-compatibility.ps1",
+      "upstreamSha256": "861e76d19252b3d3237438a09b28d8dbb824ec7419fb9932dd41da845d37ed8e",
+      "currentSha256": "e3f06b176c1919f17225732b8ec122bd7b0dee672a95e69e616f3c80f6cba28b",
+      "reason": "newcc-windows-compatibility"
+    },
+    {
+      "path": "scripts/tests/test-install-ps1-longpath.ps1",
+      "upstreamSha256": "aed0dcb17f0a51c2d3e454a64cedb32a8d2c86f893195ee9406fd9564cd2c424",
+      "currentSha256": "b9c2170e527cc519cef9d57a6a66de8869ea60b46e3d64d7adcfb5568a11dcd1",
+      "reason": "newcc-windows-compatibility"
+    },
+    {
+      "path": "scripts/tests/test-install-ps1-stage-protocol.ps1",
+      "upstreamSha256": "f871aa040a0c6c16990b70d59dbbb603795d40a9c87ade77cdcc34f61a492ad5",
+      "currentSha256": "9cb433be116928ed1fd8e1168bb80ab23a9c3845b3caffe73aab5e6892460b83",
+      "reason": "newcc-windows-compatibility"
+    },
+    {
+      "path": "tests/agent/test_anthropic_adapter.py",
+      "upstreamSha256": "f37bd0e472d76c55b6a965fb94d2f17494d74b3c4edcf1e81fc88803302ccff0",
+      "currentSha256": "93b6d05dcb996c383eeea50df5dc7b70044da02020c7080653704a8be8ef6600",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/agent/test_credential_pool.py",
+      "upstreamSha256": "c72d4875561d36df5740a512eea2f41fa8d55ccea5e36421d3d26aae85f1e123",
+      "currentSha256": "c314a5c3d5adb4b42e945c10bb78f3db3dd7525cef6372dc0c2f1c2ce4589227",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/agent/test_moa_switch_api_mode.py",
+      "upstreamSha256": "7c7bdddb1c6e8c9c2d414f0ffa09faca8331a575b5be4ddb39a3555f285e92e9",
+      "currentSha256": "5495abd1fe09f7b586fdd072a130cd3b9e121c28bd9dfa79710493aaf9403b96",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/agent/test_secret_scope.py",
+      "upstreamSha256": "df82484322da12ee3419f5f4fab452d138ca042fee964371c65c6d0002373a79",
+      "currentSha256": "b0fb4c6ee9814def4f93cf30729a81cab8671a9961d5bfa1c91b984a82de82f1",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/cli/test_cli_provider_resolution.py",
+      "upstreamSha256": "de4cf730f3423243791d3e7d72284bb3432a468cf5600cdbb53cca5f4df5583d",
+      "currentSha256": "2fa40d32e41cba5a5695bbeb62d1fdc6b5c84a754596242ef3492f5f3e94b029",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/cli/test_cli_save_config_value.py",
+      "upstreamSha256": "f4b8b26750376c4a368f1d0112cbcf920f57190f993834c1090673da6decb99a",
+      "currentSha256": "39a29d70afd360add73d0e53dcac6f583420f6b9963d4ec3ff6641744cc0f902",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/cli/test_reasoning_command.py",
+      "upstreamSha256": "7c4ac97980bcbf44735599e51f3a0aabc0bc561c4d1cff0e404a728f2dbbcd0a",
+      "currentSha256": "fbbdc77bd9454e6d5586d4b6939989bcbb8e0993dc274e5d0bd97e447c17f50b",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_25107_stale_base_url_api_mode.py",
+      "upstreamSha256": "f08d1c44ba461b76ffe9f967c1326bac29e4dd594d4eba15701a3f1ab0d9988d",
+      "currentSha256": "5a8d083677b1afbd10bc77c8ee3475933b28a92a6e9ac22f403294599be88e6f",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_model_command_expensive_confirm.py",
+      "upstreamSha256": "10d1d8001e9dd60d67e06f20ecab5bdbb9bc337b2711525f1112c8c34070b5c1",
+      "currentSha256": "da294e67133da7e7b9bc2f5f54496b9607220489e35d2b6281bd6dceb38654bf",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_model_picker_persist.py",
+      "upstreamSha256": "4a42897bb73206b79e58e2771fe8925102b57972f1d2640c7da6590a2c83baf9",
+      "currentSha256": "936b3b900fdcd2400483ab426d6a1a3bafbc444dcf0b6f95e27de89c4ab2d2b0",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_model_switch_persistence.py",
+      "upstreamSha256": "36dcc50ac64b95569d74df641d7e6f157a73b4194f2efb1963e5bf309520d016",
+      "currentSha256": "e45a1c0ddb042f53c4d16a75315bcb9e5ea72eb7e9f0d04f6b1031349f744cc1",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_pairing.py",
+      "upstreamSha256": "feb780b2d0b93d372b220f7bc264b954a1b68738f94c0df1dc7fde816ada98ed",
+      "currentSha256": "3f56ddb963a7ef5979999e49310c5a66e8ff0b67cf726833ca4f025940b09894",
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "tests/gateway/test_runtime_config_env_expansion.py",
+      "upstreamSha256": "39dcab94277a7fbe4421e074e0af1f7c0d3f108c7bd4b6ec2bc090ef34ee03eb",
+      "currentSha256": "02832431b9eb77794aab1df3c9640cfff88ec5c48e62115610169f8ed186bef3",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/gateway/test_session_list_allowed_sources.py",
+      "upstreamSha256": "dc3098beb43816e7dead874eafd0837cac66a486c9b1a05d4fce627664f50d71",
+      "currentSha256": "ab22c518554c65fdd1b1e28764c63f9533fa51593fa3cdf4a428ea288af0b1c7",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/gateway/test_session_model_override_persistence.py",
+      "upstreamSha256": "58a757d40c45a5554a53d559a8b67d11c3fc6b8ec1496f4b59e9e5768f08e00f",
+      "currentSha256": "10dab4b81b61d2270501c90d944ac2cce540e95f2ada4014d35319fa39570b58",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_session.py",
+      "upstreamSha256": "914b49c1a1d09565393c018220f92493c2a13167043f4f38cc579fd09a111ae3",
+      "currentSha256": "a21dd121b9c8c7f8704c11db3f45489bf6183ccc803c88ec04f97b5834e13c6b",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_25106_global_switch_persists_base_url_api_mode.py",
+      "upstreamSha256": "f5c5e38ff4748927d15a25f28915d3a5de54fae081acc3c440747fd7d2bc1e0f",
+      "currentSha256": "c20acb091242f683f9e7480bdcd0d9fd2c128ca6448b834950a68349fcc274be",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_api_key_providers.py",
+      "upstreamSha256": "e812792395923a139e5cf699d5130b55fb6be61c1140c026659ba404d607c56e",
+      "currentSha256": "031203085716db92c045d333ed19e3ec7ce9edf91824e5c8b45b7afdbab42b1a",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_apply_model_switch_result_context.py",
+      "upstreamSha256": "03353c788a5db98ce1f8676083af3358351bd9e41d3d37adfbf05986a505f5e8",
+      "currentSha256": "87cf1d2a5309850193e5cf494e253fe92e85a4519f29a9698bb153258a3b880d",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_auth_codex_provider.py",
+      "upstreamSha256": "d071c6dcdfdb71431bcc12e6098be8f263bb62c412cdbddd46cfa094055f1afe",
+      "currentSha256": "1b2850bb6d02597d195608100547b5e558dfc9def9dbe6ff777d6c6abf0ff30a",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_auth_commands.py",
+      "upstreamSha256": "492b43c55647f96f9a830ed8db103598bbede945f1d19804a64180f94d67f90e",
+      "currentSha256": "221ffbeed83172bc77baad9728a4cab44388b8c2c2dd0de6f8dfcd149f916deb",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_auth_nous_provider.py",
+      "upstreamSha256": "15ce9ec73a70140c98166b87ef54692554c3e38536fa3f0e63efa59d7d87f415",
+      "currentSha256": "b26baa66273096b3b673d243cfe4018f7338e35a7d99144960461ea62bbdbf58",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_cli_model_once.py",
+      "upstreamSha256": "1e578e9738b0d1bb32316bcf23c38f885e7868d73cd75321d7eb066306d46cf8",
+      "currentSha256": "ffbe7a2e5278423ffa40b572d9dcb5be19e04cfce2170e332c5084abb53618e3",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_config.py",
+      "upstreamSha256": "f0ba3132b6e4125f138d4679fe17d2f711ac07d26ae4faa03dcf7208a5e948a2",
+      "currentSha256": "57c3f9a136a1e128117fefcdde9a7ca77c208de00dae78551941ee768f70699a",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_credential_lifecycle.py",
+      "upstreamSha256": "bcf994d68803734314660ac969c61e75c16d8ba0df84c1550581aa5522799176",
+      "currentSha256": "8f3aa9223ebe11c975b9c48c1559b2a7f2a3039c145da5ff1ecb675a7827a4e2",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_dashboard_admin_endpoints.py",
+      "upstreamSha256": "72b3a7cd411bcdfb1109edd68f14dafbc26f9a77615d36c1562d7b724c6adf29",
+      "currentSha256": "029f379449f56ad175af93435799a3771cb03d23103204c19bd482c5d42a65e9",
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "tests/hermes_cli/test_env_load_cache.py",
+      "upstreamSha256": "e19cda8405d58907cfb5c454e64262168f5ff846424db1f6cfb6e6e9a2168aca",
+      "currentSha256": "7279b43a42ac1bcf9b72b84d636bd33d0759f265c65664a7433be1ff3692bf08",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_fallback_cmd.py",
+      "upstreamSha256": "41e433ad2c9d41300c787558f5a7637bd451d0838c477f0368ea57d61fbbfaee",
+      "currentSha256": "1abbba3b5ed9ca3a4eb6640d44bc5d21ac5264c63584a1388b8c31476cf8b9ce",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_inventory.py",
+      "upstreamSha256": "566fdbbf1cd6bd203b5f43114fcd5dc4f2459c02afab60ee33a0fcd34bd89b68",
+      "currentSha256": "bc9d47759cdb821c490bdbcaf837ec0c0b125649a0f49c34573a6e1a8fa0c8f6",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_model_provider_persistence.py",
+      "upstreamSha256": "976a0b29dee8d7521d92ca7834bb764caa0744eaf65f0c8461fc4b0541912d30",
+      "currentSha256": "b3463fb4fdd055ef6423444516c988520df89e7d3d9e79eae9f52e5e529f1e49",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_model_validation.py",
+      "upstreamSha256": "0f455dbab702b59b61285b45fde773f3d0a53d4805d1e1f878f1ee93dcdfbcec",
+      "currentSha256": "6b263a81d0889d81a1367c602aaa9971fb8b58a784e09e8abd6110fc0e7d6dde",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_non_ascii_credential.py",
+      "upstreamSha256": "f2b7845b6ac93a424165e7a9d43db099ccb25fab34f34935b4ddbcf2f6ef82fe",
+      "currentSha256": "6779ea9daff1abede3eed7c9781946d5d6aabd5d6704b487d85d501bbb3a5157",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_plugin_auxiliary_tasks.py",
+      "upstreamSha256": "8fe8ad6e14762542d2d406c6f569501461859c3a3ccc883ec42419ac52e5512a",
+      "currentSha256": "ac54a46567b040e9d24e7dca625a5cee87767ae07c66fd87273075d58f47ee46",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_profile_export_credentials.py",
+      "upstreamSha256": "770f6607e492115e075587e605a26f9cf10186291668f7dffbde87291ef2f2f8",
+      "currentSha256": "408ac7e5aeec59c2cf3bfdc8fe909d48cf598bc344ebf3e1b16f45bc67668bd7",
+      "reason": "newcc-profile-lifecycle"
+    },
+    {
+      "path": "tests/hermes_cli/test_profiles.py",
+      "upstreamSha256": "da74e8675bf9219fb23f9b6a524f87c4ec1fcb58b56efbe8428f2304a2a21ed3",
+      "currentSha256": "4480bc391c04cb165ed0f21ad7fd6503ba3a750340d4c3c9f0584ae306a3a75f",
+      "reason": "newcc-profile-lifecycle"
+    },
+    {
+      "path": "tests/hermes_cli/test_projects_db.py",
+      "upstreamSha256": "e666bc1553946e28be998d6a808913a7c1766507d0c83a352e2152e582cd55f3",
+      "currentSha256": "371ddf35c8e58a15a2eb58dc690a515f52115e0e7fd88c97870604caab5e1e9e",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/hermes_cli/test_setup_model_provider.py",
+      "upstreamSha256": "bcd156accdd4e100617c3b1a7eef9e4dc118b77f2dbca9e31fac1caef37020c4",
+      "currentSha256": "cccd0603435dd4e302f9e18bcf13452022285e31238b117c00296ad9204bc9b8",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_setup.py",
+      "upstreamSha256": "f1c4093ba8f10b2471c711096ba120a9c11952abf4e5a257d865bef434de0e47",
+      "currentSha256": "f93947aba1238f843abddf87b2a8f1c2e4f7c191c6ee7096faec66c927e6b2aa",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_terminal_menu_fallbacks.py",
+      "upstreamSha256": "0da141736059c919e8a9af52124784066cc506c61df9932ba958c26511627951",
+      "currentSha256": "77e0c3e1f0bad25971ad6fd44ddc77cbab785babba0072076d69ce3777cc8161",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_update_config_clears_custom_fields.py",
+      "upstreamSha256": "8061493ca5d87ba6b0702e0dec77a3c6a5c217125b6132338c48b996ac9b3464",
+      "currentSha256": "0b2c4ff10e5f5fc7104906c924ea6f2e4ae462725a6489f805959fd84a94ed69",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_user_providers_model_switch.py",
+      "upstreamSha256": "7ca98a2e5e2eecb6bd393198039f0125d912464df9bc0fe7b74b80a752ead425",
+      "currentSha256": "6d3f7cb9605a16f0d60c3618f9d54a72d5ebaf91f1140cbb6d6ec3bffc7caff8",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_oauth_dispatch.py",
+      "upstreamSha256": "21642b7a80fe73cb9b54affaeda29092f74368864adde163541befb3b72db3d0",
+      "currentSha256": "a80d9990ce7cb7bdc3cc35e988c3263d8b67954196af24eb83ad9cc3189a3f3b",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_server_messaging_profiles.py",
+      "upstreamSha256": "c2f4daea9d9193ae865dbfb7a549e968494682e589b1ddc841434dc39ac1ef2c",
+      "currentSha256": "0858481506ac055ede1e1c26e69a8cf9938c8eefb8a00428467c1b1577df74d7",
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_server_oauth_write.py",
+      "upstreamSha256": "1946ce7dd5c6136e720ab36319dd72bd756063fac2e84e84ee8b05bf0cf3ff3e",
+      "currentSha256": "806a719d529b92ff821df3710bdb95dadd6bc8b5cf8b3ee53acac3c5e04d0f7e",
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/hermes_cli/test_web_server.py",
+      "upstreamSha256": "e0ae5be987de3814fdb3e8b534636420e56b77a3b52244daf8a3a73b9641f5cf",
+      "currentSha256": "c7993a2032078d33014d1ccbe760585f4dd691001fcaccc772ea813d9ad23188",
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "tests/run_agent/test_switch_model_pool_reload_52727.py",
+      "upstreamSha256": "2404396626a60b5aeae6f9f2130a634ef84c805a7bb73a5f174ac7e1ab8da989",
+      "currentSha256": "307ce8c49212df1878378cad5b38ab88d6d363e83631e44ef1934f02398c0d62",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/test_hermes_state.py",
+      "upstreamSha256": "936ff6a72eca4e3507385aee056189a1e9a89f2440954ed380af2c1b05caec18",
+      "currentSha256": "87d3f88c8761ba573cfc55da4299a12e0718b899c776f2734ff4932d0d0fb13d",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/test_tui_gateway_queue_on_busy.py",
+      "upstreamSha256": "f6cbdc90b9f39417ae45a203b7c5e5ccb4e4ce6b937b63dacf82d76ce5dff3bf",
+      "currentSha256": "366a957295cdc1026f5a5e5b3c4010f9f224fe215609e894a70634afa0f60af0",
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tests/test_tui_gateway_server.py",
+      "upstreamSha256": "8cbfaadfb5813fa6bf22443278aa850e24dbd893e6cf4aadd0dc485d4215ee4f",
+      "currentSha256": "1114c1ded5c9570d6a203de652167a766fbac563bdb12c666bd127e7b67421f6",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tools/test_approval_interrupt.py",
+      "upstreamSha256": "42c572f1a87a5a20403fd5d717dbb1d2c6c128c9f1045c9cee342ea93173c3eb",
+      "currentSha256": "08afb347e5b81a87aef0b7773450e8bb93dbd7e8675a1e081aa9e56f68c0b502",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tools/test_approval.py",
+      "upstreamSha256": "ed50ca47f726caf666a4e93dc9a76821e3b66300557e3752fc02a0dd32f2eb79",
+      "currentSha256": "6331a895270fbccc51200d0193857e6416c546a83be821826d8bad4e00660205",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tools/test_hermes_subprocess_env.py",
+      "upstreamSha256": "04c980081a80fdbe538bcc353d2d597e9d3c90563d5ebf89a0ade3c599d7dc1d",
+      "currentSha256": "e93ae54f1f2cd9c1d61d9d05ab2870aba99d7a106d38b285e67ced41c8b0788a",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/tui_gateway/test_change_watcher.py",
+      "upstreamSha256": "8bbd4b8167fa92985c7aef9b01af2c7283070b7705876ecfe8450e0a6266662b",
+      "currentSha256": "663d3d33da85353cd6c754905294db671ae8923fa654e31833c33c4eb1c12b82",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tui_gateway/test_compute_host_phase1.py",
+      "upstreamSha256": "96c0e38e70d10f9850246c99d700fd4d2b6a0d6d1d5b9eac3254ebf916062baa",
+      "currentSha256": "d1f95e206795bec6e3ff6e0b6db96f54170205a9845a97fc1cee4e3cc4a4bf7e",
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tests/tui_gateway/test_goal_command.py",
+      "upstreamSha256": "96eb9c2da7bf7d1461326160f16eeca5cf976ae47388d13f719df7f86a231259",
+      "currentSha256": "a3c75d42e7406d66cc58866748df36c5f543bcca5c7e8df66c387b2a818845e6",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tui_gateway/test_make_agent_provider.py",
+      "upstreamSha256": "6a593914133cbd8e322be142ad55d6825a94924ae8dbf53a7dea3b1a25761743",
+      "currentSha256": "a2ceda00ab3b850192808e7ff0ee270d9d256719a42719154b19d5173a1d6810",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/tui_gateway/test_project_tree.py",
+      "upstreamSha256": "30b751195e72549190a7c1579d357e3f49384457da1d97707d75b374a5ac3693",
+      "currentSha256": "4c47895064705903c59c062420dc289fda99777f6cd10ff74fb1d92f4efd7a79",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/tui_gateway/test_projects_rpc.py",
+      "upstreamSha256": "77016242f534d27261c7ab03be8aec7dad95c29260215ed3d5bb4a2fa2e8dcad",
+      "currentSha256": "d304f1e2a5c98c921da6b18673a8112e692e893a8e36994330668ea5ad40f5e8",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/tui_gateway/test_protocol.py",
+      "upstreamSha256": "82fabbb60a093d9178074216ac7acb1efb7cb5169865abe4cbc5034aaa7abc8a",
+      "currentSha256": "4d2e69ddc9d37ac0a6a1d29fc855da4b8afd49be771ba3ef3a62030f202ec402",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_db_ownership_teardown.py",
+      "upstreamSha256": "df19af965394fc3bf9500d7fa9fdda0bc1f26a458da498ff434cd81e65f740f6",
+      "currentSha256": "3c9ba241799296d8a76b5aa54299b76b7286a923991497f6c650a7acc88f2d50",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_resume_db_ownership.py",
+      "upstreamSha256": "6532f1ec36ed4e4132ee9c7c74d9710f0180bb022223be4b6c6599d584cd8b05",
+      "currentSha256": "5346ffb5f3608f5ce5a9a38103a16633a82de3c4ebbab96505a797701507909f",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tools/approval.py",
+      "upstreamSha256": "87aa9f5ee1dc4c0e812aff99de33b0f594907a1cde68c262dd62f5afad14ef5f",
+      "currentSha256": "22ed5e4f76339e6a5d40bcef21c3d455fe6649028394d16fbcd213039db910bc",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tools/environments/local.py",
+      "upstreamSha256": "7d680c252bedc88ff7b80d50a5bfbdb9b926823d8bbc521f606e7b58237cbc1e",
+      "currentSha256": "7801cb353be23aabbffbd049655249123f720055266494f3ddabf7cdd7196454",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tui_gateway/compute_host.py",
+      "upstreamSha256": "43b4d8fc35ed03b783347956ba781d1ffe71fb9e11d1365a6c12f2c328793b63",
+      "currentSha256": "7120356c03d5223b87d8be85abf772eca005b530e58fef4f71dd3464ef849fe4",
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tui_gateway/host_supervisor.py",
+      "upstreamSha256": "a2b1a45cea41080bf3c8c3ad48880815d4e1637c9c16d1d1c364011cb8142690",
+      "currentSha256": "d59dc96cde21665a1221813f29134a1acf12c3acac6662aca71f4184b243f370",
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tui_gateway/methods_complete.py",
+      "upstreamSha256": "bc8f6e598589222b9fcb542ba85faeb71be926886d80fcf0b15a2511d3a4b58d",
+      "currentSha256": "99af63817d4cc2fb3a6f0370aa706f4d96a996e86c869c58621ca4369df9bea9",
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tui_gateway/methods_config.py",
+      "upstreamSha256": "72feb6e9020b28ce44b8f7bf1c32a85052956e96bbe56ba9092d5c21b64338ee",
+      "currentSha256": "5904e07bf6205420fd58da5ccac8a6bf0b1444b3cd8df9324d9ffb5fe5bc22ce",
+      "reason": "newcc-profile-lifecycle"
+    },
+    {
+      "path": "tui_gateway/methods_prompt.py",
+      "upstreamSha256": "d5460142dfe15ac8fc654d364e86d6eb4a2eee12a4e1dcf14bcdece6288f6470",
+      "currentSha256": "30cb341d1056cf94501f1bea53395381e2170f04416841593bb623c777c183b0",
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tui_gateway/methods_session.py",
+      "upstreamSha256": "cebdb174267cf139778581aff573580218aea7df4a5270ea5cac260b098cae02",
+      "currentSha256": "5661b1bdb103741fb98ec7a57c0f3649b2ea1dde7f39ad22f22c7dcf076bc8db",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tui_gateway/methods_tools.py",
+      "upstreamSha256": "d31620e189d5810ff2f6feeaea8ac7fe678837eee0707b52c005a324f56a2072",
+      "currentSha256": "0b159ab596d637aac50dcab3a5191518580b80728e095ae853cd958f960ff197",
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tui_gateway/project_tree.py",
+      "upstreamSha256": "f9212012acfe49ded4333357ff5e10fdec665d2cec5875e59a4c75c0b018039d",
+      "currentSha256": "19321691b7f4a845917c5a97c40d384395bda34a5ed8a22517629572c4414b72",
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tui_gateway/server.py",
+      "upstreamSha256": "8da9ae5225379444377d841e7b566e53ee4fe6a5cdd9c55e153485f7faa3483c",
+      "currentSha256": "d78555ac0216f4f4d5be58996ff12163a123b27d22f475aa671823314d8250f2",
+      "reason": "newcc-runtime-integration"
+    }
+  ],
+  "added": [
+    {
+      "path": "agent/model_runtime.py",
+      "currentSha256": "fcd4dfd9971d81cb07e394456f7c96ab0ace938a73d956335f65cbbcbfd75db0",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "agent/profile_handoff.py",
+      "currentSha256": "c185183d04c902186fff429cebbda5845fa5a0f36408a481991c5dbad6b95ef2",
+      "executable": false,
+      "reason": "newcc-profile-handoff"
+    },
+    {
+      "path": "agent/semantic_archive.py",
+      "currentSha256": "9807433e012cef25a5f61afdee856b4a1b6a745198f8a56483ef760f52dd421f",
+      "executable": false,
+      "reason": "newcc-semantic-archive"
+    },
+    {
+      "path": "hermes_cli/messaging_management.py",
+      "currentSha256": "a742d18defa2bff7feeefcdc0560f8718cefbc93188891dc0ef1375e4a4134c6",
+      "executable": false,
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "hermes_cli/model_management_api.py",
+      "currentSha256": "4e1799e07292eb617628335f72e49e7cf770b4c11eff2a0c823fbcf96230d7d8",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "hermes_cli/model_runtime_transaction.py",
+      "currentSha256": "679c129ba94971cc6c40bff30970c0f5d4a95d38fac675bb661d7591923fc986",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "hermes_cli/provider_auth_lifecycle.py",
+      "currentSha256": "fbd8c3de4bc96b94b7f373bef80d11c0f36fd4286156d7723b36dfb027e1e69a",
+      "executable": false,
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_profile_handoff.py",
+      "currentSha256": "a1bd93b9f4616aafff5c02874f94fde709d31ca01836ee5dcff2bd1c9615b2e3",
+      "executable": false,
+      "reason": "newcc-profile-handoff"
+    },
+    {
+      "path": "hermes_provider_reference.py",
+      "currentSha256": "06bf0a5ad56329a53547ff3a0d1bdc2062b33a37e3d99720329f20666d72d6a7",
+      "executable": false,
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "hermes_session_workspace.py",
+      "currentSha256": "19a01a25854e3d7972a6e2d098539a1220d1db93a2fb01c359b05fee47ede042",
+      "executable": false,
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "hermes_state_semantic_archive.py",
+      "currentSha256": "bee8773fcaf0793186c48a60224a84b711a2c4ca8ae774041f0939c2d17d0e6d",
+      "executable": false,
+      "reason": "newcc-semantic-archive"
+    },
+    {
+      "path": "hermes_state_turn_queue.py",
+      "currentSha256": "d01497439567e017a84770262d391aa10a2e8b0c9baddbb3e9ae12565a166ff8",
+      "executable": false,
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tests/agent/test_profile_handoff.py",
+      "currentSha256": "54f4a9a5ff787b6bcffc7f49e7296c23cb61e3bb1e64996b10aaed10be6d03bb",
+      "executable": false,
+      "reason": "newcc-profile-handoff"
+    },
+    {
+      "path": "tests/agent/test_semantic_archive.py",
+      "currentSha256": "07e183cb4a28f4601e548b36cd4e25e418e601a02ca79eefda84f30cb31dea6f",
+      "executable": false,
+      "reason": "newcc-semantic-archive"
+    },
+    {
+      "path": "tests/gateway/test_model_runtime_transaction.py",
+      "currentSha256": "608c449ab0c847e8f56b9387b57651e01d910bc76c41fad0dd5e6cf80651053c",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/gateway/test_session_model_identity_repair.py",
+      "currentSha256": "8d4a95f141f68bb96755fa2c397f47a5cea4d2503543f5e06d7dc3d494d08ad3",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_cli_global_model_switch_atomic.py",
+      "currentSha256": "5033e4a84a57e75e99db5571cc156b9f024d88847e2534c93153555be189e320",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_cli_model_runtime_transaction.py",
+      "currentSha256": "3af5eacf6bfba004d5638da44a57b01890faeb8d4cfb2be2808bade805b4145e",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_model_runtime_coordinator.py",
+      "currentSha256": "e8576caaa86b8d794f89c395777d457f2249a674bb66d62f365f28bd1a706a51",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/hermes_cli/test_provider_auth_lifecycle.py",
+      "currentSha256": "5e02d5bc2ce97c011d5489c1f04bb77b935fd86341caffcb01394f459c30a462",
+      "executable": false,
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/integration/test_semantic_archive_storage.py",
+      "currentSha256": "1329424027a6a2ec4b0fa5db4b56a0b4945d7630c80d34f9d267217dfeeb3418",
+      "executable": false,
+      "reason": "newcc-semantic-archive"
+    },
+    {
+      "path": "tests/run_agent/test_model_runtime_transaction.py",
+      "currentSha256": "5b937fd193a0dbfa5b5697fc1051142720f07d23320b09f6cb8f0297b70145ca",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/test_hermes_profile_handoff.py",
+      "currentSha256": "baaa69024af8e5422c817b65936e4465305e67b8174c8a4b8affb8d8b40bf3f9",
+      "executable": false,
+      "reason": "newcc-profile-handoff"
+    },
+    {
+      "path": "tests/test_hermes_state_semantic_archive.py",
+      "currentSha256": "e3e0c36f1b83e3f21c925b2785aeebe4ca2c0336b2614237f94b5fb0279d56c2",
+      "executable": false,
+      "reason": "newcc-semantic-archive"
+    },
+    {
+      "path": "tests/test_hermes_state_turn_queue.py",
+      "currentSha256": "34888f722e89c1294d832c68e94c2987a3a44b181676c083289bb29ba7ab1bbd",
+      "executable": false,
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tests/test_model_runtime_cross_surface_contract.py",
+      "currentSha256": "1519b6551e904acc401714a7b68209e1b94c28e7507ed9fec1604a66786e6c0c",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/test_provider_reference_fence.py",
+      "currentSha256": "aa40f6d29e93aa638ac386fb84e70f550c6635593d626330b05fa1050932472c",
+      "executable": false,
+      "reason": "newcc-provider-safety"
+    },
+    {
+      "path": "tests/test_tui_gateway_model_management.py",
+      "currentSha256": "84e6d0a0f11219ad33e9693f2ba030764caab79ef12674bfd556968087328dac",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/test_tui_gateway_turn_queue.py",
+      "currentSha256": "607455a0a07b71607912700e4c57b62fd28facd39f3287401ea4bc9f457ab8fa",
+      "executable": false,
+      "reason": "newcc-turn-queue"
+    },
+    {
+      "path": "tests/tui_gateway/test_approval_methods.py",
+      "currentSha256": "d2375d23e1fdc9927032d9e6ab6f368e41bb62823c1f704a7aa40762c9387655",
+      "executable": false,
+      "reason": "newcc-runtime-integration"
+    },
+    {
+      "path": "tests/tui_gateway/test_messaging_management.py",
+      "currentSha256": "c14e2f4023a1de027dbe61e838e30a41261c66a18332e56af463f706cdf8d6e3",
+      "executable": false,
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "tests/tui_gateway/test_model_runtime_transaction.py",
+      "currentSha256": "d61ce3e82529d34803931e8eae14db94a9d0b82bab42da52010d6b4ade2aa937",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tests/tui_gateway/test_newcc_profiles.py",
+      "currentSha256": "d170d58a176f5669087ed227e02c67d0b2d8d5110e2c4f8cb4c3293194c1042a",
+      "executable": false,
+      "reason": "newcc-profile-lifecycle"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_workspace_identity.py",
+      "currentSha256": "7903c53bae4d2b32f8fa48d17f88447cf9a929f1a2c87934f1ef4283f234f524",
+      "executable": false,
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tests/tui_gateway/test_session_workspace_move.py",
+      "currentSha256": "13b2d8b111e88957a3f80e44666511a3d69c88a63a1dfa2b64ad8a432b3e981c",
+      "executable": false,
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tui_gateway/methods_messaging.py",
+      "currentSha256": "c37265936633b63e84721e5a9cb335e50d8d594dd481ad7eb0be5e459fe75d9a",
+      "executable": false,
+      "reason": "newcc-messaging"
+    },
+    {
+      "path": "tui_gateway/methods_model_management.py",
+      "currentSha256": "e5464f2d9a98328f80a5b847c0ea0c3240ec1e0fa39a3117713510e04260e9ab",
+      "executable": false,
+      "reason": "newcc-model-runtime"
+    },
+    {
+      "path": "tui_gateway/methods_newcc_profiles.py",
+      "currentSha256": "73d92869138239dc6959ad6a5279607bc99936e3747e39af628634e6e46d9ee3",
+      "executable": false,
+      "reason": "newcc-profile-lifecycle"
+    },
+    {
+      "path": "tui_gateway/methods_profile_handoff.py",
+      "currentSha256": "1ca800e7c51fdfc3c873ad41eb4e6cc9883dff45bfe265051d6f9d612ee63412",
+      "executable": false,
+      "reason": "newcc-profile-handoff"
+    },
+    {
+      "path": "tui_gateway/methods_projects.py",
+      "currentSha256": "e9506329cd0adbff1889f797d1816c5cae56f0296e0797db01437d0e04f228f3",
+      "executable": false,
+      "reason": "newcc-project-workspace"
+    },
+    {
+      "path": "tui_gateway/methods_queue.py",
+      "currentSha256": "4d98dcf21f41aa0f167882d4d8eeeaf7edc7bc22adbc9d90771fc6ed84346340",
+      "executable": false,
+      "reason": "newcc-turn-queue"
+    }
+  ],
+  "deleted": []
+}

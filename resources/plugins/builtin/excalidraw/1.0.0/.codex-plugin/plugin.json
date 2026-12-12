@@ -1,0 +1,14 @@
+{
+  "name": "excalidraw",
+  "version": "1.0.0",
+  "description": "手绘风格 Excalidraw JSON 图表——架构图、流程图、时序图和白板。",
+  "interface": {
+    "displayName": "Excalidraw",
+    "shortDescription": "手绘风格图表和白板",
+    "category": "productivity"
+  },
+  "skills": "skills",
+  "permissions": [],
+  "tools": [],
+  "commands": []
+}

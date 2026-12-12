@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "pathMappings": [
+    {
+      "from": "src/modules/hermes",
+      "to": "src/modules/agent-core",
+      "note": "Planned neutral renderer module root; matches this directory boundary only."
+    },
+    {
+      "from": "electron/modules/hermes",
+      "to": "electron/modules/agent-core",
+      "note": "Planned neutral Electron module root; hermes-runtime and other existing roots are not substring matches."
+    }
+  ],
+  "protectedRuntimePaths": [
+    "runtime/oria-engine/",
+    "tools/import-oria-core-runtime.mjs",
+    "tools/verify-oria-core-source.mjs"
+  ],
+  "runtimeBoundaryNote": "Replay Python engine updates using the mapped cherry-pick workflow. The desktop scrubber excludes the localized engine and its verification tools.",
+  "brandReplacements": [
+    {
+      "pattern": "\\bHermes Agent\\b",
+      "flags": "g",
+      "replacement": "Oria Core",
+      "scope": "all",
+      "note": "Visible upstream agent name; canonical destination branding is in brand.manifest.json."
+    },
+    {
+      "pattern": "\\bNous Research\\b",
+      "flags": "g",
+      "replacement": "Oria",
+      "scope": "all",
+      "note": "Visible product attribution only; preserve legal upstream attribution."
+    },
+    {
+      "pattern": "\\b(?:New CC|New-cc|new-cc)\\b",
+      "flags": "g",
+      "replacement": "Oria",
+      "scope": "all",
+      "note": "Visible shell name only, never package identifiers, paths, or model IDs."
+    },
+    {
+      "pattern": "\\bHermes\\b",
+      "flags": "g",
+      "replacement": "Oria Core",
+      "scope": "all",
+      "note": "Visible core name after the longer agent phrase; never pinned runtime text."
+    },
+    {
+      "pattern": "\\bCodex (?:Desktop|CLI)\\b",
+      "flags": "g",
+      "replacement": "Oria",
+      "scope": "all",
+      "note": "App branding only; scanner preserves actual external CLI/provider catalog options."
+    },
+    {
+      "pattern": "\\bCodex\\b",
+      "flags": "g",
+      "replacement": "Oria",
+      "scope": "all",
+      "note": "Standalone app/shell branding only; identifiers and model IDs remain untouched."
+    },
+    {
+      "pattern": "\\bChatGPT\\b",
+      "flags": "g",
+      "replacement": "Oria",
+      "scope": "all",
+      "note": "Standalone app branding only; external account/provider references remain untouched."
+    }
+  ]
+}

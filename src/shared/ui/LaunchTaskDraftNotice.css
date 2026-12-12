@@ -1,0 +1,47 @@
+.launch-task-draft-notice {
+  width: 100%;
+  max-width: var(--thread-content-max-width, 860px);
+  margin: 0 auto 4px;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius);
+  background: var(--oria-card-surface);
+}
+
+.launch-task-draft-notice__hint {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--oria-text-secondary, var(--oria-brand-text-secondary));
+}
+
+.launch-task-draft-notice__note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--oria-text-primary, var(--oria-brand-text-primary));
+}
+
+.launch-task-draft-notice__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.launch-task-draft-notice__actions button {
+  height: var(--oria-card-action-height);
+  padding: 0 12px;
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius-control);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.launch-task-draft-notice__actions button:hover {
+  border-color: var(--oria-card-border-hover);
+}
+
+.launch-task-draft-notice__setup {
+  background: var(--oria-text-primary, var(--oria-brand-text-primary)) !important;
+  color: var(--oria-card-surface, #fff);
+  border-color: transparent;
+}

@@ -1,0 +1,116 @@
+.companion-mission-strip {
+  --mission-color: var(--oria-status-success);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  flex: none;
+  min-width: 0;
+  max-height: min(148px, 42vh);
+  margin-bottom: 6px;
+  color: var(--oria-text-primary);
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius);
+  background: var(--oria-card-surface);
+  font-size: 12px;
+  overflow: hidden;
+}
+.companion-mission-strip[data-kind='pending-approval'] {
+  --mission-color: var(--oria-status-warning);
+}
+.companion-mission-strip:focus-within {
+  border-color: var(--oria-card-border-hover);
+}
+.companion-mission-row,
+.companion-mission-strip button,
+.companion-mission-actions,
+.companion-mission-strip.is-receipt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: none;
+}
+.companion-mission-row,
+.companion-mission-strip.is-receipt {
+  padding: 3px 5px;
+}
+.companion-mission-strip.is-receipt {
+  flex-direction: row;
+  padding-inline-start: 10px;
+  color: var(--oria-text-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+.companion-mission-strip button {
+  justify-content: center;
+  border-radius: var(--oria-card-radius-control);
+  min-height: var(--oria-card-action-height);
+  padding: 0 6px;
+  font: inherit;
+}
+.companion-mission-strip button:focus-visible,
+.companion-mission-summary:focus-visible {
+  outline: 2px solid var(--oria-accent);
+  outline-offset: -2px;
+}
+.companion-mission-strip button:not(:disabled):hover {
+  background: var(--oria-surface-card-hover);
+}
+.companion-mission-strip .companion-mission-toggle {
+  flex: 1;
+  padding: 0 3px 0 0;
+}
+.companion-mission-strip strong {
+  flex: 1;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.companion-mission-strip [role='status'] {
+  color: var(--mission-color);
+  font-size: 11px;
+}
+.companion-mission-badge {
+  display: grid;
+  place-items: center;
+  width: var(--oria-card-icon-badge-size);
+  height: var(--oria-card-icon-badge-size);
+  border-radius: var(--oria-card-icon-badge-radius);
+  color: var(--mission-color);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.companion-mission-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.companion-mission-details {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 8px 6px;
+}
+.companion-mission-summary {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--oria-text-secondary);
+  line-height: 1.45;
+}
+.companion-mission-details [role='alert'] {
+  color: var(--oria-status-warning);
+  font-size: 11px;
+}
+.companion-mission-actions {
+  justify-content: flex-end;
+}
+.companion-mission-actions button {
+  background: var(--oria-surface-card-hover);
+  padding-inline: 9px;
+}
+.companion-mission-actions button.is-primary {
+  background: color-mix(in srgb, var(--oria-accent) 18%, transparent);
+  color: var(--oria-text-primary);
+}

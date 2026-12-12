@@ -1,0 +1,12 @@
+.ncc-card-icon-badge {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--oria-card-icon-badge-size, 28px);
+  height: var(--oria-card-icon-badge-size, 28px);
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-card-icon-badge-radius, 7px);
+  background: var(--oria-control-bg);
+  color: var(--oria-text-secondary);
+}

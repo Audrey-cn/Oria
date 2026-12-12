@@ -1,0 +1,191 @@
+.bot-computer-window {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 38px minmax(0, 1fr) 44px;
+  color-scheme: dark;
+  color: var(--oria-text-primary);
+  background: var(--oria-surface-canvas);
+  font: var(--oria-text-ui)/var(--oria-text-ui-lh) var(--oria-font-sans);
+}
+.bot-computer-window *,
+.bot-computer-window *::before,
+.bot-computer-window *::after {
+  box-sizing: border-box;
+}
+.bot-computer-window button {
+  font: inherit;
+  cursor: pointer;
+}
+.bot-computer-window button:focus-visible,
+.bot-computer-window input:focus-visible {
+  outline: 1.5px solid var(--oria-focus-outline);
+  outline-offset: 2px;
+}
+.bot-computer-titlebar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-inline: 8px;
+  align-items: center;
+  border-bottom: 1px solid var(--oria-border-subtle);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.bot-computer-titlebar > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--oria-text-secondary);
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+.bot-computer-titlebar button:hover {
+  background: var(--oria-control-hover);
+}
+.bot-computer-stage-space {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 18px;
+}
+.bot-computer-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--oria-surface-canvas);
+  box-shadow: 0 0 0 1px var(--oria-border-subtle);
+}
+.bot-computer-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* noVNC sets its letterbox background inline when it creates the viewport. */
+.bot-computer-screen > div {
+  background: var(--oria-surface-canvas) !important;
+}
+.bot-computer-screen[data-display-mode='fill'] > div,
+.bot-computer-screen[data-display-mode='fill'] canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+.bot-computer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-top: 1px solid var(--oria-border-subtle);
+}
+.bot-computer-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--oria-border-accent);
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-surface-floating);
+  white-space: nowrap;
+}
+.bot-computer-modes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: var(--oria-radius-pill);
+  color: var(--oria-text-secondary);
+  background: transparent;
+  font-weight: 500;
+}
+.bot-computer-modes button:hover {
+  background: var(--oria-control-hover);
+}
+.bot-computer-modes button[aria-pressed='true'] {
+  color: var(--oria-accent-fg);
+  background: var(--oria-accent);
+}
+.bot-computer-status,
+.bot-computer-signin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--oria-text-secondary);
+  transform: translate(-50%, -50%);
+}
+.bot-computer-status button,
+.bot-computer-signin button {
+  padding: 5px 12px;
+  border: 1px solid var(--oria-border-accent);
+  border-radius: 7px;
+  color: var(--oria-text-primary);
+  background: var(--oria-control-bg);
+}
+.bot-computer-signin {
+  justify-items: stretch;
+  width: min(340px, 92%);
+  padding: 22px 24px;
+  gap: 14px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 14px;
+  background: var(--oria-surface-composer);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+}
+.bot-computer-signin-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--oria-text-primary);
+}
+.bot-computer-signin label.bot-computer-signin-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--oria-text-secondary);
+}
+.bot-computer-signin label.bot-computer-signin-field input {
+  padding: 8px 11px;
+  border: 1px solid var(--oria-border-accent);
+  border-radius: 8px;
+  color: var(--oria-text-primary);
+  background: var(--oria-surface-sidebar);
+  font: inherit;
+  font-size: 13px;
+}
+.bot-computer-signin label.bot-computer-signin-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--oria-text-secondary);
+  user-select: none;
+}
+.bot-computer-signin label.bot-computer-signin-remember input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--oria-accent);
+  cursor: pointer;
+}
+.bot-computer-signin button.bot-computer-signin-submit {
+  margin-top: 2px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}

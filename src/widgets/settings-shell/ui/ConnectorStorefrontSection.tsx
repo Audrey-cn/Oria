@@ -1,0 +1,1459 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Plus, Search, X } from 'lucide-react';
+
+import { sanitizeBrandDisplayText } from '../../../shared/brand';
+import {
+  CAPABILITIES_CHANGED_EVENT,
+  isManagedBuiltinConnector,
+  normalizeCapabilityId,
+  notifyCapabilitiesChanged,
+} from '../../../shared/lib/capabilityLifecycle';
+import { Button, Modal, SegmentedControl, SettingsStateRow } from '../../../shared/ui';
+import {
+  CONNECTOR_STOREFRONT,
+  CONNECTOR_STOREFRONT_SHELVES,
+  type ConnectorStorefrontItem,
+  type ConnectorTier,
+} from '../model/connectorStorefrontCatalog';
+import type { AppSettings } from '../../../types';
+import { ConnectorBrandIcon, resolveBrandIconKey } from './ConnectorBrandIcons';
+import {
+  ConnectorInstallAuditModal,
+  type ConnectorInstallAuditPreview,
+} from './ConnectorInstallAuditModal';
+import { McpBrandIcon } from '../../../shared/ui/McpBrandIcons';
+import './connector-storefront.css';
+
+interface ConnectorStorefrontSectionProps {
+  language: AppSettings['language'];
+  labels: Record<string, string>;
+}
+
+type Locale = 'zh' | 'en';
+type DesktopApi = NonNullable<Window['electronAPI']>;
+type McpApi = NonNullable<DesktopApi['oriaCore']>;
+type Catalog = Awaited<ReturnType<McpApi['getHubMcpCatalog']>>;
+type CustomServerInput = Parameters<McpApi['addHubMcpServer']>[0];
+type RpeStatus = Awaited<ReturnType<DesktopApi['rpeWorkflow']['getStatus']>>;
+
+interface Capability extends ConnectorStorefrontItem {
+  entry?: Catalog['entries'][number];
+  server?: Catalog['servers'][number];
+}
+
+const CUSTOM_CONNECTOR_BUSY = Symbol('custom connector');
+
+const TIERS: readonly ConnectorTier[] = ['bundled', 'mcp'];
+const TIER_TITLES = {
+  bundled: { zh: '内置基座', en: 'Bundled capabilities' },
+  mcp: { zh: 'MCP 服务', en: 'MCP services' },
+};
+
+const HERO_SPOTLIGHT_IDS = [
+  'rpe-harness',
+  'github',
+  'notion',
+  'linear',
+  'figma',
+  'supabase',
+] as const;
+
+const HERO_TILE_LAYOUT: ReadonlyArray<{
+  rot: string;
+  dur: string;
+  delay: string;
+  offsetClass: string;
+}> = [
+  { rot: '-4deg', dur: '5.2s', delay: '0s', offsetClass: 'translate-y-1' },
+  { rot: '3deg', dur: '6.0s', delay: '0.4s', offsetClass: '-translate-y-2' },
+  { rot: '-2deg', dur: '5.6s', delay: '0.8s', offsetClass: 'translate-y-1' },
+  { rot: '4deg', dur: '6.2s', delay: '0.3s', offsetClass: 'translate-y-2' },
+  { rot: '-3deg', dur: '5.4s', delay: '0.7s', offsetClass: '-translate-y-1' },
+  { rot: '2deg', dur: '5.8s', delay: '1.1s', offsetClass: 'translate-y-1' },
+];
+
+function mergeCapabilities(catalog: Catalog | null): Capability[] {
+  const capabilities = new Map<string, Capability>();
+  const aliases = new Map<string, string>();
+  const add = (item: Capability) => {
+    const id = normalizeCapabilityId(item.id);
+    capabilities.set(id, item);
+    aliases.set(id, id);
+    if (item.mcpCatalogId) aliases.set(normalizeCapabilityId(item.mcpCatalogId), id);
+  };
+  const find = (name: string) => capabilities.get(aliases.get(normalizeCapabilityId(name)) ?? '');
+
+  for (const item of CONNECTOR_STOREFRONT) add({ ...item });
+  for (const entry of catalog?.entries ?? []) {
+    if (isManagedBuiltinConnector(entry.name)) continue;
+    const item = find(entry.name);
+    if (item) {
+      if (item.tier === 'mcp') item.entry = entry;
+      continue;
+    }
+    add({ ...extraMcpItem(entry.name, entry.transport, entry.description), entry });
+  }
+  for (const server of catalog?.servers ?? []) {
+    if (isManagedBuiltinConnector(server.name)) continue;
+    const item = find(server.name);
+    if (item) {
+      if (item.tier === 'mcp') item.server = server;
+      continue;
+    }
+    add({ ...extraMcpItem(server.name, server.transport), server });
+  }
+  return [...capabilities.values()];
+}
+
+function extraMcpItem(
+  name: string,
+  transport: string,
+  description?: string
+): ConnectorStorefrontItem {
+  return {
+    id: name,
+    name,
+    zhDescription: description || `${transport} MCP 服务`,
+    enDescription: description || `${transport} MCP service`,
+    shelf: 5,
+    tier: 'mcp',
+    source: 'oria-core-mcp',
+    brandColor: '#3B82F6',
+    iconKey: name,
+  };
+}
+
+function displayError(cause: unknown, language: Locale, fallback?: string): string {
+  if (cause instanceof ConnectorInputError) return cause.message;
+  const message = cause instanceof Error ? cause.message : String(cause);
+  const zh = language === 'zh';
+  if (/timeout|timed out|ETIMEDOUT|超时/i.test(message))
+    return zh
+      ? '连接器响应超时，请稍后重试。'
+      : 'The connector took too long to respond. Try again shortly.';
+  if (
+    /unauthorized|forbidden|credential|authentication|authorization failed|\b40[13]\b/i.test(
+      message
+    )
+  )
+    return zh
+      ? '连接器授权未通过，请检查凭据后重试。'
+      : 'Authorization failed. Check your credentials and try again.';
+  if (/ENOTFOUND|ECONN|network|fetch|offline/i.test(message))
+    return zh
+      ? '无法连接到服务，请检查网络后重试。'
+      : 'Could not reach the service. Check your connection and try again.';
+  if (/command not found|ENOENT|not recognized/i.test(message))
+    return zh
+      ? '找不到启动所需的程序，请检查安装和命令。'
+      : 'A program needed to start the connector is missing. Check the installation and command.';
+  if (/already exists|duplicate/i.test(message))
+    return zh
+      ? '已有同名连接器，请换一个名称。'
+      : 'A connector with this name already exists. Choose a different name.';
+  if (/invalid|validation|required|missing/i.test(message))
+    return zh
+      ? '连接器设置未被接受，请检查填写的内容。'
+      : 'The connector settings were rejected. Check the values and try again.';
+  return (
+    fallback ??
+    (zh
+      ? '连接器暂时无法完成请求，请稍后重试。'
+      : 'The connector could not complete the request. Try again shortly.')
+  );
+}
+
+function waitForPoll(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 750));
+}
+
+class ConnectorInputError extends Error {}
+
+export function parseCustomConnector(text: string, language: Locale = 'en'): CustomServerInput {
+  const zh = language === 'zh';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ConnectorInputError(
+      zh ? '这段 JSON 格式有误，请检查后重试。' : 'Check the JSON formatting and try again.'
+    );
+  }
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  const servers =
+    isRecord(parsed) &&
+    isRecord(parsed.mcpServers) &&
+    typeof parsed.mcpServers.command !== 'string' &&
+    typeof parsed.mcpServers.url !== 'string'
+      ? parsed.mcpServers
+      : parsed;
+  const entries = isRecord(servers) ? Object.entries(servers) : [];
+  const [name, config] = entries[0] ?? [];
+  if (entries.length !== 1 || !name?.trim() || !isRecord(config)) {
+    throw new ConnectorInputError(
+      zh ? '请一次导入一个带名称的连接器。' : 'Import one named connector at a time.'
+    );
+  }
+  const { command, args, url, env } = config;
+  if (
+    Boolean(command) === Boolean(url) ||
+    (command !== undefined && (typeof command !== 'string' || !command.trim())) ||
+    (url !== undefined && (typeof url !== 'string' || !url.trim())) ||
+    (args !== undefined && (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string'))) ||
+    Object.keys(config).some((key) => !['command', 'args', 'url', 'env'].includes(key))
+  ) {
+    throw new ConnectorInputError(
+      zh
+        ? '请输入启动命令（可带参数）或连接地址，并检查配置字段。'
+        : 'Enter a command with optional arguments or a URL, and check the configuration fields.'
+    );
+  }
+  let environment: Record<string, string> | undefined;
+  if (env !== undefined) {
+    if (!isRecord(env) || !Object.values(env).every((value) => typeof value === 'string')) {
+      throw new ConnectorInputError(
+        zh
+          ? '环境变量的值需要用引号括起来。'
+          : 'Use quoted strings for environment variable values.'
+      );
+    }
+    environment = env as Record<string, string>;
+  }
+  return { profile: null, name, command, args, url, ...(environment && { env: environment }) };
+}
+
+function FeaturedHeroBanner({
+  items,
+  language,
+  renderActions,
+  onInspect,
+}: {
+  items: readonly Capability[];
+  language: 'zh' | 'en';
+  renderActions: (item: Capability) => ReactNode;
+  onInspect: (item: ConnectorStorefrontItem) => void;
+}) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused || items.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % items.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [paused, items.length]);
+
+  const activeItem = items[activeIndex] ?? items[0];
+  if (!activeItem) return null;
+
+  const description = sanitizeBrandDisplayText(
+    language === 'zh' ? activeItem.zhDescription : activeItem.enDescription,
+    language
+  );
+
+  return (
+    <div
+      data-featured-spotlight
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      className="ncc-store-hero grid grid-cols-1 md:grid-cols-[1.15fr_1fr]"
+    >
+      <div className="ncc-store-hero-stage flex min-h-[208px] items-center justify-center px-6 py-7">
+        <div className="ncc-store-hero-glow" aria-hidden="true" />
+        <div className="relative z-10 grid grid-cols-3 gap-x-6 gap-y-4">
+          {items.map((heroItem, idx) => {
+            const tileMeta = HERO_TILE_LAYOUT[idx % HERO_TILE_LAYOUT.length];
+            const isSelected = idx === activeIndex;
+            return (
+              <button
+                key={heroItem.id}
+                type="button"
+                data-active={isSelected ? 'true' : 'false'}
+                aria-label={sanitizeBrandDisplayText(heroItem.name, language)}
+                onClick={() => setActiveIndex(idx)}
+                className={`ncc-store-hero-tile ${tileMeta.offsetClass}`}
+                style={
+                  {
+                    '--tile-rot': tileMeta.rot,
+                    '--tile-dur': tileMeta.dur,
+                    '--tile-delay': tileMeta.delay,
+                  } as CSSProperties
+                }
+              >
+                <ConnectorBrandIcon id={heroItem.id} size={34} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col justify-between gap-4 p-6">
+        <div>
+          <span className="text-[11px] font-medium uppercase tracking-wider text-text-400">
+            {language === 'zh' ? '精选推荐' : 'Featured'}
+          </span>
+          <h3 className="mt-1.5 text-lg font-semibold tracking-tight text-text-100">
+            {sanitizeBrandDisplayText(activeItem.name, language)}
+          </h3>
+          <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-text-300">
+            {description}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            {renderActions(activeItem)}
+            <Button size="sm" variant="secondary" onClick={() => onInspect(activeItem)}>
+              {language === 'zh' ? '详情' : 'Details'}
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-1.5" role="tablist" aria-label="Featured items">
+            {items.map((dotItem, idx) => (
+              <button
+                key={dotItem.id}
+                type="button"
+                role="tab"
+                aria-selected={idx === activeIndex}
+                aria-label={sanitizeBrandDisplayText(dotItem.name, language)}
+                onClick={() => setActiveIndex(idx)}
+                className={`h-1.5 rounded-full transition-all ${
+                  idx === activeIndex ? 'w-4 bg-accent' : 'w-1.5 bg-text-500/40 hover:bg-text-400'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CustomConnectorModal({
+  open,
+  onClose,
+  language,
+  onAdd,
+  busy,
+}: {
+  open: boolean;
+  onClose: () => void;
+  language: 'zh' | 'en';
+  onAdd: (input: CustomServerInput) => Promise<void>;
+  busy: boolean;
+}) {
+  const [mode, setMode] = useState<'form' | 'json'>('form');
+  const [name, setName] = useState('');
+  const [transport, setTransport] = useState<'stdio' | 'http'>('stdio');
+  const [command, setCommand] = useState('');
+  const [url, setUrl] = useState('');
+  const [jsonInput, setJsonInput] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = async () => {
+    setError('');
+    const zh = language === 'zh';
+    try {
+      if (mode === 'json') {
+        await onAdd(parseCustomConnector(jsonInput, language));
+      } else {
+        const parts = command.trim().split(/\s+/);
+        if (!name.trim() || (transport === 'stdio' ? !parts[0] : !url.trim())) {
+          setError(zh ? '请填写名称和连接信息。' : 'Enter a name and connection details.');
+          return;
+        }
+        await onAdd({
+          profile: null,
+          name: name.trim(),
+          ...(transport === 'stdio'
+            ? { command: parts[0], args: parts.slice(1) }
+            : { url: url.trim() }),
+        });
+      }
+      onClose();
+    } catch (error) {
+      setError(displayError(error, language));
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={open}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      title={language === 'zh' ? '添加自定义连接器' : 'Add Custom Connector'}
+      size="md"
+    >
+      <div className="flex flex-col gap-4">
+        <SegmentedControl
+          value={mode}
+          onChange={(v) => setMode(v as 'form' | 'json')}
+          options={[
+            { value: 'form', label: language === 'zh' ? '表单配置' : 'Form' },
+            { value: 'json', label: language === 'zh' ? 'JSON 导入' : 'JSON Import' },
+          ]}
+        />
+
+        {mode === 'form' ? (
+          <div className="flex flex-col gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-text-300">
+                {language === 'zh' ? '名称' : 'Name'}
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="my-mcp-server"
+                className="w-full rounded-md border border-border bg-control px-3 py-1.5 text-sm text-text-100 outline-none focus:border-accent"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-text-300">
+                {language === 'zh' ? '传输协议' : 'Transport'}
+              </label>
+              <SegmentedControl
+                value={transport}
+                onChange={(v) => setTransport(v as 'stdio' | 'http')}
+                options={[
+                  { value: 'stdio', label: 'Stdio' },
+                  { value: 'http', label: 'HTTP / SSE' },
+                ]}
+              />
+            </div>
+
+            {transport === 'stdio' ? (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-text-300">
+                  {language === 'zh' ? '命令' : 'Command'}
+                </label>
+                <input
+                  type="text"
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                  placeholder="npx -y @modelcontextprotocol/server-filesystem"
+                  className="w-full rounded-md border border-border bg-control px-3 py-1.5 text-sm text-text-100 outline-none focus:border-accent"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-text-300">URL</label>
+                <input
+                  type="url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://mcp.example.com/sse"
+                  className="w-full rounded-md border border-border bg-control px-3 py-1.5 text-sm text-text-100 outline-none focus:border-accent"
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-text-300">
+              {language === 'zh' ? '粘贴 MCP 配置 JSON' : 'Paste MCP config JSON'}
+            </label>
+            <textarea
+              value={jsonInput}
+              onChange={(e) => setJsonInput(e.target.value)}
+              rows={6}
+              placeholder={`{\n  "my-server": {\n    "command": "npx",\n    "args": ["-y", "@org/mcp-server"]\n  }\n}`}
+              className="w-full rounded-md border border-border bg-control p-2.5 font-mono text-xs text-text-100 outline-none focus:border-accent"
+            />
+          </div>
+        )}
+
+        {error ? <SettingsStateRow state="error" title={error} /> : null}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {language === 'zh' ? '取消' : 'Cancel'}
+          </Button>
+          <Button variant="primary" onClick={() => void handleSubmit()} disabled={busy}>
+            {busy
+              ? language === 'zh'
+                ? '正在添加…'
+                : 'Adding…'
+              : language === 'zh'
+                ? '添加'
+                : 'Add'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSectionProps) {
+  const locale = language === 'zh' ? 'zh' : 'en';
+  const zh = locale === 'zh';
+  const [tab, setTab] = useState<'discover' | 'installed'>('discover');
+  const [query, setQuery] = useState('');
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [env, setEnv] = useState(() => new Map<string, string>());
+  const [busy, setBusy] = useState<ReadonlySet<string | symbol>>(() => new Set());
+  const busyRef = useRef(new Set<string | symbol>());
+  const oauthRuns = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const runs = oauthRuns.current;
+    return () => {
+      for (const request of runs.values()) request.abort();
+      runs.clear();
+    };
+  }, []);
+  const [authorizing, setAuthorizing] = useState<ReadonlySet<string>>(() => new Set());
+  const [feedback, setFeedback] = useState<Record<string, { error: boolean; text: string }>>({});
+  const updateFeedback = (id: string, item: { error: boolean; text: string } | null) => {
+    setFeedback((current) => {
+      if (item) return { ...current, [id]: item };
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
+  const setBusyFor = (id: string | symbol, active: boolean) => {
+    if (active) busyRef.current.add(id);
+    else busyRef.current.delete(id);
+    setBusy(new Set(busyRef.current));
+  };
+  const [catalogLoadError, setCatalogLoadError] = useState(false);
+  const [rpeStatus, setRpeStatus] = useState<RpeStatus | null>(null);
+  const [rpeLoadError, setRpeLoadError] = useState(false);
+
+  useEffect(() => {
+    const reload = () => setRevision((value) => value + 1);
+    const reloadMcp = (event: Event) => {
+      const domains: unknown = (event as CustomEvent).detail;
+      if (!Array.isArray(domains) || domains.includes('mcp')) reload();
+    };
+    window.addEventListener(CAPABILITIES_CHANGED_EVENT, reload);
+    window.addEventListener('oria-core:invalidated', reloadMcp);
+    return () => {
+      window.removeEventListener(CAPABILITIES_CHANGED_EVENT, reload);
+      window.removeEventListener('oria-core:invalidated', reloadMcp);
+    };
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    const api = window.electronAPI;
+    void api?.rpeWorkflow?.getStatus().then(
+      (status) => {
+        if (!current) return;
+        setRpeStatus(status);
+        setRpeLoadError(false);
+      },
+      () => {
+        if (!current) return;
+        setRpeStatus(null);
+        setRpeLoadError(true);
+      }
+    );
+    void api?.oriaCore?.getHubMcpCatalog?.({ profile: null }).then(
+      (result) => {
+        if (!current) return;
+        setCatalog(result);
+        setCatalogLoadError(false);
+      },
+      () => {
+        if (current) setCatalogLoadError(true);
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [revision]);
+
+  const capabilities = useMemo(() => mergeCapabilities(catalog), [catalog]);
+  const installedIds = useMemo(
+    () =>
+      new Set(
+        capabilities
+          .filter(({ tier, entry, server, managedBy }) =>
+            managedBy === 'rpe-workflow'
+              ? rpeStatus?.available
+              : tier === 'bundled' || entry?.installed || Boolean(server)
+          )
+          .map(({ id }) => normalizeCapabilityId(id))
+      ),
+    [capabilities, rpeStatus?.available]
+  );
+  const inspected = capabilities.find(({ id }) => normalizeCapabilityId(id) === inspectedId);
+  const search = query.trim().toLowerCase();
+  const visible = capabilities.filter((item) => {
+    if (tab === 'installed' && !installedIds.has(normalizeCapabilityId(item.id))) return false;
+    return [
+      item.id,
+      item.name,
+      item.zhDescription,
+      item.enDescription,
+      item.entry?.name,
+      item.entry?.description,
+    ].some((value) => value?.toLowerCase().includes(search));
+  });
+  const heroItems = HERO_SPOTLIGHT_IDS.flatMap((id) => {
+    const item = capabilities.find((candidate) => candidate.id === id);
+    return item ? [item] : [];
+  });
+
+  const inspect = (item: ConnectorStorefrontItem) => {
+    setEnv(new Map());
+    setInspectedId(normalizeCapabilityId(item.id));
+  };
+
+  const unavailable = zh ? '此能力当前无法安装。' : 'Installation is currently unavailable.';
+  async function perform(
+    id: string,
+    action: () => Promise<string | void>,
+    change: 'mcp' | 'capabilities' | 'none' = 'mcp'
+  ) {
+    if (busyRef.current.has(id)) return;
+    setBusyFor(id, true);
+    updateFeedback(id, null);
+    try {
+      const message = await action();
+      if (change !== 'none') notifyCapabilitiesChanged();
+      if (change === 'mcp') {
+        window.dispatchEvent(
+          new CustomEvent('oria-core:invalidate', { detail: ['mcp', 'config'] })
+        );
+      }
+      if (message) updateFeedback(id, { error: false, text: message });
+    } catch (cause) {
+      updateFeedback(id, { error: true, text: displayError(cause, locale) });
+    } finally {
+      setBusyFor(id, false);
+    }
+  }
+
+  const api = typeof window !== 'undefined' ? window.electronAPI : undefined;
+  const mcp = api?.oriaCore;
+  const authorize = (id: string, name: string) => {
+    if (!mcp || busyRef.current.has(id)) return;
+    const request = new AbortController();
+    oauthRuns.current.set(id, request);
+    setAuthorizing(new Set(oauthRuns.current.keys()));
+    void perform(id, async () => {
+      let flowId: string | undefined;
+      let cancellation: Promise<unknown> | undefined;
+      const cancel = () => {
+        if (flowId && !cancellation) {
+          cancellation = api?.connectors?.cancelMcpOAuthFlow?.(flowId).catch(() => {});
+        }
+        return cancellation;
+      };
+      const onAbort = () => {
+        void cancel();
+      };
+      request.signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        let flow = await mcp.authMcpServer({ profile: null, name });
+        flowId = flow.flowId;
+        let opened = false;
+        for (let poll = 0; poll < 120; poll++) {
+          if (request.signal.aborted) return;
+          if (flow.status === 'approved') return zh ? '已授权。' : 'Authorized.';
+          if (flow.status === 'error') {
+            throw new Error(flow.error || 'Authorization failed');
+          }
+          if (flow.authorizationUrl && !opened) {
+            const result = await api?.openExternalUrl?.(flow.authorizationUrl);
+            if (!result?.ok && !request.signal.aborted) {
+              throw new ConnectorInputError(
+                zh ? '未能打开授权页面，请重试。' : 'Could not open the sign-in page. Try again.'
+              );
+            }
+            opened = true;
+          }
+          await waitForPoll();
+          if (!request.signal.aborted) {
+            try {
+              flow = await mcp.getMcpOAuthFlow({ profile: null, flowId: flow.flowId });
+            } catch (error) {
+              if (!request.signal.aborted) throw error;
+            }
+          }
+        }
+        if (request.signal.aborted) return;
+        throw new Error(zh ? '等待授权超时。' : 'Timed out waiting for authorization.');
+      } finally {
+        request.signal.removeEventListener('abort', onAbort);
+        if (request.signal.aborted) await cancel();
+        oauthRuns.current.delete(id);
+        setAuthorizing(new Set(oauthRuns.current.keys()));
+      }
+    });
+  };
+  const canInstall = (item: Capability) =>
+    Boolean((mcp?.installHubMcpEntry && item.entry) || (mcp?.addHubMcpServer && item.template));
+  const catalogInstallEntry = (item: Capability) =>
+    mcp?.installHubMcpEntry ? item.entry : undefined;
+  const needsConfig = (item: Capability) => {
+    const entry = catalogInstallEntry(item);
+    const { template } = item;
+    return entry
+      ? entry.requiredEnv.length > 0 || entry.authType !== 'none'
+      : Boolean(template?.requiredEnv.length);
+  };
+
+  const configFields = (item: Capability) => {
+    const entry = catalogInstallEntry(item);
+    const { template } = item;
+    return entry
+      ? entry.requiredEnv.map(({ name, prompt, required }) => ({
+          name,
+          label: sanitizeBrandDisplayText(prompt || name, locale),
+          required,
+          secret: true,
+          hint: '',
+        }))
+      : (template?.requiredEnv ?? []).map(({ name, label, hint, secret }) => ({
+          name,
+          label: label[locale],
+          required: true,
+          secret,
+          hint: hint[locale],
+        }));
+  };
+
+  const install = (item: Capability) => {
+    const id = normalizeCapabilityId(item.id);
+    const { template } = item;
+    const entry = catalogInstallEntry(item);
+    if (!entry && !template) return;
+    if (needsConfig(item) && inspectedId !== id) {
+      inspect(item);
+      return;
+    }
+    const fields = configFields(item);
+    const values = Object.fromEntries(
+      fields.flatMap(({ name }) => {
+        const value = env.get(name)?.trim();
+        return value ? [[name, value]] : [];
+      })
+    );
+    if (fields.some(({ name, required }) => required && !Object.hasOwn(values, name))) {
+      updateFeedback(id, {
+        error: true,
+        text: zh ? '请填写所有必填项。' : 'Fill in all required fields.',
+      });
+      return;
+    }
+    void perform(id, async () => {
+      if (!entry && template) {
+        if (!mcp?.addHubMcpServer) throw new ConnectorInputError(unavailable);
+        const input = { profile: null, name: item.id };
+        if (template.transport === 'stdio') {
+          await mcp.addHubMcpServer({
+            ...input,
+            command: template.command,
+            args: [...template.args],
+            env: values,
+          });
+        } else {
+          await mcp.addHubMcpServer({
+            ...input,
+            url: template.url,
+            auth: 'header',
+            bearer_token: values[template.bearerTokenEnv],
+          });
+        }
+        setEnv((current) => (current === env ? new Map() : current));
+        return;
+      }
+      if (!entry || !mcp?.installHubMcpEntry) throw new ConnectorInputError(unavailable);
+      const result = await mcp.installHubMcpEntry({ profile: null, name: entry.name, env: values });
+      if (!result.ok)
+        throw new ConnectorInputError(
+          zh
+            ? '安装请求未被接受，请检查连接设置后重试。'
+            : 'The installer rejected the request. Check the connector settings and try again.'
+        );
+      if (result.background) {
+        if (!result.action)
+          throw new ConnectorInputError(
+            zh
+              ? '无法确认安装进度，请查看已安装列表。'
+              : 'Installation status is unavailable. Check the installed list.'
+          );
+        let complete = false;
+        for (let poll = 0; poll < 120; poll++) {
+          const status = await mcp.getHubActionStatus({ profile: null, name: result.action });
+          if (!status.running) {
+            if (status.exitCode !== 0)
+              throw new ConnectorInputError(
+                displayError(
+                  status.lines.join(' '),
+                  locale,
+                  zh
+                    ? '安装提前结束，请检查连接器所需的程序和设置。'
+                    : 'Installation stopped early. Check the connector requirements and settings.'
+                )
+              );
+            complete = true;
+            break;
+          }
+          await waitForPoll();
+        }
+        if (!complete)
+          throw new Error(zh ? '等待安装超时。' : 'Timed out waiting for installation.');
+      }
+      setEnv((current) => (current === env ? new Map() : current));
+    });
+  };
+
+  const addCustom = async (input: CustomServerInput) => {
+    if (isManagedBuiltinConnector(input.name)) {
+      throw new ConnectorInputError(
+        zh ? '请在插件页管理此连接器。' : 'Manage this connector in Plugins.'
+      );
+    }
+    if (!mcp?.addHubMcpServer) throw new ConnectorInputError(unavailable);
+    const id = normalizeCapabilityId(input.name);
+    if (busyRef.current.has(id) || busyRef.current.has(CUSTOM_CONNECTOR_BUSY)) {
+      throw new ConnectorInputError(
+        zh ? '此连接器正在处理，请稍候。' : 'This connector is busy. Try again shortly.'
+      );
+    }
+    setBusyFor(id, true);
+    setBusyFor(CUSTOM_CONNECTOR_BUSY, true);
+    try {
+      await mcp.addHubMcpServer(input);
+      notifyCapabilitiesChanged();
+      window.dispatchEvent(new CustomEvent('oria-core:invalidate', { detail: ['mcp', 'config'] }));
+    } finally {
+      setBusyFor(id, false);
+      setBusyFor(CUSTOM_CONNECTOR_BUSY, false);
+    }
+  };
+
+  const bundledBadge = zh ? '已内置' : 'Bundled';
+  const installedBadge = zh ? '✓ 已安装' : '✓ Installed';
+  const rpeApi = window.electronAPI?.rpeWorkflow;
+  const rpeStateLabel =
+    !rpeApi || rpeLoadError || rpeStatus?.available === false
+      ? zh
+        ? '不可用'
+        : 'Unavailable'
+      : !rpeStatus
+        ? zh
+          ? '检测中…'
+          : 'Checking…'
+        : rpeStatus.enabled
+          ? zh
+            ? '已启用'
+            : 'Enabled'
+          : zh
+            ? '已停用'
+            : 'Disabled';
+  const renderActions = (item: Capability, compact = false) => {
+    const name = sanitizeBrandDisplayText(item.name, locale);
+    const id = normalizeCapabilityId(item.id);
+    if (item.managedBy === 'rpe-workflow') {
+      return <span className="text-xs text-text-400">{rpeStateLabel}</span>;
+    }
+    if (item.tier === 'bundled')
+      return <span className="text-xs text-text-400">{bundledBadge}</span>;
+    if (installedIds.has(id)) {
+      return (
+        <>
+          <span className="text-xs text-success">{installedBadge}</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label={zh ? `管理 ${name}` : `Manage ${name}`}
+            onClick={() => inspect(item)}
+          >
+            {zh ? '管理' : 'Manage'}
+          </Button>
+        </>
+      );
+    }
+    if (!canInstall(item)) return null;
+    return (
+      <Button
+        size="sm"
+        variant={compact ? 'secondary' : 'primary'}
+        aria-label={zh ? `安装 ${name}` : `Install ${name}`}
+        disabled={busy.has(id)}
+        onClick={() => {
+          if (needsConfig(item)) inspect(item);
+          else install(item);
+        }}
+      >
+        {busy.has(id) ? (
+          zh ? (
+            '安装中…'
+          ) : (
+            'Installing…'
+          )
+        ) : compact ? (
+          <Plus size={16} aria-hidden="true" />
+        ) : zh ? (
+          '安装'
+        ) : (
+          'Install'
+        )}
+      </Button>
+    );
+  };
+
+  const renderRows = (items: Capability[]) => (
+    <div className="grid grid-cols-1 gap-x-6 gap-y-1 md:grid-cols-2">
+      {items.map((item) => (
+        <div
+          key={item.id}
+          data-connector-card={item.id}
+          className="flex min-w-0 items-center gap-2 rounded-xl px-3 hover:bg-control-hover/70"
+        >
+          <button
+            type="button"
+            onClick={() => inspect(item)}
+            className="flex min-w-0 flex-1 items-center gap-3.5 py-3 text-left"
+          >
+            {resolveBrandIconKey(item.iconKey) ? (
+              <ConnectorBrandIcon id={item.iconKey} size={36} />
+            ) : (
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border-hairline bg-control/60">
+                <McpBrandIcon id={item.id} name={item.name} size={20} />
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className="block truncate text-[13.5px] font-medium text-text-100">
+                {sanitizeBrandDisplayText(item.name, locale)}
+              </span>
+              <span className="block truncate text-xs text-text-400">
+                {sanitizeBrandDisplayText(zh ? item.zhDescription : item.enDescription, locale)}
+              </span>
+            </span>
+          </button>
+          <div className="flex shrink-0 items-center gap-2">{renderActions(item, true)}</div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const renderManagement = (item: Capability) => {
+    const id = normalizeCapabilityId(item.id);
+    const installed = installedIds.has(id);
+    const disabled = busy.has(id);
+    const serverName = item.server?.name ?? item.entry?.name;
+    const usesHeaderAuth = item.server && 'auth' in item.server && item.server.auth === 'header';
+    const enabled = item.server?.enabled ?? item.entry?.enabled;
+    if (item.managedBy === 'rpe-workflow') {
+      return (
+        <>
+          <p className="text-sm text-text-400">
+            {rpeStateLabel}
+            {rpeStatus?.rpeHostVersion ? ` · v${rpeStatus.rpeHostVersion}` : ''}
+          </p>
+          {rpeStatus?.capabilities?.contractReadiness
+            ? (() => {
+                const entries = Object.values(rpeStatus.capabilities.contractReadiness);
+                const ready = entries.filter((value) => value.status === 'ready').length;
+                const workbook = rpeStatus.capabilities.contractReadiness['xlsx.inspect'];
+                return (
+                  <p className="text-xs text-text-400">
+                    {zh
+                      ? `可用能力 ${ready} / ${entries.length}`
+                      : `${ready} / ${entries.length} capabilities ready`}
+                    {workbook && workbook.status !== 'ready'
+                      ? workbook.reason === 'no_adapter'
+                        ? zh
+                          ? ' · 检查 Excel 工作簿需先绑定受信适配器。'
+                          : ' · Bind a trusted adapter for Excel inspection.'
+                        : zh
+                          ? ' · 工作簿检查暂不可用，请重新验证适配器。'
+                          : ' · Revalidate the workbook adapter.'
+                      : null}
+                  </p>
+                );
+              })()
+            : null}
+          {rpeStatus?.reason ? (
+            <p className="text-xs text-text-400">{displayError(rpeStatus.reason, locale)}</p>
+          ) : null}
+          <div className="flex gap-2">
+            {rpeStatus && rpeApi ? (
+              <Button
+                disabled={disabled}
+                onClick={() =>
+                  void perform(
+                    id,
+                    async () => {
+                      setRpeStatus(await rpeApi.setEnabled({ enabled: !rpeStatus.enabled }));
+                    },
+                    'capabilities'
+                  )
+                }
+              >
+                {rpeStatus.enabled ? (zh ? '停用' : 'Disable') : zh ? '启用' : 'Enable'}
+              </Button>
+            ) : null}
+            {rpeApi && (rpeLoadError || rpeStatus?.available === false) ? (
+              <Button disabled={disabled} onClick={() => setRevision((value) => value + 1)}>
+                {zh ? '重新检测' : 'Check again'}
+              </Button>
+            ) : null}
+          </div>
+        </>
+      );
+    }
+    if (item.tier === 'bundled') return <p className="text-sm text-text-400">{bundledBadge}</p>;
+    if (!installed) {
+      return (
+        <>
+          {item.entry?.authType === 'oauth' ? (
+            <p className="text-xs text-text-400">
+              {zh
+                ? '安装后在管理面板授权。'
+                : 'Authorize from the management panel after installation.'}
+            </p>
+          ) : null}
+          {!catalogInstallEntry(item) && item.template ? (
+            <p className="text-xs text-text-400">
+              {item.template.setupHint[locale]}{' '}
+              <button
+                type="button"
+                className="text-accent underline"
+                onClick={() => {
+                  const url = item.template?.sourceUrl;
+                  if (!url) return;
+                  if (api?.openExternalUrl) void api.openExternalUrl(url);
+                  else window.open(url, '_blank', 'noopener,noreferrer');
+                }}
+              >
+                {zh ? '设置文档' : 'Setup docs'}
+              </button>
+            </p>
+          ) : null}
+          {configFields(item).map(({ name, label, hint, required, secret }) => (
+            <label key={name} className="flex flex-col gap-1 text-xs text-text-300">
+              {label}
+              {required ? ' *' : ''}
+              <input
+                type={secret ? 'password' : 'text'}
+                autoComplete="off"
+                value={env.get(name) ?? ''}
+                disabled={disabled}
+                onChange={(event) => setEnv(new Map(env).set(name, event.target.value))}
+                className="rounded-md border border-border bg-control px-3 py-1.5 text-sm text-text-100"
+              />
+              {hint ? <span className="text-text-400">{hint}</span> : null}
+            </label>
+          ))}
+          {canInstall(item) ? (
+            <Button variant="primary" disabled={disabled} onClick={() => install(item)}>
+              {busy.has(id) ? (zh ? '安装中…' : 'Installing…') : zh ? '安装' : 'Install'}
+            </Button>
+          ) : (
+            <p className="text-sm text-text-400">{unavailable}</p>
+          )}
+        </>
+      );
+    }
+    const toggle = enabled ? (zh ? '停用' : 'Disable') : zh ? '启用' : 'Enable';
+    return (
+      <>
+        <p className="text-sm text-text-400">
+          {installedBadge} · {enabled ? (zh ? '已启用' : 'Enabled') : zh ? '已停用' : 'Disabled'}
+        </p>
+        {item.tier === 'mcp' && serverName && mcp ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={disabled}
+              onClick={() =>
+                void perform(id, async () => {
+                  const result = await mcp.setMcpServerEnabled({
+                    profile: null,
+                    name: serverName,
+                    enabled: !enabled,
+                  });
+                  if (!result.ok)
+                    throw new ConnectorInputError(
+                      zh
+                        ? '无法更改连接器状态，请稍后重试。'
+                        : 'Could not change the connector status. Try again shortly.'
+                    );
+                })
+              }
+            >
+              {toggle}
+            </Button>
+            <Button
+              disabled={disabled}
+              onClick={() =>
+                void perform(
+                  id,
+                  async () => {
+                    const result = await mcp.testMcpServer({ profile: null, name: serverName });
+                    if (!result.ok) throw new Error(result.error || 'Connection test failed');
+                    return zh
+                      ? `连接成功 · ${result.tools.length} 个工具`
+                      : `Connection passed · ${result.tools.length} tools`;
+                  },
+                  'none'
+                )
+              }
+            >
+              {zh ? '测试连接' : 'Test connection'}
+            </Button>
+            {!usesHeaderAuth && (item.entry?.authType === 'oauth' || item.server?.url) ? (
+              <Button disabled={disabled} onClick={() => authorize(id, serverName)}>
+                {zh ? '授权' : 'Authorize'}
+              </Button>
+            ) : null}
+            {authorizing.has(id) && api?.connectors?.cancelMcpOAuthFlow ? (
+              <Button onClick={() => oauthRuns.current.get(id)?.abort()}>
+                {zh ? '取消授权' : 'Cancel authorization'}
+              </Button>
+            ) : null}
+            {mcp.removeHubMcpServer ? (
+              <Button
+                disabled={disabled}
+                onClick={() =>
+                  void perform(id, async () => {
+                    const result = await mcp.removeHubMcpServer({
+                      profile: null,
+                      name: serverName,
+                    });
+                    if (!result.ok)
+                      throw new ConnectorInputError(
+                        zh
+                          ? '暂时无法移除此连接器，请重试。'
+                          : 'Could not remove the connector. Try again.'
+                      );
+                  })
+                }
+              >
+                {zh ? '移除' : 'Remove'}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {busy.has(id) ? (
+          <p role="status" className="text-xs text-text-400">
+            {zh ? '处理中…' : 'Working…'}
+          </p>
+        ) : null}
+      </>
+    );
+  };
+
+  const feedbackRow = (id: string) => {
+    const item = feedback[id];
+    if (!item) return null;
+    const name =
+      id === inspectedId
+        ? undefined
+        : capabilities.find((capability) => normalizeCapabilityId(capability.id) === id)?.name;
+    return (
+      <SettingsStateRow
+        key={id}
+        state={item.error ? 'error' : 'empty'}
+        title={name ? sanitizeBrandDisplayText(name, locale) : item.text}
+        description={name ? item.text : undefined}
+      />
+    );
+  };
+
+  return (
+    <section data-connector-storefront className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          value={tab}
+          onChange={(value) => setTab(value === 'installed' ? 'installed' : 'discover')}
+          options={[
+            { value: 'discover', label: zh ? '发现' : 'Discover' },
+            {
+              value: 'installed',
+              label: zh ? `已安装 (${installedIds.size})` : `Installed (${installedIds.size})`,
+            },
+          ]}
+        />
+        <div className="flex flex-1 items-center justify-end gap-2 sm:max-w-md">
+          <div className="relative flex-1">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-400"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={zh ? '搜索全部连接器与目录…' : 'Search all connectors…'}
+              className="w-full rounded-full border border-border-subtle bg-control py-1.5 pl-8 pr-8 text-[13px] text-text-100 placeholder:text-text-500 outline-none focus:border-accent"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label={zh ? '清除搜索' : 'Clear search'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-400 hover:text-text-100"
+              >
+                <X size={13} />
+              </button>
+            ) : null}
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => setCustomModalOpen(true)}>
+            <Plus size={14} />
+            {zh ? '添加' : 'Add'}
+          </Button>
+        </div>
+      </div>
+      {catalogLoadError ? (
+        <div className="flex items-center gap-2">
+          <SettingsStateRow
+            state="error"
+            title={zh ? '部分能力状态加载失败。' : 'Some capability statuses could not be loaded.'}
+          />
+          <Button size="sm" onClick={() => setRevision((value) => value + 1)}>
+            {zh ? '重试' : 'Retry'}
+          </Button>
+        </div>
+      ) : null}
+      {Object.keys(feedback)
+        .filter((id) => id !== inspectedId)
+        .map(feedbackRow)}
+      {tab === 'discover' && !search ? (
+        <FeaturedHeroBanner
+          items={heroItems}
+          language={locale}
+          renderActions={renderActions}
+          onInspect={inspect}
+        />
+      ) : null}
+      {TIERS.map((tier) => {
+        const items = visible.filter((item) => item.tier === tier);
+        if (!items.length) return null;
+        const title =
+          tier === 'mcp' && tab === 'installed'
+            ? zh
+              ? '已添加的 MCP 服务'
+              : 'Added MCP services'
+            : TIER_TITLES[tier][locale];
+        return (
+          <section
+            key={tier}
+            aria-label={title}
+            data-capability-tier={tier}
+            className="flex flex-col gap-2"
+          >
+            <h3 className="px-3 text-sm font-semibold text-text-100">{title}</h3>
+            {tier === 'mcp' && tab === 'discover' && !search
+              ? ([1, 2, 3, 4, 5] as const).map((shelf) => {
+                  const shelfItems = items.filter((item) => item.shelf === shelf);
+                  if (!shelfItems.length) return null;
+                  const heading = CONNECTOR_STOREFRONT_SHELVES[shelf];
+                  return (
+                    <div key={shelf} data-storefront-shelf={shelf}>
+                      <h4 className="px-3 text-xs font-medium text-text-400">
+                        {zh ? heading.zhTitle : heading.enTitle}
+                      </h4>
+                      {renderRows(shelfItems)}
+                    </div>
+                  );
+                })
+              : renderRows(items)}
+          </section>
+        );
+      })}
+      {!visible.length ? (
+        <SettingsStateRow
+          state="empty"
+          title={zh ? '没有找到匹配的连接器' : 'No matching connectors found'}
+        />
+      ) : null}
+      {customModalOpen ? (
+        <CustomConnectorModal
+          open
+          onClose={() => setCustomModalOpen(false)}
+          language={locale}
+          onAdd={addCustom}
+          busy={busy.has(CUSTOM_CONNECTOR_BUSY)}
+        />
+      ) : null}
+      <ConnectorAuditLauncher
+        inspected={inspected}
+        language={locale}
+        onSaveResult={(id, error) =>
+          updateFeedback(
+            normalizeCapabilityId(id),
+            error === null ? null : { error: true, text: error }
+          )
+        }
+        onCloseInspected={() => {
+          if (inspectedId && api?.connectors?.cancelMcpOAuthFlow) {
+            oauthRuns.current.get(inspectedId)?.abort();
+          }
+          setInspectedId(null);
+          setEnv(new Map());
+        }}
+        renderBody={(item) => (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-text-300">
+              {sanitizeBrandDisplayText(
+                item.entry?.description || (zh ? item.zhDescription : item.enDescription),
+                locale
+              )}
+            </p>
+            {renderManagement(item)}
+            {inspectedId && feedbackRow(inspectedId)}
+          </div>
+        )}
+      />
+    </section>
+  );
+}
+
+function ConnectorAuditLauncher({
+  inspected,
+  language,
+  onSaveResult,
+  onCloseInspected,
+  renderBody,
+}: {
+  inspected: Capability | undefined;
+  language: Locale;
+  onSaveResult: (id: string, error: string | null) => void;
+  onCloseInspected: () => void;
+  renderBody: (item: Capability) => ReactNode;
+}) {
+  const zh = language === 'zh';
+  const [auditPreview, setAuditPreview] = useState<ConnectorInstallAuditPreview | null>(null);
+  const [auditStatus, setAuditStatus] = useState<'verified' | 'partial' | 'failed'>('verified');
+  const [auditError, setAuditError] = useState<string | undefined>(undefined);
+  const [disabledTools, setDisabledTools] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  if (!inspected) return null;
+
+  const openAudit = async () => {
+    const api = window.electronAPI?.connectors;
+    const rawTransport = inspected.server?.transport ?? inspected.entry?.transport ?? 'unknown';
+    const transport: ConnectorInstallAuditPreview['transport'] =
+      rawTransport === 'stdio' || rawTransport === 'http' || rawTransport === 'sse'
+        ? rawTransport
+        : 'unknown';
+    const command = inspected.server?.command ?? undefined;
+    const args = inspected.server?.args ?? [];
+    const url = inspected.server?.url ?? undefined;
+    const requiredEnvKeys = (inspected.entry?.requiredEnv ?? [])
+      .map((field) => field.name)
+      .filter((name) => Boolean(name));
+    const server = inspected.server;
+    const mcp = window.electronAPI?.oriaCore;
+    let tools = (server?.tools ?? []).map((name) => ({ name }));
+    const displayName = sanitizeBrandDisplayText(inspected.name, language);
+    const hasExecutableTarget =
+      (transport === 'stdio' && Boolean(command)) ||
+      ((transport === 'http' || transport === 'sse') && Boolean(url));
+
+    const staticPreview: ConnectorInstallAuditPreview = {
+      connectorId: inspected.id,
+      name: displayName,
+      transport,
+      commandOrUrl: command ? [command, ...args].join(' ') : url,
+      requiredEnvKeys,
+      declaredTools: [],
+      warnings:
+        transport === 'stdio'
+          ? [zh ? '该扩展将在本地以 stdio 子进程运行' : 'Runs a local stdio child process']
+          : [],
+    };
+
+    try {
+      if (server && tools.length === 0 && mcp?.testMcpServer) {
+        const result = await mcp.testMcpServer({ profile: null, name: server.name });
+        if (!result.ok) throw new Error(result.error || 'Connection test failed');
+        tools = result.tools;
+      }
+      const disabled = (await api?.getDisabledTools?.(inspected.id)) ?? [];
+      setDisabledTools([...disabled]);
+      if (!hasExecutableTarget || !api?.previewInstall) {
+        setAuditPreview(staticPreview);
+        setAuditStatus('partial');
+        setAuditError(undefined);
+        return;
+      }
+      const envStub: Record<string, string> = {};
+      for (const key of requiredEnvKeys) envStub[key] = '';
+      const preview = await api.previewInstall({
+        id: inspected.id,
+        name: displayName,
+        transport,
+        ...(command ? { command, args } : {}),
+        ...(url ? { url } : {}),
+        ...(requiredEnvKeys.length > 0 ? { env: envStub } : {}),
+        ...(tools.length > 0 ? { tools } : {}),
+      });
+      setAuditPreview(preview);
+      setAuditStatus('verified');
+      setAuditError(undefined);
+    } catch (err) {
+      setAuditPreview(staticPreview);
+      setAuditStatus('failed');
+      setAuditError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <>
+      <Modal
+        isOpen
+        title={sanitizeBrandDisplayText(inspected.name, language)}
+        placement="right"
+        onClose={onCloseInspected}
+        closeLabel={zh ? '关闭' : 'Close'}
+      >
+        <div className="flex flex-col gap-4">
+          {renderBody(inspected)}
+          {inspected.tier === 'mcp' ? (
+            <div className="border-t border-border-subtle pt-3">
+              <Button variant="ghost" size="sm" onClick={() => void openAudit()}>
+                {zh ? '权限审查与单工具裁剪' : 'Audit Permissions & Prune Tools'}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
+      <ConnectorInstallAuditModal
+        open={Boolean(auditPreview)}
+        preview={auditPreview}
+        auditStatus={auditStatus}
+        auditError={auditError}
+        initialDisabledTools={disabledTools}
+        language={language}
+        busy={saving}
+        onCancel={() => setAuditPreview(null)}
+        onConfirm={async (nextDisabled) => {
+          setSaving(true);
+          try {
+            const api = window.electronAPI?.connectors;
+            if (!api?.setDisabledTools) {
+              throw new Error(
+                zh ? '无法保存工具权限。' : 'Saving tool permissions is unavailable.'
+              );
+            }
+            await api.setDisabledTools(inspected.id, nextDisabled);
+            setDisabledTools(nextDisabled);
+            setAuditPreview(null);
+            onSaveResult(inspected.id, null);
+          } catch (cause) {
+            setAuditPreview(null);
+            onSaveResult(inspected.id, displayError(cause, language));
+          } finally {
+            setSaving(false);
+          }
+        }}
+      />
+    </>
+  );
+}

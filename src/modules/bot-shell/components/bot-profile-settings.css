@@ -1,0 +1,467 @@
+.bot-info-content.bot-drawer-scroll {
+  padding-top: 14px;
+  padding-bottom: 28px;
+}
+.bot-drawer .bot-clear-context-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--oria-border);
+  background: var(--oria-surface-inspector);
+}
+.bot-profile-settings {
+  scrollbar-width: none;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--oria-text-primary);
+  font-size: var(--oria-text-ui);
+  line-height: 1.6;
+}
+.bot-profile-settings::-webkit-scrollbar,
+.bot-profile-soul::-webkit-scrollbar {
+  display: none;
+}
+.bot-profile-section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  border: 0;
+  border-radius: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--oria-border-subtle);
+}
+.bot-profile-settings > .bot-profile-section:first-child,
+.bot-profile-settings > .bot-profile-identity,
+.bot-profile-settings > .bot-profile-engine-section {
+  border-top: 0;
+  padding-top: 0;
+}
+.bot-profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bot-profile-field-label {
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.4;
+}
+.bot-profile-group-title,
+.bot-profile-preferences h3,
+.bot-profile-capabilities > summary,
+.bot-profile-section legend {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.bot-profile-section label:not(.bot-profile-toggle),
+.bot-profile-section > label {
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 450;
+}
+/* Unify all text inputs and select dropdowns across Basic Settings & Execution Engine. */
+.bot-profile-section :is(input[type='text'], select, .bot-modal-input) {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 9px;
+  background-color: var(--oria-surface-sidebar, rgba(127, 127, 127, 0.06));
+  color: var(--oria-text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+.bot-profile-section :is(input[type='text'], select, .bot-modal-input):hover:not(:disabled) {
+  border-color: var(--oria-border-accent);
+}
+.bot-profile-section select,
+.bot-profile-section select.bot-modal-input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b95a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 13px 13px;
+  cursor: pointer;
+}
+.bot-profile-section select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.bot-profile-id {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font: 11.5px/1.45 var(--oria-font-mono, monospace);
+}
+.bot-profile-settings :is(.bot-info-detail, small, .bot-profile-memory-link) {
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.bot-profile-section textarea.bot-profile-soul {
+  padding: 14px 12px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 12px,
+    black calc(100% - 12px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 12px,
+    black calc(100% - 12px),
+    transparent 100%
+  );
+  font-family: var(--oria-font-mono) !important;
+  font-size: var(--oria-text-caption) !important;
+}
+.bot-profile-section button:not([data-model-reasoning-effort]) {
+  align-self: flex-start;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.bot-profile-section button:not([data-model-reasoning-effort]):hover:not(:disabled) {
+  background: var(--oria-surface-card-hover);
+  border-color: var(--oria-border-accent);
+}
+.bot-profile-section button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.bot-profile-section :is(button, textarea, input, select):focus-visible,
+.bot-profile-capabilities > summary:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 3px;
+}
+.bot-profile-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.bot-profile-save-row [role='status'] {
+  flex: 1 1 100px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.bot-profile-model-note {
+  margin-top: 0;
+}
+.bot-profile-capabilities {
+  display: block;
+}
+
+.bot-profile-capabilities fieldset {
+  min-width: 0;
+  margin: 18px 0;
+  border: 0;
+  padding: 0;
+}
+.bot-profile-capabilities legend {
+  margin-bottom: 9px;
+}
+.bot-profile-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.bot-profile-toggle input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--oria-accent);
+}
+.bot-profile-toggle small {
+  display: block;
+  color: var(--oria-text-secondary);
+  font-weight: 400;
+}
+.bot-profile-advanced {
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+
+.bot-profile-accent-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--oria-border-subtle);
+}
+
+.bot-profile-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+}
+.bot-profile-switch-row small {
+  display: block;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.bot-profile-switch-row input {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 999px;
+  background: var(--oria-surface-card-hover);
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.bot-profile-switch-row input::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--oria-text-secondary);
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease;
+}
+.bot-profile-switch-row input:checked {
+  background: var(--oria-accent);
+}
+.bot-profile-switch-row input:checked::before {
+  transform: translateX(16px);
+  background: var(--oria-surface-card);
+}
+.bot-profile-memory-link {
+  margin: 0;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+
+[data-model-reasoning-track] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--oria-chip-bg);
+}
+[data-model-reasoning-track] [data-model-reasoning-effort] {
+  height: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+  box-shadow: none;
+}
+[data-model-reasoning-track] [data-model-reasoning-effort][aria-pressed='true'] {
+  background: var(--oria-chip-active-bg);
+  color: var(--oria-text-primary);
+  font-weight: 500;
+}
+
+.bot-permissions-track,
+.bot-permissions-lease {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.bot-permissions-track {
+  align-self: flex-start;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--oria-surface-sidebar);
+}
+
+.bot-profile-section .bot-permissions-track button:not([data-model-reasoning-effort]),
+.bot-profile-section .bot-permissions-lease button:not([data-model-reasoning-effort]) {
+  align-self: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: var(--oria-text-caption);
+  white-space: nowrap;
+}
+
+.bot-profile-section .bot-permissions-track button:not([data-model-reasoning-effort]) {
+  border-color: transparent;
+  color: var(--oria-text-muted);
+}
+
+.bot-profile-section .bot-permissions-track button[aria-pressed='true'] {
+  border-color: var(--oria-border-subtle);
+  background: var(--oria-surface-card-hover);
+  color: var(--oria-text-primary);
+}
+
+.bot-permissions-badge,
+.bot-header .bot-header-lease {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--oria-status-warning) 30%, transparent);
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--oria-status-warning) 12%, transparent);
+  color: var(--oria-status-warning);
+  font-size: var(--oria-text-caption);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.bot-header .bot-header-lease:hover {
+  background: color-mix(in srgb, var(--oria-status-warning) 22%, transparent);
+}
+
+.bot-choice-sheet[open] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(100%, var(--bot-drawer-width, 24rem));
+  height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--oria-card-padding);
+  color: var(--oria-text-primary);
+  background: var(--oria-surface-inspector);
+  border: 0;
+  border-inline-start: 1px solid var(--oria-card-border);
+  animation: bot-choice-enter 160ms ease-out;
+}
+.bot-choice-sheet::backdrop {
+  background: hsl(var(--scrim-modal));
+}
+.bot-choice-sheet header,
+.bot-choice-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.bot-choice-sheet header {
+  margin-block-end: 1rem;
+}
+.bot-choice-options {
+  display: grid;
+  gap: 0.35rem;
+}
+.bot-choice-sheet .bot-choice-options button[role='radio'] {
+  align-self: stretch;
+  min-height: var(--oria-card-action-height);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius-inner);
+  text-align: start;
+}
+.bot-choice-sheet .bot-choice-options button[aria-checked='true'] {
+  background: var(--oria-chip-active-bg);
+}
+.bot-choice-options small {
+  display: block;
+  color: var(--oria-text-muted);
+}
+.bot-choice-options button > span {
+  flex: 1;
+}
+.bot-choice-options button:disabled {
+  opacity: 0.65;
+}
+.bot-attention {
+  border: 1px solid color-mix(in srgb, var(--oria-status-warning) 35%, var(--oria-card-border));
+  border-radius: var(--oria-card-radius);
+  padding: var(--oria-card-padding);
+  background: var(--oria-card-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bot-attention h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--oria-status-warning);
+}
+.bot-attention p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--oria-text-secondary);
+}
+.bot-attention button {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border: 1px solid var(--oria-border-accent, var(--oria-card-border));
+  border-radius: var(--oria-card-radius-inner, 8px);
+  background: var(--oria-chip-bg, rgba(255, 255, 255, 0.05));
+  color: var(--oria-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.bot-attention button:hover:not(:disabled) {
+  background: var(--oria-chip-active-bg, rgba(255, 255, 255, 0.1));
+}
+.bot-profile-save-row button {
+  padding: 6px 14px;
+  border: 1px solid var(--oria-border-accent, var(--oria-card-border));
+  border-radius: var(--oria-card-radius-inner, 8px);
+  background: var(--oria-chip-bg, rgba(255, 255, 255, 0.06));
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.bot-profile-save-row button:disabled {
+  opacity: 0.65;
+  color: var(--oria-text-secondary);
+  border-color: var(--oria-border-subtle);
+  background: var(--oria-surface-sidebar, rgba(255, 255, 255, 0.03));
+  cursor: not-allowed;
+}
+.bot-drawer .bot-drawer-head,
+.bot-drawer .bot-drawer-tabs {
+  position: relative;
+  z-index: 6;
+  background: var(--oria-surface-inspector);
+}
+@keyframes bot-choice-enter {
+  from {
+    transform: translateX(1rem);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-choice-sheet[open] {
+    animation: none;
+  }
+}

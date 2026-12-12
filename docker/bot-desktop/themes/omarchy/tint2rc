@@ -1,0 +1,62 @@
+# Workspaces | clock | memory and status tray
+rounded = 0
+border_width = 1
+border_sides = B
+background_color = #0D0F13 100
+border_color = #2A2E37 100
+
+panel_items = PPPPFCFES
+panel_size = 100% 24
+panel_position = top center horizontal
+panel_padding = 8 0 4
+panel_background_id = 1
+panel_dock = 0
+strut_policy = follow_size
+disable_transparency = 1
+
+button = new
+button_text = 1
+button_tooltip = Workspace 1
+button_font = JetBrains Mono 9
+button_font_color = #BCC8D5 100
+button_padding = 6 0
+button_lclick_command = xdotool set_desktop 0
+
+button = new
+button_text = 2
+button_tooltip = Workspace 2
+button_font = JetBrains Mono 9
+button_font_color = #BCC8D5 100
+button_padding = 6 0
+button_lclick_command = xdotool set_desktop 1
+
+button = new
+button_text = 3
+button_tooltip = Workspace 3
+button_font = JetBrains Mono 9
+button_font_color = #BCC8D5 100
+button_padding = 6 0
+button_lclick_command = xdotool set_desktop 2
+
+button = new
+button_text = 4
+button_tooltip = Workspace 4
+button_font = JetBrains Mono 9
+button_font_color = #BCC8D5 100
+button_padding = 6 0
+button_lclick_command = xdotool set_desktop 3
+
+time1_format = %a %d %b  %H:%M
+time1_font = JetBrains Mono 9
+clock_font_color = #DEE4EB 100
+clock_padding = 4 0
+
+execp = new
+execp_command = free -m | awk '/^Mem:/ { printf "RAM %sM\n", $3 }'
+execp_interval = 5
+execp_font = JetBrains Mono 9
+execp_font_color = #BCC8D5 100
+execp_padding = 4 0
+
+systray_padding = 4 0 4
+systray_icon_size = 14

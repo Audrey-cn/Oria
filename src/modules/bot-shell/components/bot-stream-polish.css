@@ -1,0 +1,340 @@
+.bot-date-separator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 20px 0 10px;
+  color: var(--oria-text-muted-bot);
+  font-size: var(--oria-text-micro);
+  line-height: 1.5;
+}
+
+.bot-date-separator::before,
+.bot-date-separator::after {
+  content: '';
+  width: min(64px, 16%);
+  height: 1px;
+  background: var(--oria-border-hairline);
+}
+
+.bot-time-gap[data-bot-time-gap] {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: 4px 0 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--oria-text-muted-bot) 6%, transparent);
+  color: var(--oria-text-muted-bot);
+  font-size: var(--oria-text-micro, 11px);
+  line-height: 16px;
+}
+
+.bot-time-gap[data-bot-time-gap]::before,
+.bot-time-gap[data-bot-time-gap]::after {
+  content: none;
+}
+
+.bot-starter-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 480px;
+  margin-top: 18px;
+}
+
+.bot-starter-prompts button {
+  padding: 7px 12px;
+  border: 1px solid var(--oria-border-subtle-bot);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--oria-text-secondary-bot);
+  font-size: var(--oria-text-caption);
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.bot-starter-prompts button:hover {
+  border-color: var(--oria-border-accent);
+  background: color-mix(in srgb, var(--oria-accent) 7%, transparent);
+}
+
+.bot-starter-prompts .bot-team-starter {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+  padding: 12px 16px;
+  border-color: var(--oria-border-accent);
+  border-radius: 12px;
+  text-align: start;
+}
+
+.bot-team-starter strong {
+  color: var(--oria-text-primary-bot);
+  font-size: var(--oria-text-ui);
+  font-weight: 600;
+}
+
+.bot-clarify-header {
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.bot-clarify-icon-badge {
+  background: var(--oria-accent-muted);
+  color: var(--oria-accent);
+}
+
+.bot-clarify-header-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.bot-clarify-subtitle {
+  margin: 2px 0 0;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.bot-clarify-status-pill {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--oria-radius-pill, 999px);
+  background: var(--oria-control-bg);
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.bot-clarify-options fieldset {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bot-clarify-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--oria-control-bg) 55%, transparent);
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.bot-clarify-option:hover {
+  border-color: var(--oria-border);
+  background: var(--oria-control-hover);
+}
+
+.bot-clarify-option[data-selected='true'] {
+  border-color: color-mix(in srgb, var(--oria-accent) 60%, var(--oria-border));
+  background: color-mix(in srgb, var(--oria-accent) 10%, var(--oria-surface-card));
+}
+
+.bot-clarify-option-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bot-clarify-badge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  height: 20px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 5px;
+  background: var(--oria-surface-card);
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.bot-clarify-option[data-selected='true'] .bot-clarify-badge {
+  border-color: transparent;
+  background: var(--oria-accent);
+  color: var(--oria-accent-fg);
+}
+
+.bot-clarify-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--oria-accent);
+}
+
+.bot-clarify-custom {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 8px;
+  background: var(--oria-control-bg);
+  color: var(--oria-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  transition: border-color 140ms ease;
+}
+
+.bot-clarify-custom:focus {
+  border-color: var(--oria-focus-border);
+  outline: none;
+}
+
+.bot-clarify-card .bot-interactive-actions,
+.bot-clarify-embedded .bot-interactive-actions {
+  margin-top: 10px;
+}
+
+.bot-clarify-embedded {
+  min-width: 0;
+}
+
+.bot-clarify-embedded--continued {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--oria-border-hairline);
+}
+
+.bot-clarify-embedded-question {
+  margin: 0 0 10px;
+  color: var(--oria-text-primary);
+  font-size: var(--oria-text-ui, 13.5px);
+  line-height: 1.55;
+}
+
+.bot-turn--pending-prompt {
+  width: 100%;
+  max-width: 100%;
+}
+
+.bot-clarify-custom::placeholder {
+  color: var(--oria-text-muted-bot);
+}
+
+.bot-starter-prompts button:focus-visible,
+.bot-clarify-custom:focus-visible,
+.bot-clarify-option:focus-within {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 3px;
+}
+
+.bot-starter-prompts button:disabled,
+.bot-clarify-options fieldset:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.bot-live-strip[data-motion-state='previewing'] .bot-orb .bot-orb-halo {
+  animation: bot-stream-focus 2.4s ease-in-out infinite;
+}
+
+.bot-live-strip[data-motion-state='inspecting'] .bot-orb .bot-orb-halo {
+  animation: bot-stream-focus 3.6s ease-in-out infinite;
+}
+
+.bot-live-strip[data-motion-state='searching'] .bot-orb .bot-orb-orbit--primary {
+  animation-duration: 1.8s;
+}
+
+.bot-live-strip[data-motion-state='handoff'] .bot-orb .bot-orb-halo {
+  animation: bot-stream-focus 1.6s ease-in-out infinite;
+}
+
+@keyframes bot-stream-focus {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-starter-prompts button,
+  .bot-clarify-option,
+  .bot-turn-time[data-message-time-outside] {
+    transition: none;
+  }
+
+  .bot-live-strip[data-motion-state] .bot-orb .bot-orb-halo,
+  .bot-live-strip[data-motion-state] .bot-orb .bot-orb-orbit--primary {
+    animation: none;
+  }
+}
+
+.bot-turn:has(> .bot-message-delete) {
+  position: relative;
+}
+
+.bot-turn > .bot-message-delete {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 100%;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+
+.bot-turn--user > .bot-message-delete {
+  inset-inline-start: auto;
+  inset-inline-end: 100%;
+}
+
+.bot-turn:hover .bot-message-delete,
+.bot-turn:focus-within .bot-message-delete {
+  opacity: 1;
+}
+
+.bot-clear-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--oria-icon-btn, 32px);
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--oria-radius-sm);
+  background: transparent;
+  color: var(--oria-text-secondary);
+}
+
+.bot-clear-context:hover:enabled {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+
+.bot-clear-context:disabled {
+  opacity: 0.5;
+}

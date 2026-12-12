@@ -1,0 +1,43 @@
+configuration {
+    modi: "drun,window";
+    show-icons: true;
+    icon-theme: "Papirus-Dark";
+    display-drun: "Apps";
+    display-window: "Windows";
+    drun-display-format: "{name}";
+}
+
+* {
+    bg: #0d0f13;
+    surface: #161a21;
+    border-muted: #2a2e37;
+    fg: #dee4eb;
+    accent: #b7cdd8;
+    background-color: transparent;
+    text-color: @fg;
+    font: "JetBrains Mono 11";
+}
+
+window {
+    location: center;
+    anchor: center;
+    width: 520px;
+    padding: 14px;
+    border: 1px;
+    border-color: @border-muted;
+    background-color: @bg;
+}
+
+mainbox { spacing: 10px; }
+inputbar {
+    padding: 10px;
+    spacing: 10px;
+    background-color: @surface;
+    children: [ prompt, entry ];
+}
+prompt { text-color: @accent; }
+listview { lines: 7; columns: 1; spacing: 2px; }
+element { padding: 7px 10px; spacing: 10px; }
+element selected { background-color: @surface; text-color: @accent; }
+element-icon { size: 20px; }
+element-text { text-color: inherit; vertical-align: 0.5; }

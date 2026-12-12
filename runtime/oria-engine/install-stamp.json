@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 2,
+  "commit": "b200f5bc60e31588ba2cb60e288029c4a54ba5fa",
+  "baseVersion": "0.22.7",
+  "displayVersion": "0.22.7+newcc",
+  "distance": 0,
+  "dirty": true,
+  "source": "vendored",
+  "distribution": "newcc",
+  "updateMechanism": "external",
+  "payload": "bootstrap",
+  "tag": null
+}

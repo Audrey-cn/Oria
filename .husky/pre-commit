@@ -1,0 +1,2 @@
+# Fast gate: format + lint fix only (full quality:ci runs in CI / pre-push).
+npx lint-staged

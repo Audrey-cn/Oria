@@ -1,0 +1,65 @@
+/* Shared controls for Bot settings, creation, and group drawers. */
+:is(.bot-profile-settings, .bot-group-form, .bot-group-add-member, .bot-group-modal-field)
+  :is(input:not([type]), input[type='text'], select),
+.bot-modal-input:not(textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--oria-border);
+  border-radius: 8px;
+  background: var(--oria-control-bg, rgba(255, 255, 255, 0.04));
+  color: var(--oria-text-primary);
+  font: inherit;
+  line-height: 34px;
+}
+:is(.bot-profile-settings, .bot-group-form, .bot-group-add-member, .bot-group-modal-field) select,
+select.bot-modal-input,
+select.oria-form-select {
+  appearance: none;
+  padding: 0 30px 0 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%238b93a3' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+:is(.bot-profile-settings, .bot-group-form, .bot-group-add-member, .bot-group-modal-field)
+  :is(input:not([type]), input[type='text'], select, textarea):focus-visible,
+.bot-modal-input:focus-visible {
+  border-color: var(--oria-focus-border);
+  outline: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--oria-focus-border) 55%, transparent);
+}
+html[data-focus-modality='keyboard']
+  :is(.bot-profile-settings, .bot-group-form, .bot-group-add-member, .bot-group-modal-field)
+  :is(input:not([type]), input[type='text'], select, textarea):focus-visible,
+html[data-focus-modality='keyboard'] .bot-modal-input:focus-visible {
+  outline: 1.5px solid var(--oria-focus-outline);
+  outline-offset: 1px;
+}
+:is(.bot-profile-settings, .bot-group-form, .bot-group-modal-field) textarea,
+textarea.bot-modal-input {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--oria-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: var(--oria-control-bg, rgba(255, 255, 255, 0.04));
+  color: var(--oria-text-primary);
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
+.bot-modal-field label,
+.bot-modal-label,
+.bot-group-form label,
+.bot-group-modal-field {
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 450;
+}
+.bot-modal-hint {
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}

@@ -1,0 +1,196 @@
+.app-boot-workspace {
+  display: contents;
+}
+
+.app-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 32px;
+  color: var(--oria-text-primary);
+  background: var(--oria-surface-canvas);
+  font-family: var(--oria-font-sans);
+  opacity: 1;
+  transition: opacity 250ms ease-out;
+}
+
+.app-boot-splash[data-phase='leaving'] {
+  opacity: 0;
+}
+
+.app-boot-splash-brand {
+  display: flex;
+  width: min(100%, 320px);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.app-boot-splash-optic {
+  position: relative;
+  display: grid;
+  width: 156px;
+  height: 156px;
+  place-items: center;
+  isolation: isolate;
+  --boot-mark-warmth: rgb(231 177 98 / 18%);
+  --boot-mark-light: rgb(255 239 206 / 12%);
+  --boot-mark-shadow: rgb(10 10 14 / 48%);
+  --boot-logo-brightness: 0.96;
+}
+
+[data-mode='light'] .app-boot-splash-optic {
+  --boot-mark-warmth: rgb(211 153 68 / 24%);
+  --boot-mark-light: rgb(255 248 230 / 64%);
+  --boot-mark-shadow: rgb(67 49 28 / 27%);
+}
+
+.app-boot-splash-optic[data-stage='waiting'] {
+  --boot-logo-brightness: 0.98;
+}
+
+.app-boot-splash-optic[data-stage='connecting'] {
+  --boot-logo-brightness: 1.02;
+}
+
+.app-boot-splash-optic[data-stage='ready'] {
+  --boot-logo-brightness: 1.06;
+}
+
+.app-boot-splash-optic::before {
+  position: absolute;
+  z-index: -1;
+  inset: -6px -22px -2px;
+  background:
+    radial-gradient(ellipse 47% 31% at 50% 68%, var(--boot-mark-warmth), transparent 100%),
+    radial-gradient(ellipse 35% 48% at 38% 39%, var(--boot-mark-light), transparent 100%);
+  pointer-events: none;
+  content: '';
+}
+
+.app-boot-splash-logo {
+  width: 140px;
+  height: 140px;
+  filter: brightness(var(--boot-logo-brightness))
+    drop-shadow(5px 9px 7px var(--boot-mark-shadow));
+  transition:
+    filter 650ms ease,
+    transform 650ms ease;
+  animation: app-boot-emblem-breathe 3.2s ease-in-out infinite;
+}
+
+.app-boot-splash-name {
+  margin: 10px 0 26px;
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.055em;
+}
+
+.app-boot-splash-progress {
+  width: 144px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-control-bg);
+}
+
+.app-boot-splash-progress span {
+  display: block;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--oria-brand-accent), transparent);
+  animation: app-boot-shimmer 2.4s ease-in-out infinite;
+}
+
+.app-boot-splash-status {
+  margin-top: 16px;
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption);
+  line-height: var(--oria-text-caption-lh);
+}
+
+.app-boot-splash-recovery {
+  margin-top: 24px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  line-height: var(--oria-text-caption-lh);
+}
+
+.app-boot-splash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.app-boot-splash-early {
+  position: absolute;
+  inset-inline: 0;
+  bottom: max(24px, 8vh);
+}
+.app-boot-splash-actions button {
+  padding: 7px 14px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-pill);
+  color: var(--oria-text-primary);
+  background: var(--oria-control-bg);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.app-boot-splash-actions button:hover {
+  background: var(--oria-control-hover);
+}
+.app-boot-splash-actions button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.app-boot-splash-actions button:focus-visible {
+  outline: 2px solid var(--oria-accent-teal);
+  outline-offset: 3px;
+}
+.app-boot-splash-actions button + button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--oria-text-secondary);
+}
+.app-boot-splash[data-phase='leaving'] .app-boot-splash-progress span {
+  width: 100%;
+  animation: none;
+  transform: none;
+  background: var(--oria-accent-teal-soft);
+}
+
+@keyframes app-boot-emblem-breathe {
+  0%,
+  100% {
+    transform: scale(0.985);
+  }
+  50% {
+    transform: scale(1.025);
+  }
+}
+@keyframes app-boot-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.reduce-motion .app-boot-splash,
+.reduce-motion .app-boot-splash * {
+  transition: none;
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-boot-splash,
+  .app-boot-splash * {
+    transition: none;
+    animation: none;
+  }
+}

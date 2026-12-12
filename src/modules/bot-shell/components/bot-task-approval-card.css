@@ -1,0 +1,101 @@
+/* 任务审批卡：几何、表面与控件全部消费 BOT-CARD-DESIGN-SPEC 统一 Token。 */
+.bot-task-approval-card {
+  width: 100%;
+  max-width: 100%;
+  padding: var(--oria-card-padding);
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius);
+  background: var(--oria-card-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bot-task-approval-card:hover {
+  border-color: var(--oria-card-border-hover);
+}
+
+/* 独立审批卡在任务条中独占整行展开，不与标题、徽章挤在同一行。 */
+.bot-task-strip-item--expanded {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.bot-task-strip-item--expanded > .bot-task-approval-card,
+.bot-task-strip-item--expanded > .bot-task-approval-receipt {
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+.bot-task-approval-line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--oria-text-primary);
+}
+
+.bot-task-approval-meta {
+  margin: 0;
+  font-size: 11px;
+  color: var(--oria-text-secondary);
+}
+
+.bot-task-approval-technical {
+  border-radius: var(--oria-card-radius-inner);
+  font-size: 11px;
+  color: var(--oria-text-secondary);
+}
+
+.bot-task-approval-technical summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.bot-task-approval-technical code {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: var(--oria-card-radius-inner);
+  background: color-mix(in srgb, var(--oria-surface-card), var(--oria-text-primary) 5%);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.bot-task-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bot-task-approval-actions button {
+  height: var(--oria-card-action-height);
+  padding: 0 12px;
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius-control);
+  background: transparent;
+  color: var(--oria-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bot-task-approval-actions button:hover:not(:disabled) {
+  border-color: var(--oria-card-border-hover);
+}
+
+.bot-task-approval-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 完结收拢态：静默单行回执条。 */
+.bot-task-approval-receipt {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-card-radius-control);
+  font-size: 11px;
+  color: var(--oria-text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

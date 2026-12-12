@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="小铃">
+  <defs>
+    <clipPath id="desk-bell-shell">
+      <path d="M120 84 C153 84 176 111 181 144 C184 157 191 164 199 169 C207 175 207 183 199 187 C180 196 68 197 43 187 C34 183 33 176 40 170 C50 163 56 154 59 138 C64 105 87 84 120 84 Z"/>
+    </clipPath>
+    <radialGradient id="desk-bell-dome" gradientUnits="userSpaceOnUse" cx="87" cy="99" r="122">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".48" stop-color="#f8f0e4"/>
+      <stop offset="1" stop-color="#e5dacc"/>
+    </radialGradient>
+    <linearGradient id="desk-bell-side" gradientUnits="userSpaceOnUse" x1="136" y1="88" x2="185" y2="179">
+      <stop stop-color="#eee6d9"/>
+      <stop offset=".55" stop-color="#ded4c6"/>
+      <stop offset="1" stop-color="#cfc3b3"/>
+    </linearGradient>
+    <linearGradient id="desk-bell-rim" gradientUnits="userSpaceOnUse" x1="47" y1="167" x2="193" y2="191">
+      <stop stop-color="#e3d8c7"/>
+      <stop offset=".52" stop-color="#cfc2b0"/>
+      <stop offset="1" stop-color="#b9ab99"/>
+    </linearGradient>
+    <linearGradient id="desk-bell-button" x1=".25" y1="0" x2=".68" y2="1">
+      <stop stop-color="#fdf6eb"/>
+      <stop offset=".58" stop-color="#e4daca"/>
+      <stop offset="1" stop-color="#b7a991"/>
+    </linearGradient>
+    <radialGradient id="desk-bell-shadow">
+      <stop stop-color="#0e0d0d" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#0e0d0d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse class="contact" cx="122" cy="190" rx="82" ry="9" fill="url(#desk-bell-shadow)"/>
+  <g class="body">
+    <path d="M112 93 L111 76 C103 75 99 72 100 67 C101 61 112 58 122 59 C133 59 142 63 142 68 C142 73 137 76 130 77 L128 93 Z" fill="url(#desk-bell-button)"/>
+    <g clip-path="url(#desk-bell-shell)">
+      <rect x="33" y="83" width="174" height="113" fill="url(#desk-bell-dome)"/>
+      <path d="M123 82 C144 88 153 111 155 135 C157 154 160 168 177 183 L208 195 V82 Z" fill="url(#desk-bell-side)"/>
+      <path d="M29 168 C48 179 79 182 113 182 C148 183 185 179 208 171 V197 H29 Z" fill="url(#desk-bell-rim)"/>
+    </g>
+    <g class="gaze" fill="#49453f">
+      <ellipse cx="111" cy="140" rx="5.9" ry="6.4"/>
+      <ellipse cx="139" cy="139" rx="5.7" ry="6.2"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,108 @@
+.bot-takeover-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(46%);
+  align-items: start;
+  gap: 8px 12px;
+}
+.bot-takeover-card > .bot-interactive-heading {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.bot-takeover-card:has(> [role='status']) > .bot-interactive-heading {
+  grid-column: 1;
+}
+.bot-takeover-card .ncc-card-icon-badge {
+  background: color-mix(in srgb, var(--oria-accent-cyan) 8%, var(--oria-control-bg));
+  color: var(--oria-accent-cyan);
+}
+.bot-takeover-card > .bot-interactive-actions,
+.bot-takeover-card > [role='alert'] {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.bot-takeover-card .bot-takeover-text-action {
+  border-color: transparent;
+}
+.bot-takeover-reason {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.bot-takeover-card > [role='status'] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: var(--oria-radius-pill);
+  background: var(--oria-control-bg);
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.bot-takeover-skipped {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption);
+  opacity: 0.72;
+}
+.bot-compact-changes {
+  margin: 4px 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-muted);
+}
+.bot-compact-changes button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: inherit;
+  text-align: start;
+  font-size: var(--oria-text-caption, 12px);
+  cursor: pointer;
+}
+.bot-compact-changes button:hover {
+  color: var(--oria-text-primary);
+}
+.bot-compact-changes button:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+.bot-compact-changes-summary {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+}
+.bot-compact-changes-summary strong {
+  font-weight: 550;
+}
+.bot-compact-changes-summary[aria-expanded='true'] .bot-compact-changes-chevron {
+  transform: rotate(90deg);
+}
+.bot-compact-changes ul {
+  list-style: none;
+  margin: 4px 0 0 20px;
+  padding: 0 0 0 8px;
+  border-inline-start: 1px solid var(--oria-border-subtle);
+}
+.bot-compact-changes li button {
+  width: 100%;
+  padding: 3px 0;
+}
+.bot-compact-changes-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-compact-changes-plus {
+  color: var(--oria-accent);
+}
+.bot-compact-changes-minus {
+  color: var(--oria-text-muted);
+}

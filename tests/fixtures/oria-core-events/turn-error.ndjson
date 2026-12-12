@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","method":"event","params":{"type":"session.info","session_id":"s-002","payload":{"session_id":"s-002","model":"claude-sonnet-4.5","started_at":1727600100}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"turn.start","session_id":"s-002","payload":{"turn_id":"t-002","model":"claude-sonnet-4.5","user_text":"Read /etc/shadow"}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.start","session_id":"s-002","payload":{}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"s-002","payload":{"text":"Let me try reading the file directly..."}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"tool.start","session_id":"s-002","payload":{"tool_id":"tool-err","name":"terminal","args_text":"cat /etc/shadow","todos":[]}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"tool.complete","session_id":"s-002","payload":{"tool_id":"tool-err","name":"terminal","duration_s":0.05,"error":"PermissionError: permission denied","summary":"permission denied"}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"turn.error","session_id":"s-002","payload":{"turn_id":"t-002","failure_reason":"tool error","message":"tool error: PermissionError"}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"s-002","payload":{"text":"I can't read that file because of permission restrictions.","failure_reason":"tool error","rendered":"I can't read that file because of permission restrictions."}}}

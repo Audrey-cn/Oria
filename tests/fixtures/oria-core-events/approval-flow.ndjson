@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","method":"event","params":{"type":"session.info","session_id":"s-003","payload":{"session_id":"s-003","model":"claude-sonnet-4.5","started_at":1727600200}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"turn.start","session_id":"s-003","payload":{"turn_id":"t-003","model":"claude-sonnet-4.5","user_text":"Run the migration script"}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.start","session_id":"s-003","payload":{}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"tool.start","session_id":"s-003","payload":{"tool_id":"tool-approval-1","name":"terminal","args_text":"python migrate.py --drop","todos":[]}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s-003","payload":{"request_id":"req-001","command":"python migrate.py --drop","description":"Drop legacy tables","choices":["allow-once","allow-always","deny"],"allow_permanent":true,"smart_denied":false}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"approval.resolved","session_id":"s-003","payload":{"request_id":"req-001","decision":"allow-once","approved":true}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"tool.start","session_id":"s-003","payload":{"tool_id":"tool-approval-2","name":"terminal","args_text":"curl -X POST https://api.example.com/reset","todos":[]}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s-003","payload":{"request_id":"req-002","command":"curl -X POST https://api.example.com/reset","description":"Reset remote API","choices":["allow-once","allow-always","deny"],"allow_permanent":true,"smart_denied":false}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"approval.resolved","session_id":"s-003","payload":{"request_id":"req-002","decision":"deny","approved":false}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"s-003","payload":{"text":"Acknowledged the two approval requests."}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"turn.completed","session_id":"s-003","payload":{"turn_id":"t-003","status":"Completed"}}}

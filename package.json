@@ -1,0 +1,543 @@
+{
+  "name": "oria",
+  "version": "1.0.0-beta.4",
+  "private": true,
+  "packageManager": "npm@11.11.0",
+  "description": "Oria — Quiet Intelligence, Always in Focus. Local-first desktop AI companion & engineering workbench.",
+  "main": "out/main/index.mjs",
+  "workspaces": [
+    "packages/*"
+  ],
+  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Audrey-cn/Oria.git"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "env:init": "powershell -ExecutionPolicy Bypass -File ./env-init.ps1",
+    "dev": "node tools/run-with-linux-fcitx-env.mjs cross-env ELECTRON_ENTRY=out/main/index.mjs electron-vite dev",
+    "build": "npm run verify:ponytail && electron-vite build && node tools/verify-renderer-assets.mjs",
+    "rebuild:native": "electron-rebuild -f -w better-sqlite3,node-pty",
+    "package": "npm run build && electron-builder && npm run verify:package-runtime && npm run test:electron:packaged",
+    "package:win": "npm run build && electron-builder --win",
+    "install:full": "npm install --ignore-scripts=false && npm run rebuild:native",
+    "lint": "eslint . --cache --max-warnings 0",
+    "connector:scaffold": "node tools/create-oria-connector.mjs scaffold",
+    "connector:validate": "node tools/create-oria-connector.mjs validate",
+    "check:boundaries": "node tools/check-boundaries.mjs",
+    "verify:brand-hygiene": "node tools/verify-brand-hygiene.mjs",
+    "cherry-pick:upstream": "node tools/cherry-pick-upstream.mjs",
+    "verify:electron": "node tools/verify-electron.mjs",
+    "verify:primary-instance": "node tools/verify-primary-instance.mjs",
+    "verify:package-runtime": "node tools/verify-package-runtime.mjs",
+    "verify:packaged-oria-core-runtime": "node tools/verify-packaged-oria-core-runtime.mjs",
+    "verify:mainline-capabilities": "npm run build && npm run verify:primary-instance && node tools/verify-electron.mjs",
+    "verify:encoding": "node tools/verify-encoding.mjs",
+    "verify:ipc": "node tools/verify-ipc-contracts.mjs",
+    "verify:oss-hygiene": "node tools/verify-open-source-hygiene.mjs",
+    "verify:harness-benchmark": "node tools/harness-benchmark.mjs",
+    "verify:llm": "node tools/verify-llm-e2e.mjs",
+    "verify:provider": "node tools/verify-provider-profile.mjs",
+    "verify:mcp-oauth-linear": "node tools/verify-linear-mcp-oauth-discovery.mjs",
+    "verify:test-env": "node tools/verify-test-environment.mjs",
+    "verify:ui": "node tools/verify-ui.mjs",
+    "verify:ui:edge": "cross-env PLAYWRIGHT_CHANNEL=msedge node tools/verify-ui.mjs",
+    "verify:ui:edge:smoke": "cross-env PLAYWRIGHT_CHANNEL=msedge UI_VERIFY_SMOKE_ONLY=1 node tools/verify-ui.mjs",
+    "verify:safe-command": "tsc -b tsconfig.electron.json --force && node tools/verify-safe-command.mjs",
+    "verify:response-policy": "tsc -b tsconfig.electron.json --force && node tools/verify-response-policy.mjs",
+    "verify:permission-engine": "node tools/verify-unified-permission-engine.mjs",
+    "verify:css-tokens": "node tools/verify-css-tokens.mjs",
+    "verify:settings-alignment": "node tools/verify-settings-alignment.mjs",
+    "rpe:build-wheel": "node tools/build-rpe-wheel.mjs",
+    "oria-core:source:import": "node tools/import-oria-core-runtime.mjs",
+    "verify:ponytail": "node tools/verify-ponytail-release.mjs",
+    "oria-core:source:verify": "node tools/verify-oria-core-source.mjs",
+    "oria-core:python:prepare:arm64": "node tools/prepare-oria-core-python.mjs --target darwin-arm64",
+    "oria-core:python:prepare:x64": "node tools/prepare-oria-core-python.mjs --target darwin-x64",
+    "oria-core:python:prepare:linux-x64": "node tools/prepare-oria-core-python.mjs --target linux-x64",
+    "oria-core:python:prepare:win-arm64": "node tools/prepare-oria-core-python.mjs --target win32-arm64",
+    "oria-core:python:prepare:win-x64": "node tools/prepare-oria-core-python.mjs --target win32-x64",
+    "oria-core:python:verify": "node tools/verify-oria-core-python.mjs",
+    "quality:ci": "npm run lint && npm run typecheck && npm run build && npm run test && npm run check:boundaries && npm run verify:ipc && npm run verify:safe-command && npm run verify:response-policy && npm run verify:brand-hygiene && npm run verify:css-tokens && npm run verify:oss-hygiene",
+    "quality:ci:remainder": "npm run build && npm run check:boundaries && npm run verify:ipc && npm run verify:safe-command && npm run verify:response-policy && npm run verify:brand-hygiene && npm run verify:css-tokens && npm run verify:oss-hygiene",
+    "format": "prettier --write .",
+    "typecheck": "tsc -b --pretty false",
+    "verify:package-lock": "node --test tools/verify-package-lock-consistency.mjs",
+    "test": "npm run verify:package-lock && vitest run && npm run test:core",
+    "test:core": "vitest run --root packages/agent-core --coverage",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:visual": "playwright test --config playwright.config.ts",
+    "test:visual:settings": "npm run verify:settings-alignment && npm run test:visual -- tests/screenshots/settings-alignment.spec.ts tests/screenshots/narrow-settings.spec.ts",
+    "test:visual:comparison": "cross-env RUN_DESKTOP_COMPARISON=1 playwright test tests/screenshots/plugin-panel-comparison.spec.ts --config playwright.config.ts",
+    "test:visual:edge": "cross-env PLAYWRIGHT_CHANNEL=msedge playwright test --config playwright.config.ts",
+    "test:visual:update": "playwright test --config playwright.config.ts --update-snapshots",
+    "test:electron": "cross-env NEW_CC_SKIP_PACKAGED_E2E=1 node tools/run-electron-tests.mjs --build --category oria-core-source --category authority-neutral",
+    "test:electron:oria-core": "cross-env NEW_CC_SKIP_PACKAGED_E2E=1 node tools/run-electron-tests.mjs --build --category oria-core-source",
+    "test:electron:legacy-audit": "cross-env NEW_CC_SKIP_PACKAGED_E2E=1 node tools/run-electron-tests.mjs --build --category legacy-audit",
+    "test:electron:backend-driven": "npm run build && cross-env NEW_CC_SKIP_PACKAGED_E2E=1 playwright test tests/electron/backend-driven-ui-parity.spec.ts tests/electron/backend-driven-lifecycle.spec.ts --config playwright.electron.config.ts",
+    "test:electron:backend-driven:packaged": "cross-env NEW_CC_SKIP_PACKAGED_E2E=0 playwright test tests/electron/backend-driven-packaged-lifecycle.spec.ts --config playwright.electron.config.ts",
+    "test:electron:packaged": "cross-env NEW_CC_SKIP_PACKAGED_E2E=0 node tools/run-electron-tests.mjs --category packaged --profile default",
+    "test:electron:packaged:cua-live": "cross-env NEW_CC_SKIP_PACKAGED_E2E=0 NEW_CC_E2E_LIVE_CUA=1 node tools/run-electron-tests.mjs --category packaged --profile cua-live -- --trace on --output=test-results/electron-cua-live",
+    "test:electron:headed": "cross-env NEW_CC_SKIP_PACKAGED_E2E=1 node tools/run-electron-tests.mjs --build --category oria-core-source --category authority-neutral -- --headed",
+    "test:all": "npm run quality:ci && npm run test:electron",
+    "benchmark:experience": "node tools/run-experience-parity.mjs --target all --bundled-adapters",
+    "prepare": "node tools/ensure-node-pty-helper.mjs && husky",
+    "preview": "node tools/run-with-linux-fcitx-env.mjs electron-vite preview",
+    "ensure:electron": "node tools/ensure-electron-binary.mjs",
+    "postinstall": "node tools/ensure-electron-binary.mjs",
+    "test:electron:oria-core-smoke": "cross-env NEW_CC_SKIP_PACKAGED_E2E=1 playwright test tests/electron/oria-core-ci-smoke.spec.ts tests/electron/oria-engine-preload.spec.ts tests/electron/oria-core-ponytail.spec.ts --config playwright.electron.config.ts",
+    "oria-core:python:verify:linux-x64": "node tools/verify-oria-core-python.mjs --target linux-x64",
+    "verify:oria-core-lock": "node tools/prepare-oria-core-python.mjs --verify-lock",
+    "analyze:packaging": "node tools/analyze-packaging.mjs"
+  },
+  "lint-staged": {
+    "*.{ts,tsx}": [
+      "eslint --fix"
+    ],
+    "*.{ts,tsx,js,jsx,json,md}": [
+      "prettier --write"
+    ]
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-css": "6.3.1",
+    "@codemirror/lang-html": "6.4.12",
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@novnc/novnc": "1.7.0",
+    "@repomix/tree-sitter-wasms": "0.1.17",
+    "@sentry/electron": "8.5.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/addon-web-links": "0.12.0",
+    "chokidar": "6.0.0",
+    "electron-updater": "6.8.11",
+    "get-windows": "10.0.0",
+    "js-tiktoken": "1.0.21",
+    "node-pty": "1.1.0",
+    "pdfjs-dist": "6.5.438",
+    "playwright": "1.65.2",
+    "semver": "7.8.6",
+    "web-tree-sitter": "0.27.2",
+    "ws": "8.23.1",
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@electron/osx-sign": "2.7.2",
+    "@electron/rebuild": "4.2.1",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@playwright/test": "1.65.2",
+    "@sentry/react": "11.23.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.14",
+    "@types/mdast": "4.0.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/yauzl": "3.4.0",
+    "@typescript-eslint/eslint-plugin": "8.74.0",
+    "@typescript-eslint/parser": "8.74.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "classic-level": "3.0.0",
+    "cross-env": "10.1.0",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.1",
+    "electron-vite": "6.0.0",
+    "eslint": "9.39.4",
+    "eslint-plugin-react": "^7.0.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "husky": "9.1.7",
+    "jsdom": "31.0.1",
+    "katex": "0.19.1",
+    "lint-staged": "17.7.0",
+    "lucide-react": "1.88.0",
+    "mermaid": "12.4.1",
+    "minimatch": "11.0.10",
+    "motion": "15.0.1",
+    "postcss": "8.5.34",
+    "prettier": "3.10.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "react-router": "8.5.3",
+    "rehype-katex": "7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
+    "rimraf": "file:tools/packaging/temp-rimraf",
+    "shiki": "4.6.0",
+    "tailwindcss": "4.3.5",
+    "tailwindcss-animate": "1.0.7",
+    "test-renderer": "1.3.3",
+    "typescript": "6.0.3",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0",
+    "vite": "8.4.2",
+    "vitest": "5.1.2",
+    "zustand": "5.1.0"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "13.2.0"
+  },
+  "overrides": {
+    "@hono/node-server": "2.0.12",
+    "axios": "1.18.1",
+    "form-data": "4.0.6",
+    "@opentelemetry/core": "2.10.0",
+    "@opentelemetry/exporter-logs-otlp-http": "0.221.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.221.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.221.0",
+    "@opentelemetry/otlp-exporter-base": "0.221.0",
+    "@opentelemetry/otlp-transformer": "0.221.0",
+    "@opentelemetry/resources": "2.10.0",
+    "@opentelemetry/sdk-logs": "0.221.0",
+    "@opentelemetry/sdk-metrics": "2.10.0",
+    "@opentelemetry/sdk-trace-base": "2.10.0",
+    "@ai-sdk/provider-utils": "4.0.40",
+    "dompurify": "3.5.1",
+    "source-map-js": "1.2.2",
+    "minimatch@3": {
+      "brace-expansion": "1.1.21"
+    },
+    "minimatch@5": {
+      "brace-expansion": "2.1.7"
+    },
+    "minimatch@9": {
+      "brace-expansion": "2.1.7"
+    },
+    "minimatch@10": {
+      ".": "$minimatch",
+      "brace-expansion": "5.0.12"
+    },
+    "@electron/get": {
+      "undici": "7.30.1"
+    },
+    "node-gyp": {
+      "undici": "6.29.1"
+    },
+    "jsdom": {
+      "undici": "8.12.3"
+    },
+    "cross-spawn": "7.1.2",
+    "ip-address": "10.7.7",
+    "tar": "8.1.3",
+    "katex": "$katex",
+    "@electron/asar": "4.3.4",
+    "@electron/universal": "3.0.6",
+    "electron-builder-squirrel-windows@26.18.1": {
+      "electron-winstaller": "5.4.4"
+    },
+    "temp@0.9.4": {
+      "rimraf": "$rimraf"
+    }
+  },
+  "build": {
+    "appId": "app.oria.desktop",
+    "productName": "Oria",
+    "protocols": [
+      {
+        "name": "Oria",
+        "schemes": [
+          "oria",
+          "newcc"
+        ]
+      }
+    ],
+    "electronFuses": {
+      "runAsNode": true,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Audrey-cn",
+        "repo": "Oria"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "beforeBuild": "./tools/install-locked.mjs",
+    "afterPack": "./tools/after-pack.mjs",
+    "files": [
+      "out/**/*",
+      "!node_modules/**/*.map",
+      "!node_modules/**/*.d.cts",
+      "!node_modules/**/*.d.mts",
+      "!node_modules/node-gyp/**",
+      "!node_modules/better-sqlite3/binding.gyp",
+      "!node_modules/better-sqlite3/build/**/*",
+      "!node_modules/better-sqlite3/deps/**/*",
+      "!node_modules/better-sqlite3/src/**/*",
+      "!node_modules/better-sqlite3/node_modules/node-addon-api/**/*",
+      "!node_modules/node-pty/binding.gyp",
+      "!node_modules/node-pty/deps/**/*",
+      "!node_modules/node-pty/node-addon-api/**/*",
+      "!node_modules/node-pty/scripts/**/*",
+      "!node_modules/node-pty/src/**/*",
+      "!node_modules/node-pty/third_party/**/*",
+      "!node_modules/node-pty/typings/**/*",
+      "!node_modules/node-pty/prebuilds/**/*.pdb",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-c.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-c_sharp.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-cpp.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-css.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-dart.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-php.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-ruby.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-solidity.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-swift.wasm",
+      "!node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-vue.wasm",
+      "!node_modules/@codemirror/**/*",
+      "!node_modules/@lezer/**/*",
+      "!node_modules/@novnc/**/*",
+      "!node_modules/js-tiktoken/dist/index.*",
+      "!node_modules/js-tiktoken/dist/ranks/!(o200k_base).*",
+      "!node_modules/playwright/lib/**/*",
+      "!node_modules/playwright-core/lib/vite/**/*",
+      "!node_modules/zod/src/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "build",
+        "to": "tray",
+        "filter": [
+          "icon-trayTemplate*.png"
+        ]
+      },
+      {
+        "from": "docker/shared-desktop",
+        "to": "docker/shared-desktop",
+        "filter": [
+          "Dockerfile",
+          "start-desktop.sh"
+        ]
+      },
+      {
+        "from": "resources/oria-core-skills/ponytail",
+        "to": "oria-core-skills/ponytail"
+      },
+      {
+        "from": "resources/plugins/builtin",
+        "to": "plugins/builtin",
+        "filter": [
+          "**/*",
+          "!browser/**",
+          "!chrome/**",
+          "!visualize/**",
+          "!**/node_modules/**"
+        ]
+      },
+      {
+        "from": "node_modules",
+        "to": "plugins/builtin/runtime/node_modules",
+        "filter": [
+          "abstract-level/**/*",
+          "base64-js/**/*",
+          "buffer/**/*",
+          "classic-level/*.js",
+          "classic-level/LICENSE",
+          "classic-level/package.json",
+          "is-buffer/**/*",
+          "ieee754/**/*",
+          "level-supports/**/*",
+          "level-transcoder/**/*",
+          "maybe-combine-errors/**/*",
+          "module-error/**/*",
+          "napi-macros/**/*",
+          "node-gyp-build/**/*"
+        ]
+      },
+      {
+        "from": "runtime/oria-engine",
+        "to": "oria-engine/core",
+        "filter": [
+          "**/*",
+          "**/.gitkeep",
+          "!.git/**",
+          "!.venv/**",
+          "!**/__pycache__/**",
+          "!**/.pytest_cache/**",
+          "!**/.pytest-cache/**",
+          "!**/.mypy_cache/**",
+          "!**/.ruff_cache/**",
+          "!test_durations.json",
+          "!**/*.egg-info/**",
+          "!**/*.pyc",
+          "!**/*.pyo",
+          "!tests/**",
+          "!tests-js/**",
+          "!apps/**",
+          "!website/**",
+          "!contributors/**",
+          "!evals/**",
+          "!web/**",
+          "!ui-tui/**",
+          "!nix/**",
+          "!acp_adapter/**",
+          "acp_adapter/__init__.py",
+          "acp_adapter/edit_approval.py",
+          "!batch_runner.py",
+          "!mini_swe_runner.py",
+          "!trajectory_compressor.py",
+          "!.github/**",
+          "!**/node_modules/**",
+          "!**/*.map"
+        ]
+      },
+      {
+        "from": "runtime/python/${platform}-${arch}/python",
+        "to": "oria-engine/python",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/*.pyo"
+        ]
+      },
+      {
+        "from": "runtime/python/${platform}-${arch}/runtime-artifact.json",
+        "to": "oria-engine/runtime-artifact.json"
+      },
+      {
+        "from": "runtime/engine-manifest.json",
+        "to": "oria-engine/engine-manifest.json"
+      },
+      {
+        "from": "runtime/engine-localizations.json",
+        "to": "oria-engine/engine-localizations.json"
+      },
+      {
+        "from": "runtime/licenses/THIRD_PARTY_HERMES_MIT.txt",
+        "to": "oria-engine/licenses/THIRD_PARTY_HERMES_MIT.txt"
+      }
+    ],
+    "electronLanguages": [
+      "en-US",
+      "zh-CN"
+    ],
+    "asarUnpack": [
+      "node_modules/web-tree-sitter/*.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-typescript.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-tsx.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-javascript.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-python.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-go.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-rust.wasm",
+      "node_modules/@repomix/tree-sitter-wasms/out/tree-sitter-java.wasm",
+      "node_modules/node-pty/build/Release/**/*",
+      "node_modules/node-pty/prebuilds/**/*",
+      "node_modules/get-windows/**/*"
+    ],
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    },
+    "nsis": {
+      "include": "build/oria-installer.nsh"
+    },
+    "win": {
+      "extraResources": [
+        {
+          "from": "tools/windows-stop-installed-gateway.py",
+          "to": "windows-stop-installed-gateway.py"
+        },
+        {
+          "from": "node_modules/classic-level/prebuilds/win32-${arch}",
+          "to": "plugins/builtin/runtime/node_modules/classic-level/prebuilds/win32-${arch}",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
+      "files": [
+        "out/**/*",
+        "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(win32-${arch})/**/*"
+      ],
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "icon": "build/icon.icns",
+      "extraResources": [
+        {
+          "from": "node_modules/classic-level/prebuilds/darwin-x64+arm64",
+          "to": "plugins/builtin/runtime/node_modules/classic-level/prebuilds/darwin-x64+arm64",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
+      "electronLanguages": [
+        "en",
+        "zh_CN"
+      ],
+      "files": [
+        "out/**/*",
+        "!node_modules/better-sqlite3/prebuilds/!(darwin-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**/*"
+      ],
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": "-",
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSSpeechRecognitionUsageDescription": "Oria uses speech recognition to turn your voice into text when you start dictation.",
+        "NSMicrophoneUsageDescription": "Oria uses your microphone to record audio when you start dictation.",
+        "NSScreenCaptureUsageDescription": "Oria uses screen capture when you ask an agent to inspect or interact with your desktop.",
+        "NSAppleEventsUsageDescription": "Oria uses automation permissions when you ask an agent to coordinate with other macOS apps.",
+        "NSLocalNetworkUsageDescription": "Oria connects to local model servers and MCP services on your local network."
+      },
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false,
+      "sign": "./tools/sign-mac.mjs",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "executableArgs": [],
+      "extraResources": [
+        {
+          "from": "node_modules/classic-level/prebuilds/linux-${arch}",
+          "to": "plugins/builtin/runtime/node_modules/classic-level/prebuilds/linux-${arch}",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
+      "files": [
+        "out/**/*",
+        "!node_modules/better-sqlite3/prebuilds/!(linux-${arch}|linuxmusl-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(linux-${arch})/**/*"
+      ],
+      "target": [
+        "AppImage"
+      ]
+    },
+    "afterSign": "./tools/after-sign.mjs"
+  }
+}

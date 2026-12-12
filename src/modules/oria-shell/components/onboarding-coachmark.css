@@ -1,0 +1,23 @@
+/* One-time floating hint beside the top-left sidebar mode switcher.
+   Pure --oria-* tokens: light/dark values come from obsidian-tokens.css. */
+.onboarding-coachmark {
+  position: fixed;
+  bottom: 78px;
+  left: 12px;
+  z-index: var(--oria-z-tooltip);
+  max-width: min(340px, calc(100vw - 24px));
+  box-shadow: var(--oria-active-item-shadow);
+}
+
+.onboarding-coachmark::after {
+  content: '';
+  position: absolute;
+  bottom: -7px;
+  left: 24px;
+  width: 12px;
+  height: 12px;
+  background: var(--oria-surface-elevated);
+  border-right: 1px solid var(--oria-border-subtle);
+  border-bottom: 1px solid var(--oria-border-subtle);
+  transform: rotate(45deg);
+}

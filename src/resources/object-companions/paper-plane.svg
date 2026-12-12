@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="纸飞机">
+  <defs>
+    <linearGradient id="paper-plane-wing" gradientUnits="userSpaceOnUse" x1="73" y1="78" x2="103" y2="138">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".55" stop-color="#f8f0e3"/>
+      <stop offset="1" stop-color="#e5dac9"/>
+    </linearGradient>
+    <linearGradient id="paper-plane-face" gradientUnits="userSpaceOnUse" x1="141" y1="106" x2="170" y2="158">
+      <stop stop-color="#fbf5e9"/>
+      <stop offset=".58" stop-color="#f3eadd"/>
+      <stop offset="1" stop-color="#ded2c1"/>
+    </linearGradient>
+    <linearGradient id="paper-plane-fold" gradientUnits="userSpaceOnUse" x1="171" y1="80" x2="85" y2="151">
+      <stop stop-color="#cbbfae"/>
+      <stop offset="1" stop-color="#a99c89"/>
+    </linearGradient>
+    <linearGradient id="paper-plane-edge" gradientUnits="userSpaceOnUse" x1="85" y1="126" x2="161" y2="167">
+      <stop stop-color="#d9cdba"/>
+      <stop offset="1" stop-color="#b5a895"/>
+    </linearGradient>
+    <radialGradient id="paper-plane-shadow">
+      <stop stop-color="#0e0d0d" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#0e0d0d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse class="contact" cx="116" cy="191" rx="65" ry="7" fill="url(#paper-plane-shadow)"/>
+  <g class="body">
+    <path fill="url(#paper-plane-edge)" d="M30 111 Q26 109 31 107
+      L205 54 Q211 52 208 58 L140 181 Q138 185 134 182
+      L97 152 L84 171 Q81 175 80 169 L76 135 Z"/>
+    <path fill="url(#paper-plane-fold)" d="M76.3 133.5 L207 55 L94 150 L82 169
+      Q82 154 76.3 133.5 Z"/>
+    <path fill="url(#paper-plane-wing)" d="M30 111 Q26 109 31 107
+      L205 54 Q208 53 209 54 Q142 96 76 135 Z"/>
+    <path fill="url(#paper-plane-face)" d="M94 146 Q152 101 209 54
+      Q210 55 208 58 L139 175 Q137 179 134 176 Z"/>
+    <g class="gaze" fill="#49453f">
+      <ellipse cx="122" cy="145" rx="5.6" ry="6.2"/>
+      <ellipse cx="145" cy="137" rx="5.6" ry="6.2"/>
+    </g>
+  </g>
+</svg>

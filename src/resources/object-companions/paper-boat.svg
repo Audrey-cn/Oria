@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="纸船">
+  <defs>
+    <linearGradient id="paper-boat-interior" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#cfc3b1"/>
+      <stop offset="1" stop-color="#a99b86"/>
+    </linearGradient>
+    <linearGradient id="paper-boat-crown" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fffaf0"/>
+      <stop offset="1" stop-color="#e7ddcc"/>
+    </linearGradient>
+    <linearGradient id="paper-boat-hull" x1=".16" y1="0" x2=".72" y2="1">
+      <stop stop-color="#fdf7ec"/>
+      <stop offset=".58" stop-color="#f7efe2"/>
+      <stop offset="1" stop-color="#dfd3c2"/>
+    </linearGradient>
+    <radialGradient id="paper-boat-shadow">
+      <stop stop-color="#0e0d0d" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#0e0d0d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse class="contact" cx="122" cy="174" rx="64" ry="7" fill="url(#paper-boat-shadow)"/>
+  <g class="body">
+    <path d="M31 103 Q75 107 116 111 Q159 104 208 97 L184 136 L56 142 Z" fill="url(#paper-boat-interior)"/>
+    <path d="M65 130 L115 76 Q117 73 120 76 L169 124 L110 142 Z" fill="url(#paper-boat-crown)"/>
+    <path d="M118 75 Q119 75 120 76 L169 124 L129 135 Z" fill="#d4c8b5"/>
+    <path d="M30 104 Q29 101 32 102 L109 131 Q113 133 117 131 L207 97 Q211 95 209 99
+      L166 161 Q163 166 157 167 L83 171 Q78 171 74 166 Z" fill="url(#paper-boat-hull)"/>
+    <g class="gaze" fill="#49453f">
+      <ellipse cx="108" cy="149" rx="5.6" ry="6.2"/>
+      <ellipse cx="135" cy="148" rx="5.6" ry="6.2"/>
+    </g>
+  </g>
+</svg>

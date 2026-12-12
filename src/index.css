@@ -1,0 +1,2426 @@
+@import 'tailwindcss' source('./');
+@import '@xterm/xterm/css/xterm.css';
+@import './styles/obsidian-tokens.css';
+
+@config '../tailwind.config.mjs';
+
+html:not([data-focus-modality='keyboard'])
+  :is(button, a, select, summary, [tabindex], [role='button'], [role='tab']):not(
+    input,
+    textarea
+  ):focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+
+html[data-quick-surface='transparent'],
+html[data-quick-surface='transparent'] body,
+html[data-quick-surface='transparent'] #quick-root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+@layer base {
+  :root {
+    --oria-editor-font-size: 12px;
+    --font-sans: var(--oria-font-sans);
+    --font-mono: var(--oria-font-mono);
+
+    --settings-header-gap: 24px;
+    --settings-section-gap: 28px;
+    --settings-card-radius: 16px;
+
+    --t9: from var(--oria-text-primary) h s l;
+    --t8: from var(--oria-text-body-tone) h s l;
+    --t7: from var(--oria-text-secondary) h s l;
+    --t6: from var(--oria-text-muted) h s l;
+    --t5: from var(--oria-text-faint) h s l;
+    --text-primary: var(--oria-text-primary);
+    --text-secondary: var(--oria-text-secondary);
+    --code-fg: var(--t9);
+
+    /* Surface aliases share the app's HSL token format. */
+    --z0: from var(--oria-surface-canvas) h s l;
+    --z1: from var(--oria-brand-sidebar) h s l;
+    --z2: from var(--oria-surface-card) h s l;
+    --z3: from var(--oria-surface-elevated) h s l;
+    --surface: var(--z2);
+    --app-bg: var(--z0);
+    --panel-bg: var(--z1);
+    --panel-bg-elevated: var(--z3);
+    --surface-app: var(--z0) / 1;
+    --surface-panel: var(--z1) / 1;
+    --surface-panel-elevated: var(--z3) / 1;
+    --surface-floating: from var(--oria-surface-floating) h s l / 0.94;
+    --surface-summary-panel: from var(--oria-surface-inspector) h s l / 1;
+    --bg-primary: var(--oria-surface-canvas);
+    --bg-secondary: var(--oria-surface-sidebar);
+    --bg-app: var(--app-bg);
+    --bg-sidebar: var(--panel-bg);
+    --bg-100: var(--z0);
+    --bg-200: var(--z1);
+    --bg-300: var(--z2);
+
+    /* Shared Obsidian accents; surfaces below follow the selected theme. */
+    --obsidian-emerald: var(--success);
+    --obsidian-cyan: var(--accent);
+    --obsidian-composer-background: var(--oria-surface-composer);
+    --obsidian-composer-shadow: var(--oria-composer-halo);
+    --obsidian-card-background: var(--oria-surface-card);
+    --obsidian-card-shadow: var(--oria-card-top-sheen), var(--shadow-docked), 0 0 24px hsl(var(--accent) / 0.05);
+    --obsidian-step-background: hsl(var(--z2));
+
+    /* ---- Codex 排版变量体系（从 codex-app 26.818.41509 打包 CSS 提取） ---- */
+
+    /* 字号阶梯（--font-text-* 对应 Codex 同名变量） */
+    --font-text-xs-size: 0.75rem;        /* 12px */
+    --font-text-xs-line-height: 1rem;    /* 16px */
+    --font-text-sm-size: 0.875rem;       /* 14px */
+    --font-text-sm-line-height: 1.125rem;/* 18px */
+    --font-text-md-size: 0.9375rem;      /* 15px */
+    --font-text-md-line-height: 1.5rem;  /* 24px */
+    --font-text-lg-size: 1.125rem;       /* 18px */
+    --font-text-lg-line-height: 1.75rem; /* 28px */
+
+    /* 标题字号 */
+    --font-heading-xs-size: 0.875rem;        /* 14px */
+    --font-heading-xs-line-height: 1.25rem;  /* 20px */
+
+    /* Chat 专用变量（--codex-chat-font-size 控制消息正文字号） */
+    --codex-chat-font-size: 15px;
+    --codex-chat-line-height: 25px;
+    --codex-chat-code-font-size: 13.5px;
+
+    /* Markdown defaults match chat prose. */
+    --markdown-font-size: 15px;
+    --markdown-line-height: 25px;
+    --markdown-wide-block-max-width: 64rem;              /* 1024px */
+
+    /* Thread 布局变量 */
+    --thread-content-max-width: min(52.5rem, 100%);
+    --thread-content-margin: calc(var(--spacing, 0.25rem) * 3);
+    --thread-floating-content-top-inset: 16px;
+    --thread-floating-content-bottom-inset: 16px;
+  }
+
+  *,
+  *::before,
+  *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    --tw-ring-color: var(--oria-focus-outline);
+    --tw-inset-ring-color: var(--oria-focus-outline);
+    --tw-ring-offset-color: var(--bg-primary);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  #root {
+    height: 100%;
+  }
+
+  [data-settings-shell] {
+    --settings-sidebar-preferred: var(--oria-sidebar-w, 276px);
+    --settings-sidebar-min: 240px;
+    --settings-detail-min: 320px;
+    --settings-page-normal: 960px;
+    --settings-page-embedded: 672px;
+    --settings-page-wide: 960px;
+    --settings-page-padding: 20px;
+    --settings-row-min-height: 64px;
+    --settings-divider-width: 1px;
+    --settings-divider-inset: 16px;
+  }
+}
+
+@layer components {
+  .settings-shell-grid {
+    display: grid;
+    container: settings-shell / inline-size;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns:
+      clamp(
+        var(--settings-sidebar-min),
+        var(--settings-sidebar-preferred),
+        calc(100% - var(--settings-detail-min))
+      )
+      minmax(0, 1fr);
+  }
+}
+
+/* These visibility rules intentionally sit outside Tailwind cascade layers so
+   utility classes cannot override the Settings-owned compact state. */
+.settings-shell-grid [data-settings-compact-back] {
+  display: none;
+}
+
+/* One pane fills the available Settings width below the 240px + 320px floor. */
+@container settings-shell (width < 560px) {
+  .settings-shell-grid > [data-settings-directory],
+  .settings-shell-grid > [data-settings-detail] {
+    grid-column: 1 / -1;
+  }
+
+  .settings-shell-grid > [data-settings-directory] {
+    --settings-compact: 1;
+    border-right-width: 0;
+  }
+
+  .settings-shell-grid [data-settings-directory][data-pane-active='false'],
+  .settings-shell-grid [data-settings-detail][data-pane-active='false'] {
+    display: none;
+  }
+
+  .settings-shell-grid [data-settings-compact-back] {
+    display: flex;
+  }
+}
+
+@layer base {
+  [data-settings-card] {
+    box-shadow: var(--oria-card-top-sheen);
+  }
+}
+
+.brand-theme-option {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-sm);
+  background: var(--oria-surface-card);
+  box-shadow: var(--oria-card-top-sheen);
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  line-height: var(--oria-text-caption-lh);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.brand-theme-option:hover {
+  background: var(--oria-surface-card-hover);
+}
+
+input:checked + .brand-theme-option {
+  border-color: var(--oria-brand-accent);
+  color: var(--oria-text-primary);
+}
+
+input:focus-visible + .brand-theme-option {
+  outline: 2px solid var(--oria-brand-accent);
+  outline-offset: 2px;
+  box-shadow: var(--oria-card-top-sheen), var(--oria-brand-focus-ring);
+}
+
+.brand-theme-preview {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 6px;
+  background: var(--oria-brand-canvas);
+}
+
+.brand-theme-preview > span {
+  height: 14px;
+  border-radius: 2px;
+  background: var(--oria-brand-sidebar);
+}
+
+.brand-theme-preview > span:nth-child(2) {
+  background: var(--oria-brand-card);
+}
+
+.brand-theme-preview > span:nth-child(3) {
+  background: var(--oria-brand-elevated);
+}
+
+.brand-theme-preview > span:last-child {
+  width: 6px;
+  height: 6px;
+  margin-inline: 2px;
+  border-radius: 50%;
+  background: var(--oria-brand-accent);
+}
+
+@layer base {
+  :root,
+  [data-mode='light'] {
+    --z4: 0 0% 68.6%;
+    --z5: 0 0% 36.5%;
+    --z6: 216 8.8% 11.2%;
+    --t0: 216 8.8% 11.2% / 0;
+    --t1: 216 8.8% 11.2% / 0.04;
+    --t2: 216 8.8% 11.2% / 0.08;
+    --t3: 216 8.8% 11.2% / 0.12;
+    --t4: 216 8.8% 11.2% / 0.2;
+    /* HSL channels derive from the accent-picker token (relative color syntax),
+       so every hsl(var(--accent) / α) tint follows the current accent preset. */
+    --accent: from var(--oria-accent) h s l;
+    --accent-hover: from var(--oria-accent-hover) h s l;
+    --accent-brand: var(--accent);
+    --border: var(--border-hairline);
+    --control-bg: 216 8.8% 11.2% / 0.05;
+    --control-bg-hover: var(--accent) / 0.07;
+    --control-bg-active: var(--accent) / 0.10;
+    --list-active: var(--accent) / 0.08;
+    --border-subtle: 222.2222 47.3684% 11.1765% / 0.088;
+    --border-default: var(--oria-border-hairline);
+    --height-toolbar: 46px; /* Codex --height-toolbar（工具条/标签条高，契约 b2 §3 几何测量表） */
+    --border-strong: 216 8.8% 11.2% / 0.117;
+    --border-hairline: from var(--oria-border-hairline) h s l / alpha;
+    --scrim: 0 0% 0% / 0.098;
+    --scrim-modal: 0 0% 0% / 0.12;
+    --surface-panel-muted: 216 8.8% 11.2% / 0.035;
+    --surface-input-docked: from var(--oria-surface-composer) h s l / 0.95;
+    --fade-edge-transparent: var(--z0) / 0;
+    --fade-edge-mid: var(--z0) / 0.72;
+    --fade-edge-solid: var(--z0) / 1;
+    --fade-edge-size: 72px;
+    --blur-floating: 8px;
+    --blur-input: 16px;
+    --blur-scrim: 2px;
+    --code-bg: from var(--oria-surface-composer) h s l;
+    --code-muted: 216 8.8% 42%;
+    --terminal-bg: var(--z0);
+    --terminal-fg: 216 8.8% 11.2%;
+    --terminal-muted: 216 8.8% 48%;
+    --terminal-border: 216 8.8% 11.2% / 0.078;
+    --shadow-control: 0 1px 2px hsl(var(--accent) / 0.06);
+    --shadow-popover: 0 18px 44px hsl(var(--accent) / 0.10), 0 1px 0 hsl(var(--border-subtle));
+    --shadow-menu: 0 4px 16px hsl(var(--accent) / 0.14);
+    --shadow-summary-panel:
+      0 0 0 0.5px hsl(var(--accent) / 0.10), 0 3px 7.5px hsl(var(--accent) / 0.04), 0 0 20px hsl(var(--accent) / 0.05);
+    --shadow-modal: 0 24px 68px hsl(var(--accent) / 0.14), 0 1px 0 hsl(var(--border-subtle));
+    --shadow-workspace: -10px 0 32px hsl(var(--accent) / 0.05), 0 1px 0 hsl(var(--border-subtle));
+    --shadow-docked: 0 6px 18px hsl(var(--accent) / 0.07);
+    --bg-hover: hsl(var(--accent) / 0.07);
+    --border-default-color: var(--oria-border-hairline);
+    --border-subtle-color: rgba(15, 23, 42, 0.088);
+    --accent-color: var(--oria-accent);
+    --accent-hover-color: var(--oria-accent-hover);
+    --danger: from var(--oria-status-danger) h s l;
+    --danger-color: var(--oria-status-danger);
+    --success: from var(--oria-status-success) h s l;
+    --success-color: var(--oria-status-success);
+    --warning: from var(--oria-status-warning) h s l;
+    --warning-color: var(--oria-status-warning);
+    --accent-fg: from var(--oria-accent-fg) h s l;
+    --skill: var(--success);
+    --skill-color: var(--oria-accent-emerald);
+  }
+
+  .dark,
+  [data-mode='dark'] {
+    --z4: 219 23% 20%;
+    --z5: 0 0% 68.6%;
+    --z6: 0 0% 100%;
+    --t0: 0 0% 100% / 0;
+    --t1: 0 0% 100% / 0.04;
+    --t2: 0 0% 100% / 0.084;
+    --t3: 0 0% 100% / 0.12;
+    --t4: 0 0% 100% / 0.2;
+    --accent: from var(--oria-accent) h s l;
+    --accent-hover: from var(--oria-accent-hover) h s l;
+    --accent-brand: var(--accent);
+    --accent-fg: from var(--oria-accent-fg) h s l;
+    --border: 0 0% 100% / 0.08;
+    --control-bg: 0 0% 100% / 0.05;
+    --control-bg-hover: var(--accent) / 0.08;
+    --control-bg-active: var(--accent) / 0.12;
+    --list-active: var(--accent) / 0.08;
+    --border-subtle: 0 0% 100% / 0.068;
+    --border-default: rgba(255, 255, 255, 0.08);
+    --height-toolbar: 46px; /* Codex --height-toolbar（工具条/标签条高，契约 b2 §3 几何测量表） */
+    --border-strong: 0 0% 100% / 0.38;
+    --border-hairline: 0 0% 100% / 0.04;
+    --scrim-modal: 0 0% 0% / 0.38;
+    --surface-panel-muted: 0 0% 100% / 0.045;
+    --surface-input-docked: from var(--oria-surface-composer) h s l / 0.94;
+    --fade-edge-transparent: var(--z0) / 0;
+    --fade-edge-mid: var(--z0) / 0.74;
+    --fade-edge-solid: var(--z0) / 1;
+    --fade-edge-size: 72px;
+    --blur-floating: 8px;
+    --blur-input: 16px;
+    --blur-scrim: 2px;
+    --code-bg: 220 21.4286% 5.4902%;
+    --code-muted: 0 0% 100% / 0.55;
+    --terminal-bg: 220 21.4286% 5.4902%;
+    --terminal-fg: 0 0% 87.5%;
+    --terminal-muted: 218 10% 58%;
+    --terminal-border: 0 0% 100% / 0.07;
+    --shadow-control: 0 1px 0 hsl(var(--accent) / 0.08);
+    --shadow-popover: 0 16px 38px rgb(0 0 0 / 0.24), 0 0 24px hsl(var(--accent) / 0.04);
+    --shadow-menu: 0 4px 12px rgb(0 0 0 / 0.42), 0 0 20px hsl(var(--accent) / 0.05);
+    --shadow-summary-panel:
+      0 0 0 0.5px hsl(var(--accent) / 0.12), 0 3px 7.5px rgb(0 0 0 / 0.12), 0 0 20px hsl(var(--accent) / 0.05);
+    --shadow-modal: 0 22px 58px rgb(0 0 0 / 0.28), 0 0 32px hsl(var(--accent) / 0.04);
+    --shadow-workspace: -8px 0 28px rgb(0 0 0 / 0.14), -4px 0 20px hsl(var(--accent) / 0.035);
+    --shadow-docked: 0 12px 36px rgb(0 0 0 / 0.32), 0 0 26px hsl(var(--accent) / 0.05);
+    --bg-hover: hsl(var(--accent) / 0.08);
+    --border-default-color: rgba(255, 255, 255, 0.08);
+    --border-subtle-color: rgba(255, 255, 255, 0.068);
+    --accent-color: var(--oria-accent);
+    --accent-hover-color: var(--oria-accent-hover);
+    --danger: from var(--oria-status-danger) h s l;
+    --danger-color: var(--oria-status-danger);
+    --success: from var(--oria-status-success) h s l;
+    --success-color: var(--oria-status-success);
+    --warning: from var(--oria-status-warning) h s l;
+    --warning-color: var(--oria-status-warning);
+    --skill: var(--success);
+    --skill-color: var(--oria-accent-emerald);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-mode='auto'] {
+      --z4: 219 23% 20%;
+      --z5: 0 0% 68.6%;
+      --z6: 0 0% 100%;
+      --t0: 0 0% 100% / 0;
+      --t1: 0 0% 100% / 0.04;
+      --t2: 0 0% 100% / 0.084;
+      --t3: 0 0% 100% / 0.12;
+      --t4: 0 0% 100% / 0.2;
+      --accent: from var(--oria-accent) h s l;
+      --accent-hover: from var(--oria-accent-hover) h s l;
+      --accent-brand: var(--accent);
+      --accent-fg: from var(--oria-accent-fg) h s l;
+      --border: 0 0% 100% / 0.08;
+      --control-bg: 0 0% 100% / 0.05;
+      --control-bg-hover: var(--accent) / 0.08;
+      --control-bg-active: var(--accent) / 0.12;
+      --list-active: var(--accent) / 0.08;
+      --border-subtle: 0 0% 100% / 0.068;
+      --border-default: rgba(255, 255, 255, 0.08);
+      --height-toolbar: 46px; /* Codex --height-toolbar（工具条/标签条高，契约 b2 §3 几何测量表） */
+      --border-strong: 0 0% 100% / 0.38;
+      --border-hairline: 0 0% 100% / 0.04;
+      --scrim-modal: 0 0% 0% / 0.38;
+      --surface-panel-muted: 0 0% 100% / 0.045;
+      --surface-input-docked: from var(--oria-surface-composer) h s l / 0.94;
+      --fade-edge-transparent: var(--z0) / 0;
+      --fade-edge-mid: var(--z0) / 0.74;
+      --fade-edge-solid: var(--z0) / 1;
+      --fade-edge-size: 72px;
+      --blur-floating: 8px;
+      --blur-input: 16px;
+      --blur-scrim: 2px;
+      --code-bg: 220 21.4286% 5.4902%;
+      --code-muted: 0 0% 100% / 0.55;
+      --code-border: 0 0% 100% / 0.33;
+      --code-header-bg: 0 0% 100% / 0.33;
+      --code-hover-bg: 0 0% 100% / 0.33;
+      --terminal-bg: 220 21.4286% 5.4902%;
+      --terminal-fg: 0 0% 87.5%;
+      --terminal-muted: 218 10% 58%;
+      --terminal-border: 0 0% 100% / 0.07;
+      --shadow-control: 0 1px 0 hsl(var(--accent) / 0.08);
+      --shadow-popover: 0 16px 38px rgb(0 0 0 / 0.24), 0 0 24px hsl(var(--accent) / 0.04);
+      --shadow-menu: 0 4px 12px rgb(0 0 0 / 0.42), 0 0 20px hsl(var(--accent) / 0.05);
+      --shadow-summary-panel:
+        0 0 0 0.5px hsl(var(--accent) / 0.12), 0 3px 7.5px rgb(0 0 0 / 0.12),
+        0 0 20px hsl(var(--accent) / 0.05);
+      --shadow-modal: 0 22px 58px rgb(0 0 0 / 0.28), 0 0 32px hsl(var(--accent) / 0.04);
+      --shadow-workspace: -8px 0 28px rgb(0 0 0 / 0.14), -4px 0 20px hsl(var(--accent) / 0.035);
+      --shadow-docked: 0 12px 36px rgb(0 0 0 / 0.32), 0 0 26px hsl(var(--accent) / 0.05);
+      --bg-hover: hsl(var(--accent) / 0.08);
+      --border-default-color: rgba(255, 255, 255, 0.08);
+      --border-subtle-color: rgba(255, 255, 255, 0.068);
+      --accent-color: var(--oria-accent);
+      --accent-hover-color: var(--oria-accent-hover);
+      --danger: from var(--oria-status-danger) h s l;
+      --danger-color: var(--oria-status-danger);
+      --success: from var(--oria-status-success) h s l;
+      --success-color: var(--oria-status-success);
+      --warning: from var(--oria-status-warning) h s l;
+      --warning-color: var(--oria-status-warning);
+      --skill: var(--success);
+      --skill-color: var(--oria-accent-emerald);
+    }
+  }
+
+  body {
+    background-color: hsl(var(--z0));
+    color: hsl(var(--t9));
+    accent-color: var(--oria-accent);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  :focus-visible {
+    outline: 1.5px solid var(--oria-focus-outline);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: hsl(var(--accent) / 0.18);
+    color: var(--oria-text-primary);
+  }
+
+  /* In Chromium, standard scrollbar styling overrides the thumb active state.
+     Use the WebKit scrollbar on engines that support it. */
+  :where(
+    .overflow-auto,
+    .overflow-scroll,
+    .overflow-x-auto,
+    .overflow-y-auto,
+    .overflow-x-scroll,
+    .overflow-y-scroll,
+    .scrollbar-auto-hide,
+    .bot-stage-canvas :is(.bot-stage-document pre, [data-interactive-data-table])
+  ) {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+
+    &[data-scrolling="true"] {
+      scrollbar-color: var(--oria-scrollbar-thumb) transparent;
+    }
+
+    @supports selector(::-webkit-scrollbar) {
+      &,
+      &[data-scrolling="true"] {
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+      }
+
+      &::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+
+      &::-webkit-scrollbar-track,
+      &::-webkit-scrollbar-corner {
+        background: transparent;
+      }
+
+      &::-webkit-scrollbar-thumb {
+        background: transparent;
+        border-radius: 9999px;
+      }
+
+      &[data-scrolling="true"]::-webkit-scrollbar-thumb,
+      &::-webkit-scrollbar-thumb:active {
+        background: var(--oria-scrollbar-thumb);
+      }
+    }
+  }
+
+  [data-terminal-view] .xterm-viewport {
+    scrollbar-color: var(--border-default) hsl(var(--terminal-bg));
+  }
+  [data-terminal-view] .xterm-viewport:hover,
+  [data-terminal-view] .xterm-viewport:active {
+    scrollbar-color: hsl(var(--border-hairline)) hsl(var(--terminal-bg));
+  }
+  [data-terminal-view] .xterm-viewport::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  [data-terminal-view] .xterm-viewport::-webkit-scrollbar-track,
+  [data-terminal-view] .xterm-viewport::-webkit-scrollbar-corner {
+    background: hsl(var(--terminal-bg));
+  }
+  [data-terminal-view] .xterm-viewport::-webkit-scrollbar-thumb {
+    background-color: var(--border-default);
+  }
+  [data-terminal-view] .xterm-viewport::-webkit-scrollbar-thumb:hover,
+  [data-terminal-view] .xterm-viewport::-webkit-scrollbar-thumb:active {
+    background-color: hsl(var(--border-hairline));
+  }
+
+  .reduce-motion *,
+  .reduce-motion *::before,
+  .reduce-motion *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  @keyframes animate-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes animate-zoom-in-95 {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes animate-slide-in-right {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes menu-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-2px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes menu-exit {
+    from {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-2px) scale(0.98);
+    }
+  }
+
+  @keyframes dialog-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes dialog-overlay-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes ncc-dot-wave-2x2 {
+    0%, 100% {
+      opacity: 0.4;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes ncc-cursor-blink {
+    0%, 49%, 100% {
+      opacity: 1;
+    }
+    50%, 99% {
+      opacity: 0;
+    }
+  }
+
+  .animate-menu-enter {
+    animation: menu-enter 150ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+
+  .animate-menu-exit {
+    animation: menu-exit 100ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+
+  .animate-dialog-enter {
+    animation: dialog-enter 200ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+
+  .animate-dialog-overlay-enter {
+    animation: dialog-overlay-enter 200ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+
+  .animate-shimmer {
+    animation: shimmer 2s infinite;
+  }
+
+  /* B8 批3（Codex `_progression-donut-fill` 值级逐字，契约 §6.4）：
+     todo plan pill donut 挂载填充动画；reducedMotion → 无动画（prefers-reduced-motion 块）。 */
+  @keyframes plan-donut-fill {
+    0% {
+      stroke-dashoffset: 100px;
+    }
+  }
+
+  .plan-donut-fill {
+    animation: plan-donut-fill var(--transition-duration-relaxed, 0.3s) ease-out backwards;
+  }
+
+  .diff-stat-digit-column {
+    display: inline-block;
+    width: 1ch;
+    height: 1lh;
+    line-height: inherit;
+    overflow: hidden;
+    contain: layout paint style;
+  }
+
+  .diff-stat-digit-stack {
+    display: flex;
+    flex-direction: column;
+    transform: translateY(0);
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform;
+  }
+
+  .diff-stat-digit-stack-0 {
+    transform: translateY(0);
+  }
+
+  .diff-stat-digit-stack-1 {
+    transform: translateY(-1lh);
+  }
+
+  .diff-stat-digit-stack-2 {
+    transform: translateY(-2lh);
+  }
+
+  .diff-stat-digit-stack-3 {
+    transform: translateY(-3lh);
+  }
+
+  .diff-stat-digit-stack-4 {
+    transform: translateY(-4lh);
+  }
+
+  .diff-stat-digit-stack-5 {
+    transform: translateY(-5lh);
+  }
+
+  .diff-stat-digit-stack-6 {
+    transform: translateY(-6lh);
+  }
+
+  .diff-stat-digit-stack-7 {
+    transform: translateY(-7lh);
+  }
+
+  .diff-stat-digit-stack-8 {
+    transform: translateY(-8lh);
+  }
+
+  .diff-stat-digit-stack-9 {
+    transform: translateY(-9lh);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-menu-enter,
+    .animate-menu-exit,
+    .animate-dialog-enter,
+    .animate-dialog-overlay-enter,
+    .animate-shimmer,
+    .plan-donut-fill {
+      animation: none;
+    }
+
+    .diff-stat-digit-stack {
+      transition: none;
+    }
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 120ms ease-out;
+}
+
+/* Entrance for code-change / patch / terminal blocks as they stream in */
+@keyframes run-change-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.run-change-enter {
+  animation: run-change-enter 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reduce-motion .animate-fade-in {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .run-change-enter {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-context-token-meter],
+  [data-context-explorer] *,
+  [data-timeline-explorer] * {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-context-explorer],
+  [data-timeline-explorer] {
+    border: 1px solid CanvasText;
+    forced-color-adjust: auto;
+  }
+
+  [data-context-token-meter],
+  [data-timeline-status-marker] {
+    background-color: Highlight !important;
+    forced-color-adjust: none;
+  }
+
+  [data-context-token-meter] {
+    stroke: Highlight !important;
+  }
+}
+
+/* Codex-style cadenced shimmer for thinking text */
+@keyframes shimmer-sweep {
+  0% {
+    background-position: -200% 0;
+    opacity: 0.4;
+  }
+  20% {
+    opacity: 0.8;
+  }
+  50% {
+    background-position: 200% 0;
+    opacity: 0.3;
+  }
+  70% {
+    opacity: 0.8;
+  }
+  100% {
+    background-position: -200% 0;
+    opacity: 0.4;
+  }
+}
+
+.thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--t6)) 0%,
+    hsl(var(--t8)) 30%,
+    hsl(var(--t6)) 50%,
+    hsl(var(--t8)) 70%,
+    hsl(var(--t6)) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 3s ease-in-out infinite;
+  transition: opacity 200ms ease-out;
+}
+
+/* Hide scrollbar while keeping scroll functionality（Codex：hide-scrollbar 类，层 2 契约） */
+.scrollbar-hide,
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar,
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Fade scrollbar — transparent by default, visible on parent hover */
+.scrollbar-fade {
+  scrollbar-color: transparent transparent;
+}
+.scrollbar-fade::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  transition: background-color 0.15s ease;
+}
+.scrollbar-fade:hover {
+  scrollbar-color: var(--border-default) transparent;
+}
+.scrollbar-fade:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+}
+.scrollbar-fade::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--border-hairline));
+}
+
+/* Manage tabs container — hide scrollbar */
+[data-codex-manage-tabs] {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+[data-codex-manage-tabs]::-webkit-scrollbar {
+  display: none;
+}
+
+/* 右栏滚动区：gutter 常稳（Codex scrollbar-stable = scrollbar-gutter: stable） */
+.scrollbar-stable {
+  scrollbar-gutter: stable;
+}
+
+.thinking-shimmer-line {
+  position: relative;
+  overflow: hidden;
+}
+
+.thinking-shimmer-line::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, hsl(var(--z6) / 0.06), transparent);
+  animation: shimmer-line-sweep 3s ease-in-out infinite;
+}
+
+@keyframes shimmer-line-sweep {
+  0% {
+    left: -60%;
+  }
+  100% {
+    left: 120%;
+  }
+}
+
+.shimmer-line {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--z6) / 0.08) 25%,
+    hsl(var(--z6) / 0.18) 50%,
+    hsl(var(--z6) / 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-sweep 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-shimmer {
+    animation: none;
+    -webkit-text-fill-color: hsl(var(--t5));
+  }
+  .thinking-shimmer-line::after {
+    animation: none;
+  }
+  .shimmer-line {
+    animation: none;
+    background: hsl(var(--z6) / 0.1);
+  }
+}
+
+@layer components {
+  .surface-app {
+    background: hsl(var(--surface-app));
+  }
+
+  .surface-panel {
+    background: hsl(var(--surface-panel));
+  }
+
+  .surface-panel-muted {
+    background: hsl(var(--surface-panel-muted));
+  }
+
+  .surface-panel-elevated {
+    background: hsl(var(--surface-panel-elevated));
+  }
+
+  .surface-floating {
+    background: hsl(var(--surface-floating));
+    backdrop-filter: blur(var(--blur-floating));
+  }
+
+  .surface-input-docked {
+    background: hsl(var(--surface-input-docked));
+    backdrop-filter: blur(var(--blur-input));
+    box-shadow: var(--shadow-docked);
+  }
+
+  .scrim-modal {
+    background: hsl(var(--scrim-modal));
+    backdrop-filter: blur(var(--blur-scrim));
+  }
+
+  .edge-fade-bottom {
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--fade-edge-transparent)) 0%,
+      hsl(var(--fade-edge-mid)) 54%,
+      hsl(var(--fade-edge-solid)) 100%
+    );
+  }
+
+  .edge-fade-top {
+    background: linear-gradient(
+      to top,
+      hsl(var(--fade-edge-transparent)) 0%,
+      hsl(var(--fade-edge-mid)) 54%,
+      hsl(var(--fade-edge-solid)) 100%
+    );
+  }
+
+  .edge-fade-left {
+    background: linear-gradient(
+      to left,
+      hsl(var(--fade-edge-transparent)) 0%,
+      hsl(var(--fade-edge-mid)) 54%,
+      hsl(var(--fade-edge-solid)) 100%
+    );
+  }
+
+  .edge-fade-right {
+    background: linear-gradient(
+      to right,
+      hsl(var(--fade-edge-transparent)) 0%,
+      hsl(var(--fade-edge-mid)) 54%,
+      hsl(var(--fade-edge-solid)) 100%
+    );
+  }
+
+  .workspace-soft-separator {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      hsl(var(--border-subtle)) 18%,
+      hsl(var(--border-subtle)) 82%,
+      transparent
+    );
+  }
+
+  /* Codex-style bottom fade for message list (mask-image, not overlay) */
+  .message-list-fade {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      black 0%,
+      black calc(100% - 60px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(to bottom, black 0%, black calc(100% - 60px), transparent 100%);
+  }
+
+  /* ---- Floating user-message navigation rail (Thread B7) — mirrored from Codex
+     thread-user-message-navigation-rail-app-CO5nGgV8.css. CSS-module classes
+     _Marker / _MarkerLine → .usrnm-marker / .usrnm-marker-line; Color values
+     --color-codex-description / --color-text → var(--text-secondary) / var(--text-primary).
+     Everything is scoped under [data-user-message-navigation-rail] to keep the
+     :has()/+ neighbor-ripple selectors from leaking. ---- */
+  [data-user-message-navigation-rail] .usrnm-marker {
+    --marker-progress: 0;
+    width: 26px;
+    height: 2px;
+    color: var(--text-secondary);
+    opacity: var(--bookmarked-opacity, 0.4);
+    display: flex;
+    position: relative;
+  }
+
+  [data-user-message-navigation-rail] .usrnm-marker-line {
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+    transform: scaleX(calc(0.2308 + 0.7692 * var(--marker-progress)));
+    transform-origin: 0;
+    transition-duration: 0.16s;
+    transition-timing-function: linear(
+      0,
+      0.398 10%,
+      0.682 20%,
+      0.843 30%,
+      0.925 40%,
+      0.972 50%,
+      1.004 60%,
+      1.008 70%,
+      1.003 80%,
+      1
+    );
+    transition-property: transform;
+  }
+
+  [data-user-message-navigation-rail] button[aria-current='true'] .usrnm-marker {
+    color: var(--text-primary);
+    opacity: var(--bookmarked-opacity, 0.6);
+  }
+
+  /* Scrub ripple: markers before a [data-scrub-target] light up in decreasing steps */
+  [data-user-message-navigation-rail]
+    :is(button:has(+button[data-scrub-target]), button[data-scrub-target] + button)
+    .usrnm-marker {
+    --marker-progress: 0.7;
+  }
+
+  [data-user-message-navigation-rail]
+    :is(button:has(+button + button[data-scrub-target]), button[data-scrub-target] + button + button)
+    .usrnm-marker {
+    --marker-progress: 0.4;
+  }
+
+  [data-user-message-navigation-rail]
+    :is(
+      button:has(+button + button + button[data-scrub-target]),
+      button[data-scrub-target] + button + button + button
+    )
+    .usrnm-marker {
+    --marker-progress: 0.2;
+  }
+
+  [data-user-message-navigation-rail] :is(button:focus-visible, button[data-scrub-target])
+    .usrnm-marker {
+    --marker-progress: 1;
+    color: var(--text-primary);
+    opacity: 1;
+  }
+
+  [data-user-message-navigation-rail]
+    [data-floating-navigation-rail-list][data-scrubbing]
+    .usrnm-marker-line {
+    transition-duration: 0s;
+  }
+
+  [data-user-message-navigation-rail]
+    [data-floating-navigation-rail-list][data-scrubbing]
+    button[aria-current='true']:not([data-scrub-target])
+    .usrnm-marker {
+    color: var(--text-secondary);
+    opacity: var(--bookmarked-opacity, 0.4);
+  }
+
+  @media (hover: hover) {
+    [data-user-message-navigation-rail]
+      [data-floating-navigation-rail-list]:not([data-scrubbing]):hover
+      button[aria-current='true']:not(:hover):not(:focus-visible)
+      .usrnm-marker {
+      color: var(--text-secondary);
+      opacity: var(--bookmarked-opacity, 0.4);
+    }
+
+    [data-user-message-navigation-rail]
+      [data-floating-navigation-rail-list]:not([data-scrubbing]):hover
+      :is(button:has(+button:hover), button:hover + button)
+      .usrnm-marker {
+      --marker-progress: 0.7;
+    }
+
+    [data-user-message-navigation-rail]
+      [data-floating-navigation-rail-list]:not([data-scrubbing]):hover
+      :is(button:has(+button + button:hover), button:hover + button + button)
+      .usrnm-marker {
+      --marker-progress: 0.4;
+    }
+
+    [data-user-message-navigation-rail]
+      [data-floating-navigation-rail-list]:not([data-scrubbing]):hover
+      :is(button:has(+button + button + button:hover), button:hover + button + button + button)
+      .usrnm-marker {
+      --marker-progress: 0.2;
+    }
+
+    [data-user-message-navigation-rail]
+      [data-floating-navigation-rail-list]:not([data-scrubbing]):hover
+      button:hover
+      .usrnm-marker {
+      --marker-progress: 1;
+      color: var(--text-primary);
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-user-message-navigation-rail] .usrnm-marker-line {
+      transition-duration: 0s;
+    }
+  }
+
+  /* Nav enter fade (Codex: opacity 0 → 1, duration .15s, ease cubic-bezier(0.23, 1, 0.32, 1)) */
+  [data-user-message-navigation-rail] {
+    animation: usrnm-rail-enter 0.15s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-user-message-navigation-rail] {
+      animation: none;
+    }
+  }
+
+  @keyframes usrnm-rail-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* list scrollbar hiding + edge fade (Codex: vertical-scroll-fade-mask hide-scrollbar) */
+  .usrnm-list {
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--edge-fade-distance),
+      black calc(100% - var(--edge-fade-distance)),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--edge-fade-distance),
+      black calc(100% - var(--edge-fade-distance)),
+      transparent
+    );
+  }
+
+  .usrnm-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Window drag strips: leave blank areas draggable, including action-slot
+     padding. Interactive controls and explicit .no-drag regions opt out. */
+  .draggable {
+    -webkit-app-region: drag;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .no-drag,
+  .draggable .no-drag,
+  .draggable :is(button, input, textarea, select, a, [role='tab'], [role='button'], [role='combobox'], [contenteditable='true']) {
+    -webkit-app-region: no-drag;
+    -webkit-user-select: auto;
+    user-select: auto;
+  }
+
+  .plugins-container {
+    container-type: inline-size;
+    container-name: plugins-grid;
+  }
+
+  .plugins-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+
+  @container plugins-grid (width >= 581px) {
+    .plugins-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @keyframes codex-dialog-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes codex-dialog-overlay-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .animate-codex-dialog-enter {
+    animation: codex-dialog-enter 200ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+    transform-origin: top;
+  }
+
+  .animate-codex-dialog-overlay-enter {
+    animation: codex-dialog-overlay-enter 200ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-codex-dialog-enter,
+    .animate-codex-dialog-overlay-enter {
+      animation: none;
+    }
+  }
+}
+
+.task-canvas-user-turn {
+  background: var(--oria-surface-user-bubble);
+}
+
+.task-canvas-assistant-turn {
+  border-radius: var(--oria-radius-md);
+  background: var(--oria-surface-assistant-bubble);
+  padding: 10px 12px;
+}
+
+.task-canvas-message-meta {
+  color: hsl(var(--t9));
+}
+
+.task-canvas-message-meta .text-warning {
+  color: hsl(var(--t8));
+}
+
+.task-canvas-run {
+  border: 1px solid hsl(var(--border-subtle));
+  background: hsl(var(--z6) / 0.035);
+  box-shadow: 0 1px 1px hsl(var(--accent) / 0.04);
+}
+
+.task-canvas-run[data-run-block-status='running'] {
+  border-color: hsl(var(--accent) / 0.24);
+}
+
+.task-canvas-run[data-run-block-status='error'] {
+  border-color: hsl(var(--danger) / 0.32);
+  background: hsl(var(--danger) / 0.05);
+}
+
+.task-canvas-run-status {
+  color: hsl(var(--t7));
+}
+
+.task-canvas-run .text-text-400,
+.task-canvas-run .text-text-500,
+.task-canvas-composer-status .text-text-500,
+.task-canvas-queue-row .text-text-500 {
+  color: hsl(var(--t7));
+}
+
+.oria-core-composer-backdrop {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  background: var(--oria-bg-app);
+  pointer-events: none;
+}
+
+.oria-core-composer-fade {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  height: 30px;
+  background: linear-gradient(to top, var(--oria-bg-app), transparent);
+  pointer-events: none;
+}
+
+.task-canvas-composer {
+  border: 1px solid var(--oria-composer-border);
+  border-radius: 17px;
+  background: var(--oria-surface-composer);
+  backdrop-filter: var(--oria-blur-glass);
+  -webkit-backdrop-filter: var(--oria-blur-glass);
+  box-shadow: var(--oria-composer-halo);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.task-canvas-composer:focus-within {
+  border-color: var(--oria-composer-border-focus);
+}
+
+/* Empty state: lighter resting weight so the bottom area does not read as a heavy slab. */
+.task-canvas-composer[data-composer-empty] {
+  border-color: color-mix(in srgb, var(--oria-composer-border) 60%, transparent);
+  box-shadow:
+    var(--oria-card-top-sheen), 0 2px 8px light-dark(rgb(0 0 0 / 0.03), rgb(0 0 0 / 0.08));
+}
+
+.obsidian-composer-cradle:has([data-composer-empty]) {
+  border-color: color-mix(in srgb, var(--oria-composer-cradle-border) 60%, transparent);
+}
+
+.obsidian-composer-cradle {
+  min-width: 0;
+  padding: 0 4px 4px;
+  border: 1px solid var(--oria-composer-cradle-border);
+  border-radius: 22px;
+  background: var(--oria-composer-cradle-bg);
+}
+
+.obsidian-composer-identity {
+  display: flex;
+  min-width: 0;
+  height: 36px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.obsidian-composer-identity [data-oria-core-composer-identity] {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+
+.obsidian-composer-identity :is(
+  [data-oria-core-workspace-trigger],
+  [data-oria-core-agent-trigger],
+  [data-oria-core-permission-mode-trigger],
+  [data-oria-core-permission-mode-unavailable]
+) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0 7px;
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.obsidian-composer-identity :is(
+  [data-oria-core-permission-mode-trigger],
+  [data-oria-core-permission-mode-unavailable]
+) {
+  min-height: var(--oria-composer-btn);
+  height: var(--oria-composer-btn);
+  border-radius: var(--oria-radius-pill);
+}
+
+.obsidian-composer-identity :is(
+  [data-oria-core-workspace-trigger],
+  [data-oria-core-agent-trigger],
+  [data-oria-core-permission-mode-trigger],
+  [data-oria-core-permission-mode-unavailable]
+):hover:not(:disabled) {
+  background: var(--oria-composer-cradle-bg);
+  color: var(--oria-text-primary);
+}
+
+.obsidian-composer-textarea-row {
+  padding: 10px 14px 6px;
+}
+
+.obsidian-composer-input {
+  display: block;
+  min-height: 26px;
+  padding: 0;
+  font-size: var(--codex-chat-font-size);
+  line-height: 26px;
+  transition: height 120ms ease;
+}
+
+.task-canvas-composer .obsidian-composer-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.obsidian-composer-toolbar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 14px 8px;
+}
+
+.obsidian-composer-controls {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+}
+
+/* Only the selector triggers receive toolbar styles; menus keep their own sizing. */
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > button,
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div > button {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--oria-composer-btn);
+  height: var(--oria-composer-btn);
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--oria-radius-pill);
+  background: transparent;
+  padding: 0 6px;
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > button:hover:not(:disabled),
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div > button:hover:not(:disabled) {
+  background: var(--oria-composer-cradle-bg);
+  color: var(--oria-text-primary);
+}
+
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > button > svg,
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div > button > svg {
+  flex-shrink: 0;
+}
+
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > button > span:not(.sr-only),
+:is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div > button > span:not(.sr-only) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obsidian-composer-add-trigger {
+  width: var(--oria-composer-btn);
+  height: var(--oria-composer-btn);
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--oria-text-muted);
+  box-shadow: none;
+}
+
+.obsidian-composer-add-trigger:hover:not(:disabled),
+.obsidian-composer-add-trigger[aria-expanded='true'] {
+  background: var(--oria-composer-cradle-bg);
+  color: var(--oria-text-primary);
+}
+
+.obsidian-composer-add-menu {
+  width: min(288px, calc(100vw - 48px));
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 16px;
+  background: var(--oria-surface-floating);
+  color: var(--oria-text-primary);
+  box-shadow: var(--shadow-popover), var(--oria-specular-top);
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+}
+
+.obsidian-composer-add-heading {
+  padding: 7px 10px 8px;
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.obsidian-composer-add-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 11px;
+  padding: 10px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.obsidian-composer-add-item > svg {
+  flex-shrink: 0;
+  color: var(--oria-text-secondary);
+}
+
+.obsidian-composer-add-item:hover:not(:disabled),
+.obsidian-composer-add-item:focus-visible {
+  outline: none;
+  background: hsl(var(--control-bg-hover));
+}
+
+.obsidian-composer-add-item:focus-visible {
+  box-shadow: inset 0 0 0 1px hsl(var(--accent) / 0.5);
+}
+
+.obsidian-composer-add-item[aria-checked='true'] {
+  background: hsl(var(--accent) / 0.08);
+}
+
+.obsidian-composer-add-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.obsidian-composer-add-label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.obsidian-composer-add-description {
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.obsidian-composer-add-item > .obsidian-composer-add-check {
+  color: var(--oria-accent-teal-soft);
+}
+
+.obsidian-composer-goal-pill {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 999px;
+  background: var(--oria-surface-card);
+  color: var(--oria-text-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  box-shadow: var(--oria-specular-top);
+}
+
+.obsidian-composer-goal-pill:hover:not(:disabled),
+.obsidian-composer-goal-pill:focus-visible {
+  outline: none;
+  border-color: hsl(var(--accent) / 0.5);
+  color: var(--oria-text-primary);
+  background: var(--oria-surface-card-hover);
+}
+
+.obsidian-composer-goal-pill:disabled {
+  opacity: 0.6;
+}
+
+.obsidian-composer-actions {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.obsidian-composer-actions .obsidian-composer-permission :is(
+  [data-oria-core-permission-mode-trigger],
+  [data-oria-core-permission-mode-unavailable]
+) {
+  width: var(--oria-composer-btn);
+  min-height: var(--oria-composer-btn);
+  height: var(--oria-composer-btn);
+  justify-content: center;
+  border-radius: 50%;
+  padding: 0;
+}
+
+.obsidian-composer-voice {
+  width: var(--oria-composer-btn);
+  height: var(--oria-composer-btn);
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--oria-text-muted);
+  box-shadow: none;
+}
+
+.obsidian-composer-voice:hover:not(:disabled),
+.obsidian-composer-voice[aria-pressed='true'] {
+  background: var(--oria-composer-cradle-bg);
+  box-shadow: none;
+  color: var(--oria-text-primary);
+}
+
+.obsidian-composer-send,
+.obsidian-composer-primary {
+  width: var(--oria-composer-btn);
+  height: var(--oria-composer-btn);
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--oria-composer-primary-bg);
+  color: var(--oria-composer-primary-fg);
+  box-shadow: none;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.obsidian-composer-primary > svg {
+  animation: composer-action-enter 140ms ease-out;
+}
+
+@keyframes composer-action-enter {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.obsidian-composer-send:hover:not(:disabled),
+.obsidian-composer-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--oria-composer-primary-bg) 88%, var(--oria-composer-primary-fg));
+}
+
+.obsidian-composer-send:disabled,
+.obsidian-composer-primary:disabled {
+  opacity: 0.4;
+}
+
+.obsidian-composer-primary[data-composer-primary-state='voice'] {
+  border: 1px solid var(--oria-composer-voice-border);
+  background: var(--oria-composer-voice-bg);
+  color: var(--oria-composer-voice-fg);
+}
+
+.obsidian-composer-primary[data-composer-primary-state='voice']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--oria-composer-voice-bg) 90%, var(--oria-composer-voice-fg));
+}
+
+.obsidian-composer-primary[data-composer-primary-state='stop'] > div {
+  background: currentColor;
+}
+
+.task-canvas-composer :is(
+  .obsidian-composer-add-trigger,
+  .obsidian-composer-voice,
+  .obsidian-composer-send,
+  .obsidian-composer-primary,
+  [data-oria-core-model-trigger],
+  [data-oria-core-permission-mode-trigger]
+):focus-visible,
+.task-canvas-composer :is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > button:focus-visible,
+.task-canvas-composer :is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div > button:focus-visible,
+.obsidian-composer-identity :is([data-oria-core-workspace-trigger], [data-oria-core-agent-trigger]):focus-visible {
+  outline: 2px solid var(--oria-brand-accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.obsidian-composer-voice-status {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 10px;
+  padding: 7px 12px;
+  border: 1px solid hsl(var(--accent) / 0.24);
+  border-radius: 12px;
+  background: hsl(var(--surface-floating));
+  color: hsl(var(--t8));
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-control);
+}
+
+.obsidian-composer-voice-status[data-voice-state='error'] {
+  border-color: hsl(var(--danger) / 0.45);
+  color: hsl(var(--danger));
+  background: linear-gradient(hsl(var(--danger) / 0.08), hsl(var(--danger) / 0.08)), hsl(var(--surface-floating));
+}
+
+.obsidian-composer-voice-preview {
+  margin: 0 14px 10px;
+  border-radius: 10px;
+}
+
+/* Shared glass primitives used by the Workbench and opt-in workflow. */
+.obsidian-glass {
+  border: 1px solid hsl(var(--border-hairline));
+  background:
+    linear-gradient(135deg, hsl(var(--z6) / 0.025), transparent 60%),
+    hsl(var(--surface-floating));
+  backdrop-filter: blur(var(--blur-input));
+  box-shadow: var(--shadow-docked);
+}
+
+.workbench-inline-question {
+  width: 100%;
+  border-block-start: 1px solid var(--oria-border-hairline);
+  padding: var(--oria-card-padding);
+  color: var(--oria-text-primary);
+  pointer-events: auto;
+}
+
+/* Shared dock metrics live with ShellModeTabs in bot-shell.css. */
+[data-shell-sidebar] .shell-bottom-dock {
+  margin-inline: -8px;
+}
+
+/* Workbench identity row: hover brightens text only (shared rule), no plate. */
+[data-shell-sidebar] .shell-dock-user-button:hover {
+  background: transparent;
+}
+
+[data-sidebar-thread-active='false']:hover {
+  background-color: var(--oria-sidebar-thread-hover);
+}
+
+[data-sidebar-thread-active='true'] {
+  background-color: var(--oria-sidebar-thread-active);
+}
+
+[data-shell-sidebar] [data-sidebar-thread-indicator],
+[data-shell-sidebar] [data-sidebar-unread-dot] {
+  background: var(--oria-brand-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--oria-brand-accent) 32%, transparent);
+}
+
+span[data-usage-dot] {
+  background: var(--oria-accent-teal);
+  box-shadow: 0 0 0 4px hsl(var(--accent) / 0.12), 0 0 18px hsl(var(--accent) / 0.10);
+}
+
+.obsidian-orb {
+  animation: obsidian-orb-breathe 3.6s ease-in-out infinite;
+}
+
+.obsidian-voice-wave {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  color: var(--oria-accent-teal);
+}
+
+.obsidian-voice-wave > span {
+  width: 2px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--oria-accent-emerald), var(--oria-accent-teal));
+  animation: obsidian-voice-bar 900ms ease-in-out infinite alternate;
+}
+
+.obsidian-voice-wave > span:nth-child(2) {
+  height: 14px;
+  animation-delay: -320ms;
+}
+
+.obsidian-voice-wave > span:nth-child(3) {
+  height: 20px;
+  animation-delay: -640ms;
+}
+
+.obsidian-voice-wave > span:nth-child(4) {
+  height: 12px;
+  animation-delay: -160ms;
+}
+
+.obsidian-voice-wave > span:nth-child(5) {
+  height: 6px;
+  animation-delay: -480ms;
+}
+
+@keyframes obsidian-orb-breathe {
+  0%, 100% { box-shadow: 0 0 4px hsl(var(--obsidian-emerald) / 0.18); }
+  50% { box-shadow: 0 0 10px hsl(var(--obsidian-cyan) / 0.35); }
+}
+
+@keyframes obsidian-voice-bar {
+  from { transform: scaleY(0.4); opacity: 0.55; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obsidian-orb,
+  .obsidian-voice-wave > span {
+    animation: none;
+  }
+
+  .obsidian-composer-primary > svg {
+    animation: none;
+  }
+
+  .task-canvas-composer,
+  .obsidian-composer-input,
+  .obsidian-composer-add-trigger,
+  .obsidian-composer-voice,
+  .obsidian-composer-primary,
+  .obsidian-composer-send,
+  :is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > button,
+  :is(.obsidian-composer-model, .obsidian-composer-permission, .obsidian-composer-run-mode) > div > button {
+    transition: none;
+  }
+}
+
+.task-canvas-composer-status[data-task-canvas-status='error'] {
+  border-color: hsl(var(--danger) / 0.28);
+}
+
+.task-canvas-queue-row {
+  border: 1px solid hsl(var(--border-subtle));
+  background: hsl(var(--z6) / 0.025);
+}
+
+[data-shell-header-title] > span:last-child,
+[data-message-list-content] > .text-center > .text-text-400,
+[data-message-list-content] [data-run-narrative-header] .text-text-500,
+[data-status-inspector] .text-text-500 {
+  color: hsl(var(--t7));
+}
+
+[data-tool-approval-modal] .text-text-300,
+[data-tool-approval-modal] .text-text-400,
+[data-tool-approval-modal] .text-text-500,
+[data-tool-approval-modal] button.bg-panel-elevated {
+  color: hsl(var(--t8));
+}
+
+.scrim-modal:has([data-tool-approval-modal]),
+[role='dialog']:has([data-tool-approval-modal]) {
+  animation: none;
+}
+
+[data-tool-approval-modal] .text-warning {
+  color: hsl(var(--t8));
+}
+
+[data-tool-approval-modal] button.border-danger\/25 {
+  color: hsl(var(--t8));
+}
+
+[data-tool-approval-modal] button {
+  transition-property: none;
+}
+
+[data-tool-approval-modal] button.bg-accent {
+  color: hsl(var(--accent-fg));
+}
+
+/* Streaming text animation */
+.stream-text-enter {
+  animation: streamFadeIn 0.15s ease-out;
+}
+
+@keyframes streamFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(1px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Tool card animations */
+@keyframes toolSpinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tool-spinner {
+  animation: toolSpinner 0.8s linear infinite;
+}
+
+.tool-check {
+  animation: toolCheckPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes toolCheckPop {
+  0% {
+    transform: scale(0);
+  }
+  50% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Turn section fade in */
+.turn-enter {
+  animation: turnSlideIn 0.2s ease-out;
+}
+
+@keyframes turnSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Both the highlighted and plain representations use the same scrollport. */
+[data-fenced-code-body] {
+  scrollbar-width: thin;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+[data-fenced-code-body] :is(pre, code) {
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  font: inherit;
+  text-align: left;
+  text-indent: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+[data-fenced-code-body] pre {
+  min-width: max-content;
+}
+
+[data-fenced-code-body][data-code-wrap='true'],
+[data-fenced-code-body][data-code-wrap='true'] :is(pre, code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-fenced-code-body][data-code-wrap='true'] pre {
+  min-width: 0;
+}
+
+[data-fenced-code-body] {
+  --code-comment: #65717d;
+  --code-keyword: #455d79;
+  --code-string: #476652;
+  --code-number: #795b3e;
+}
+
+[data-markdown-copy='code-block'][data-theme='dark'] [data-fenced-code-body] {
+  --code-comment: #929eaa;
+  --code-keyword: #b3c5df;
+  --code-string: #a9c4ae;
+  --code-number: #d5bfa4;
+}
+
+[data-fenced-code-body] .hljs-comment { color: var(--code-comment); }
+[data-fenced-code-body] .hljs-keyword { color: var(--code-keyword); }
+[data-fenced-code-body] .hljs-string { color: var(--code-string); }
+[data-fenced-code-body] .hljs-number { color: var(--code-number); }
+
+[data-callout-variant='inline'] :is(p, ul, ol, li, h1, h2, h3, h4, h5, h6) {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+blockquote[data-callout-variant='inline'] strong {
+  color: inherit;
+  font-weight: 500;
+}
+
+/* Code block line-by-line animation */
+.code-line-enter {
+  animation: codeLineFade 0.2s ease-out;
+}
+
+@keyframes codeLineFade {
+  from {
+    opacity: 0;
+    transform: translateX(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Shared chat sizing for inputs and Bot messages. */
+[data-oria-core-chat-shell] [data-message-list-content] textarea,
+.bot-shell .bot-message .bot-message-text,
+.bot-shell .bot-composer textarea {
+  font-size: var(--codex-chat-font-size);
+  line-height: var(--codex-chat-line-height);
+}
+
+/* Header actions can also be supplied by the Hermes runtime registry. */
+[data-shell-header] {
+  border-bottom: 0;
+  background: var(--oria-surface-sidebar);
+}
+
+[data-shell-header] [data-thread-header-action='thread-fork'] > button,
+[data-shell-header] [data-thread-header-action][data-thread-header-slot='right'] > button,
+[data-shell-header] [data-shell-toggle-progress],
+[data-shell-header] [data-shell-toggle-right-panel] {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+[data-oria-core-chat-shell] {
+  --height-toolbar: var(--oria-header-h, 52px);
+}
+
+[data-shell-main-column] {
+  isolation: isolate;
+  background: var(--oria-surface-sidebar);
+}
+
+[data-shell-main-surface] {
+  isolation: isolate;
+  background: var(--oria-surface-canvas);
+}
+
+/* Paint the canvas wash once, continuously behind the toolbar and messages. */
+[data-shell-main-column]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: min(480px, 100%);
+  pointer-events: none;
+  background: var(--oria-aurora-workbench);
+}
+
+[data-shell-main-column] [data-message-scroll] {
+  background: transparent;
+}
+
+
+[data-shell-resizing='true'] *,
+[data-shell-resizing='true'] *::before,
+[data-shell-resizing='true'] *::after {
+  transition-duration: 0ms !important;
+}
+
+/* Only the canvas is tinted: opaque ancestors would hide native sidebar vibrancy. */
+html.is-mac,
+html.is-mac body,
+html.is-mac #root,
+html.is-mac [data-oria-core-chat-shell] {
+  background: transparent;
+}
+
+[data-shell-sidebar] {
+  background: var(--oria-surface-sidebar);
+  border-right: 0;
+}
+
+html.is-mac [data-shell-sidebar] {
+  border-inline-end: 0;
+}
+
+/* Put the shell blur on a backing layer so fixed menus stay viewport-positioned. */
+:root[data-surface-material='crystalline'] :is([data-shell-sidebar], [data-shell-header]) {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+
+:root[data-surface-material='crystalline'] :is([data-shell-sidebar], [data-shell-header])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+:root[data-surface-material='crystalline'] [data-shell-sidebar]::before {
+  --oria-crystalline-base: var(--oria-brand-sidebar);
+  --oria-crystalline-opacity: var(--oria-mac-sidebar-opacity, 88%);
+}
+
+:root[data-surface-material='crystalline'] [data-shell-header]::before,
+:root[data-surface-material='crystalline'] [data-settings-card] {
+  --oria-crystalline-base: var(--oria-surface-card);
+}
+
+:root[data-surface-material='crystalline'] .task-canvas-composer {
+  --oria-crystalline-base: var(--oria-surface-composer);
+}
+
+:root[data-surface-material='crystalline'] :is([data-shell-sidebar], [data-shell-header])::before,
+:root[data-surface-material='crystalline'] :is(
+  .task-canvas-composer,
+  .obsidian-composer-add-menu,
+  [data-settings-card],
+  [aria-modal='true']:is(.surface-panel-elevated, .shadow-modal),
+  .surface-floating:is(.shadow-popover, .shadow-menu)
+) {
+  background:
+    var(--oria-crystalline-edge) top / 100% 1px no-repeat,
+    var(--oria-crystalline-depth),
+    color-mix(
+      in srgb,
+      var(--oria-crystalline-base, var(--oria-surface-elevated)) var(--oria-crystalline-opacity, 88%),
+      transparent
+    );
+  backdrop-filter: var(--oria-crystalline-blur);
+  -webkit-backdrop-filter: var(--oria-crystalline-blur);
+}
+
+/* Keep content surfaces backed by opaque colors, including diffs in floating panels. */
+:root[data-surface-material='crystalline'] :is([data-message-scroll], [data-diff-viewer]) {
+  background-color: var(--oria-surface-canvas);
+}
+
+:root[data-surface-material='crystalline'] [data-fenced-code-body] {
+  background-color: hsl(var(--panel-bg));
+}
+
+:is(
+  [data-oria-core-desktop-workspace],
+  [data-workspace-placement='right'],
+  [data-status-inspector]
+) {
+  background: var(--oria-surface-inspector);
+  backdrop-filter: var(--oria-blur-glass);
+  -webkit-backdrop-filter: var(--oria-blur-glass);
+}
+
+html.is-mac :is([data-oria-core-desktop-workspace], [data-workspace-placement='right']) {
+  border-inline-start: 1px solid var(--oria-mac-surface-hairline);
+}
+
+html.is-mac [data-status-inspector]:not(
+  :is([data-oria-core-desktop-workspace], [data-workspace-placement='right']) *
+) {
+  border: 1px solid var(--oria-mac-surface-hairline);
+}
+
+/* Inspector content inherits its panel's material rather than doubling the tint. */
+:is(
+  [data-oria-core-desktop-workspace],
+  [data-workspace-placement='right']
+) [data-status-inspector] {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ============================================================
+   Codex 对齐 · 消息流格式 batch-2（契约 §7）
+   ============================================================ */
+
+/* ---- 思考块标签 cadenced shimmer（Codex a3m57 模块镜像）----
+   idle：55%（dark 45%）fg 的暗色文字；每 4s 激活 1s：高亮克隆层
+   （主题正文色）与 90° 渐变蒙版层反向 175% 位移 → 亮带自左向右扫过。
+   定速：steps(48,end) 1s；initial 600ms 后进入周期（d_s/u_s/l_s）。 */
+.thinking-shimmer {
+  position: relative;
+  color: color-mix(in srgb, hsl(var(--t9)) 55%, transparent);
+}
+
+:is(.dark, [data-mode='dark']) .thinking-shimmer {
+  color: color-mix(in srgb, hsl(var(--t9)) 45%, transparent);
+}
+
+.thinking-shimmer .thinking-shimmer-sweep {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translate(-50%);
+  mask-image: linear-gradient(90deg, #0000 0%, #000 20% 30%, #0000 50% 100%);
+  -webkit-mask-image: linear-gradient(90deg, #0000 0%, #000 20% 30%, #0000 50% 100%);
+}
+
+.thinking-shimmer .thinking-shimmer-highlight {
+  display: block;
+  width: 100%;
+  transform: translate(50%);
+  color: var(--oria-text-primary);
+}
+
+.thinking-shimmer-active .thinking-shimmer-sweep {
+  animation: thinking-shimmer-sweep 1s steps(48, end) 1;
+}
+
+.thinking-shimmer-active .thinking-shimmer-highlight {
+  animation: thinking-shimmer-highlight 1s steps(48, end) 1;
+}
+
+@keyframes thinking-shimmer-sweep {
+  from {
+    transform: translate(-50%);
+  }
+  to {
+    transform: translate(125%);
+  }
+}
+
+@keyframes thinking-shimmer-highlight {
+  from {
+    transform: translate(50%);
+  }
+  to {
+    transform: translate(-125%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-shimmer-active .thinking-shimmer-sweep,
+  .thinking-shimmer-active .thinking-shimmer-highlight {
+    animation: none;
+  }
+}
+
+/* ---- 思考块滚动容器：edge fade + 隐藏滚动条（Codex vertical-scroll-fade-mask/hide-scrollbar）---- */
+.vertical-scroll-fade-mask {
+  --top-fade: var(--edge-fade-distance, 1rem);
+  --bottom-fade: var(--edge-fade-distance, 1rem);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--top-fade) calc(100% - var(--bottom-fade)),
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--top-fade) calc(100% - var(--bottom-fade)),
+    transparent
+  );
+  animation-name: edge-fade;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self);
+}
+
+.vertical-scroll-fade-mask::-webkit-scrollbar {
+  display: none;
+}
+
+/* Codex edge-fade：滚动起点 顶边不衰减、终点 底边不衰减（1rem 渐隐，跟着滚动走） */
+@keyframes edge-fade {
+  0%,
+  1% {
+    --top-fade: 0;
+    --bottom-fade: var(--edge-fade-distance, 1rem);
+  }
+  99%,
+  to {
+    --top-fade: var(--edge-fade-distance, 1rem);
+    --bottom-fade: 0;
+  }
+}
+
+/* ---- 流式词级淡入（Codex 1ns57 `[data-markdown-animated]` 门控）---- */
+[data-markdown-animated] .stream-fade {
+  opacity: 0;
+  animation: stream-fade-in var(--duration, var(--transition-duration-basic, 150ms))
+    var(--fade-easing, cubic-bezier(0.37, 0.55, 0.86, 0.88)) forwards;
+  animation-delay: var(--fade-delay, 0s);
+}
+
+[data-markdown-animated] .stream-fade-marker::marker {
+  animation: stream-fade-marker var(--duration, var(--transition-duration-basic, 150ms))
+    var(--fade-easing, cubic-bezier(0.37, 0.55, 0.86, 0.88)) forwards;
+  animation-delay: var(--fade-delay, 0s);
+}
+
+[data-markdown-animated] :is(li, tr, blockquote, hr) {
+  opacity: 0;
+  animation: stream-fade-in var(--duration, var(--transition-duration-basic, 150ms))
+    var(--fade-easing, cubic-bezier(0.37, 0.55, 0.86, 0.88)) forwards;
+  animation-delay: var(--fade-delay, 0s);
+}
+
+@keyframes stream-fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes stream-fade-marker {
+  0% {
+    color: #0000;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-markdown-animated] :is(.stream-fade, li, tr, blockquote, hr),
+  [data-markdown-animated] .stream-fade-marker::marker {
+    --duration: 0s;
+    opacity: 1;
+    animation-duration: 0s;
+    animation-delay: 0s !important;
+  }
+}
+
+/* Keep sensitive text in flow and interactive while screen sharing. */
+html[data-privacy-mask="true"] :is(input[type="password"], input[type="email"], [data-sensitive]) {
+  filter: blur(7px);
+  transition: filter 150ms ease;
+}
+
+html[data-privacy-mask="true"] span[data-sensitive] { display: inline-block; max-width: 100%; }
+
+@keyframes oria-thread-switch-fade {
+  from { opacity: 0.92; }
+  to { opacity: 1; }
+}
+.oria-thread-switch-fade {
+  animation: oria-thread-switch-fade 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .oria-thread-switch-fade { animation: none; }
+}
+
+/* The shell chrome remains continuous across material and platform variants. */
+:root[data-surface-material='crystalline'] :is([data-shell-sidebar], [data-shell-header]) {
+  background: var(--oria-surface-sidebar);
+}
+:root[data-surface-material='crystalline'] :is([data-shell-sidebar], [data-shell-header])::before {
+  display: none;
+}

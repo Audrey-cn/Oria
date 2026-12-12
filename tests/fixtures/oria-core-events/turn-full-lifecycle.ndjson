@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","method":"event","params":{"type":"session.info","session_id":"s-001","payload":{"session_id":"s-001","model":"claude-sonnet-4.5","started_at":1727600000}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"turn.start","session_id":"s-001","payload":{"turn_id":"t-001","model":"claude-sonnet-4.5","user_text":"Refactor parser"}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.start","session_id":"s-001","payload":{}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"tool.start","session_id":"s-001","payload":{"tool_id":"tool-1","name":"search_files","args_text":"--target=parser.py","todos":[]}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"tool.complete","session_id":"s-001","payload":{"tool_id":"tool-1","name":"search_files","duration_s":0.42,"result_text":"3 matches","summary":"3 matches"}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"s-001","payload":{"text":"The parser uses a recursive descent "}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"s-001","payload":{"text":"The parser uses a recursive descent approach."}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"s-001","payload":{"text":"The parser uses a recursive descent approach.","rendered":"The parser uses a recursive descent approach.","usage":{"input_tokens":120,"output_tokens":28,"total":148}}}}
+{"jsonrpc":"2.0","method":"event","params":{"type":"turn.completed","session_id":"s-001","payload":{"turn_id":"t-001","status":"Completed","usage":{"input_tokens":120,"output_tokens":28,"total":148}}}}

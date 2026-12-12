@@ -1,0 +1,98 @@
+export { extractMemoryCandidates } from './extractor';
+export { reconcileMemories, type ReconcileOptions, type ReconcileResult } from './reconcile';
+export { selectRelevantMemories, renderMemories, type RetrievalOptions } from './retrieval';
+export { tokenize, jaccard, overlapWithQuery } from './similarity';
+export {
+  appendWorkspaceMemory,
+  migrateLegacyMemory,
+  readWorkspaceMemory,
+  readWorkspaceMemoryFile,
+  workspaceMemoryPath,
+  WORKSPACE_MEMORY_RELATIVE_PATH,
+  type LegacyMemoryMigrationResult,
+} from './workspace-store';
+export type { MemoryItem, MemoryCandidate, MemoryScope, MemoryKind, MemorySource } from './types';
+export {
+  classifyMemoryCandidate,
+  deleteVaultNote,
+  getVaultConfig,
+  listVaultNotes,
+  openVaultInFinder,
+  rebuildVaultIndex,
+  saveVaultNote,
+  setVaultPath,
+  type VaultCandidate,
+  type VaultCategory,
+  type VaultClassification,
+  type VaultConfig,
+  type VaultListing,
+  type VaultNote,
+  type VaultOpenResult,
+  type VaultSaveInput,
+} from './vault';
+export {
+  dismissDreamSpark,
+  listDreamSparks,
+  runDreamConsolidation,
+  type DreamConsolidationResult,
+  type DreamSpark,
+} from './dream';
+export {
+  beginDreamSensitiveTurn,
+  createCompanionBubbleScheduler,
+  createDreamScheduler,
+  dismissCompanionBubblesForToday,
+  normalizeCompanionBubbleDailyLimit,
+  normalizeDreamConsolidationMode,
+  runDreamBriefPipeline,
+  selectCompanionBubbleCandidate,
+  startDesktopDreamScheduler,
+  type CompanionBubbleSchedulerOptions,
+  type CompanionBubbleSchedulerSnapshot,
+  type CompanionBubbleSelectionInput,
+  type DreamBriefPipelineOptions,
+  type DreamBriefPipelineResult,
+  type DreamConsolidationMode,
+  type DreamRunContext,
+  type DreamSchedulerOptions,
+  type DreamSchedulerSettings,
+  type DreamSkipReason,
+} from './dream-scheduler';
+export {
+  CompanionDreamScheduler,
+  DreamBriefStatusStore,
+  enrichSparkWithResearchBrief,
+  exportDreamBriefStatus,
+  extractSanitizedTopicKeywords,
+  formatPlayfulCompanionMessage,
+  getDreamBriefStatus,
+  getDreamBriefStatusStore,
+  hydrateDreamBriefStatus,
+  isDreamBriefAdopted,
+  markDreamBriefAdopted,
+  markDreamBriefRead,
+  refineSparkWithLightModel,
+  resetDreamBriefStatus,
+  type CompanionDreamBubble,
+  type CompanionDreamDecision,
+  type CompanionDreamPolicy,
+  type DreamBriefSource,
+  type DreamBriefSparkInput,
+  type DreamBriefStatus,
+  type DreamBriefStatusSnapshot,
+  type DreamLightModelFn,
+  type DreamLightModelRefinement,
+  type DreamWebSearchFn,
+  type EnrichedDreamBrief,
+  type RefinedDreamBrief,
+  type SanitizedKeywordOptions,
+} from './dream-brief-engine';
+export { importAgentMemories, scanAgentMemories } from './migration';
+export {
+  scanWorkspaceMigrationSources,
+  importWorkspaceMigration,
+  type WorkspaceMigrationSource,
+  type WorkspaceMigrationImportResult,
+  type WorkspaceMigrationSourceId,
+  type WorkspaceMigrationCategory,
+} from './workspace-migration';

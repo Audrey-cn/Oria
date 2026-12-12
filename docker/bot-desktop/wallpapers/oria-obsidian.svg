@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <radialGradient id="field" cx="50%" cy="52%" r="57%">
+      <stop stop-color="#1B222C"/>
+      <stop offset=".63" stop-color="#101319"/>
+      <stop offset="1" stop-color="#0D0F13"/>
+    </radialGradient>
+    <linearGradient id="ceramic" x1="0" y1="0" x2=".8" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#303C4A"/>
+      <stop offset=".36" stop-color="#202833"/>
+      <stop offset="1" stop-color="#111419"/>
+    </linearGradient>
+    <radialGradient id="island">
+      <stop stop-color="#9CB8C5" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#718C9F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="#0D0F13" d="M0 0h1920v1080H0z"/>
+  <path fill="url(#field)" d="M0 0h1920v1080H0z"/>
+  <g transform="translate(960 580)" fill="none">
+    <circle r="370" stroke="#202630"/>
+    <circle r="322" stroke="#272F3A"/>
+    <circle r="274" stroke="#313A46"/>
+    <path d="M-226 0a226 226 0 0 1 452 0v123a37 37 0 0 1-37 37h-378a37 37 0 0 1-37-37Z"
+          fill="url(#ceramic)" stroke="#3E4A58"/>
+    <path d="M-176 0a176 176 0 0 1 352 0v101H-176Z" stroke="#627183" stroke-opacity=".36"/>
+    <ellipse cy="44" rx="157" ry="64" fill="url(#island)"/>
+    <path d="M-88 73H88" stroke="#91A8B5" stroke-opacity=".34"/>
+  </g>
+</svg>

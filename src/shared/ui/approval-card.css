@@ -1,0 +1,187 @@
+.ncc-approval-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--oria-card-padding, 12px 16px);
+  border: 1px solid var(--oria-card-border, var(--oria-border-subtle));
+  border-left: 2px solid color-mix(in srgb, var(--oria-accent) 55%, transparent);
+  border-radius: var(--oria-card-radius, var(--oria-radius-md));
+  background: var(--oria-card-surface, var(--oria-surface-card));
+  color: var(--oria-text-primary);
+  backdrop-filter: var(--oria-blur-glass);
+  font-size: 12px;
+  outline: none;
+}
+
+.ncc-approval-card:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+
+.ncc-approval-card__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ncc-approval-card__eyebrow,
+.ncc-approval-card__waiting {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ncc-approval-card__waiting {
+  flex-shrink: 0;
+}
+
+.ncc-approval-card h4 {
+  margin: 3px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ncc-approval-card__reason {
+  margin: 5px 0 0;
+  color: var(--oria-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ncc-approval-card__code {
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--oria-surface-canvas) 65%, transparent);
+}
+
+.ncc-approval-card__code pre {
+  margin: 0;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--oria-text-secondary);
+  font:
+    12px/1.65 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.ncc-approval-card__command--collapsed {
+  max-height: 4.8em;
+  overflow: hidden;
+}
+
+.ncc-approval-card__expand {
+  padding: 5px 10px;
+  color: var(--oria-text-muted);
+  font-size: 11px;
+}
+
+.ncc-approval-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.ncc-approval-card__decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 6px;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.ncc-approval-card__decision--once {
+  background: color-mix(in srgb, var(--oria-accent) 9%, transparent);
+  color: var(--oria-accent);
+}
+
+.ncc-approval-card__decision:hover:not(:disabled),
+.ncc-approval-card__expand:hover:not(:disabled) {
+  background: var(--oria-surface-card-hover);
+}
+
+.ncc-approval-card button:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+.ncc-approval-card button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.ncc-approval-card kbd {
+  color: var(--oria-text-muted);
+  font: inherit;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.ncc-approval-receipt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: var(--oria-radius-pill, 999px);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ncc-approval-receipt__label {
+  flex-shrink: 0;
+}
+.ncc-approval-receipt__approved {
+  color: var(--oria-accent);
+}
+.ncc-approval-receipt__command {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--oria-font-mono);
+}
+.ncc-approval-error {
+  margin: 7px 0 0;
+  color: hsl(var(--danger, 0 65% 58%));
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ncc-approval-confirmation {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-radius-sm, 10px);
+  background: var(--oria-surface-floating);
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ncc-approval-confirmation p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ncc-approval-card__decision {
+    transition: none;
+  }
+}

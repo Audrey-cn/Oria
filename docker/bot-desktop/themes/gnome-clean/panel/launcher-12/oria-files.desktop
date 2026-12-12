@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Workspace
+Exec=thunar /workspace
+Icon=system-file-manager

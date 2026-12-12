@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "outDir": "./dist/electron",
+    "rootDir": "./electron",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "lib": ["ES2022"],
+    "types": [],
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.electron.tsbuildinfo",
+    "strictNullChecks": true,
+    "noImplicitAny": true,
+    "paths": {
+      "@oria/agent-core": ["./packages/agent-core/dist/index"]
+    }
+  },
+  "references": [{ "path": "./packages/agent-core/tsconfig.json" }],
+  "include": ["electron/**/*"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,3 @@
+# Typecheck before push so broken types never leave the machine without a local signal.
+# Full unit suite stays in CI (`quality:ci`) to keep pre-push latency reasonable.
+npm run typecheck

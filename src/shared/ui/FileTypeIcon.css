@@ -1,0 +1,65 @@
+.ncc-file-type-icon {
+  flex: none;
+  color: var(--oria-file-type-ink, var(--oria-text-secondary));
+}
+
+[data-file-type-icon='html'] {
+  --oria-file-type-ink: light-dark(#a24b33, #efa38d);
+}
+[data-file-type-icon='markdown'] {
+  --oria-file-type-ink: light-dark(#42648c, #9cbdeb);
+}
+[data-file-type-icon='table'] {
+  --oria-file-type-ink: light-dark(#287059, #91cfac);
+}
+[data-file-type-icon='python'] {
+  --oria-file-type-ink: light-dark(#80611d, #e1c37b);
+}
+[data-file-type-icon='typescript'] {
+  --oria-file-type-ink: light-dark(#345da4, #8fb3f6);
+}
+[data-file-type-icon='javascript'] {
+  --oria-file-type-ink: light-dark(#806123, #e3c57d);
+}
+[data-file-type-icon='json'] {
+  --oria-file-type-ink: light-dark(#7b5a30, #d6b38b);
+}
+[data-file-type-icon='pdf'] {
+  --oria-file-type-ink: light-dark(#a13d52, #eca1af);
+}
+[data-file-type-icon='image'] {
+  --oria-file-type-ink: light-dark(#256f78, #87c6cf);
+}
+[data-file-type-icon='plan'] {
+  --oria-file-type-ink: light-dark(#6c5194, #bfa9e6);
+}
+
+.ncc-inline-file-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25em;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--oria-accent-secondary);
+  text-align: start;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.ncc-inline-file-link > .ncc-file-type-icon {
+  align-self: flex-start;
+  margin-block-start: max(0px, calc((1lh - 14px) / 2));
+}
+.ncc-inline-file-link > .ncc-file-type-icon {
+  color: currentColor;
+}
+.ncc-inline-file-link > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ncc-inline-file-link:is(:hover, :focus-visible) > span {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 0.2em;
+}

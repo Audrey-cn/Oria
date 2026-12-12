@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="月牙">
+  <defs>
+    <radialGradient id="sky-moon-stone" gradientUnits="userSpaceOnUse" cx="71" cy="69" r="151">
+      <stop stop-color="#fffaf0"/>
+      <stop offset=".54" stop-color="#f7efe2"/>
+      <stop offset="1" stop-color="#dfd2bf"/>
+    </radialGradient>
+    <linearGradient id="sky-moon-bevel" gradientUnits="userSpaceOnUse" x1="96" y1="52" x2="146" y2="198">
+      <stop stop-color="#d3c7b5"/>
+      <stop offset=".47" stop-color="#c3b6a3"/>
+      <stop offset="1" stop-color="#b5a895"/>
+    </linearGradient>
+    <pattern id="sky-moon-finish" patternUnits="userSpaceOnUse" width="240" height="240">
+      <rect width="240" height="240" fill="url(#sky-moon-bevel)"/>
+      <path fill="url(#sky-moon-stone)" d="M40 31 H140
+        C142 35 137 39 132 41 C109 50 92 68 86 90
+        C79 118 94 143 118 153 C142 167 174 166 195 150
+        Q200 146 201 146 C186 167 167 182 145 189
+        C119 197 96 194 77 182 C59 170 49 151 46 130 L40 130 Z"/>
+    </pattern>
+    <radialGradient id="sky-moon-shadow">
+      <stop stop-color="#090a0b" stop-opacity=".49"/>
+      <stop offset="1" stop-color="#090a0b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse class="contact" cx="123" cy="201" rx="52" ry="8" fill="url(#sky-moon-shadow)"/>
+  <g class="body">
+    <path fill="url(#sky-moon-finish)" d="M139 44
+      C146 41 145 35 137 36 C102 38 73 57 57 86
+      C38 121 45 165 77 188 C97 202 121 204 145 198
+      C170 192 192 174 202 152 C205 145 201 143 195 147
+      C171 163 141 162 118 146 C97 131 91 106 99 83
+      C105 65 120 51 139 44Z"/>
+    <path fill="url(#sky-moon-finish)" d="M48 131
+      C53 159 68 179 90 189 C108 197 128 197 147 191
+      C171 183 190 167 202 147 C204 146 204 149 202 152
+      C192 174 170 192 145 198 C121 204 97 202 77 188
+      C59 175 49 155 48 131Z"/>
+    <g class="gaze" fill="#484237">
+      <ellipse cx="66" cy="139" rx="5.8" ry="6.2"/>
+      <ellipse cx="90" cy="136" rx="5.7" ry="6.1"/>
+    </g>
+  </g>
+</svg>

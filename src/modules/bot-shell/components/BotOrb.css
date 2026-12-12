@@ -1,0 +1,17 @@
+.bot-orb--hero.bot-orb--frameless {
+  width: 156px;
+  height: 156px;
+  overflow: visible;
+}
+
+.bot-orb--frameless .bot-orb-presence {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-orb,
+  .bot-orb * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

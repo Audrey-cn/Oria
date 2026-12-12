@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "historicalBaseCommit": "fafbdd25ad0e81758df8d30ef34aceb1a8add647",
+  "targetCommit": "fcbd1076a93841fa88855acce810e342a5b78101",
+  "expected": {
+    "historicalEntries": 157,
+    "localizedPaths": 154,
+    "dispositions": {
+      "adapter-move": 4,
+      "carry-forward": 151,
+      "namespace-move": 1,
+      "remove": 0,
+      "upstream-adopted": 1
+    }
+  },
+  "derivedLocalizedPaths": [
+    {
+      "path": "tests/agent/test_moa_switch_api_mode.py",
+      "reason": "newcc-model-runtime",
+      "sourcePath": "agent/agent_runtime_helpers.py",
+      "sourceDisposition": "carry-forward"
+    },
+    {
+      "path": "tui_gateway/methods_newcc_profiles.py",
+      "reason": "newcc-profile-lifecycle",
+      "sourcePath": "tui_gateway/methods_profiles.py",
+      "sourceDisposition": "upstream-adopted"
+    }
+  ]
+}

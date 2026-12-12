@@ -1,0 +1,39 @@
+# Keep npm and GitHub Actions dependencies current.
+# Authoritative lockfile is package-lock.json (npm workspaces).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    # 上游生态未就绪的两个 dev 依赖大版本：只压制目标大版本，当前主线的 minor/patch 照常提醒。
+    # 解除方法：上游依赖就绪后删除对应 ignore 条目。判定依据（2026-09-09 npm view 实证）：
+    #   typescript >=7 — @typescript-eslint 8.x peer 仍卡 <6.1.0（PR #7 实证 npm ci ERESOLVE）
+    #   eslint    >=10 — eslint-plugin-react 7.37.x peer 尚不支持 ^10
+    ignore:
+      - dependency-name: typescript
+        versions:
+          - '>=7'
+      - dependency-name: eslint
+        versions:
+          - '>=10'
+    groups:
+      production-deps:
+        dependency-type: production
+      development-deps:
+        dependency-type: development
+    labels:
+      - dependencies
+      - automated
+
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - automated

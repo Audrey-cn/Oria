@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@oria-core/ink": ["src/types/oria-core-ink.d.ts"]
+    }
+  }
+}

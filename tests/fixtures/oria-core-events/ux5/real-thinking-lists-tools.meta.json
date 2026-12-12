@@ -1,0 +1,26 @@
+{
+  "eventCount": 277,
+  "types": [
+    "gateway.ready",
+    "sessions.changed",
+    "session.info",
+    "message.start",
+    "session.title",
+    "thinking.delta",
+    "reasoning.delta",
+    "message.delta",
+    "tool.generating",
+    "reasoning.available",
+    "message.interim",
+    "tool.start",
+    "session.usage",
+    "tool.complete",
+    "message.complete"
+  ],
+  "hasThinking": true,
+  "hasInterim": true,
+  "hasTool": true,
+  "hasDelta": true,
+  "sessionId": "90d4c269",
+  "out": "/workspace/newcc-inventory/ux5/fixtures/real-thinking-lists-tools.ndjson"
+}

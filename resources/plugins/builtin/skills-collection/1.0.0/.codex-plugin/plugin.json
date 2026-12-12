@@ -1,0 +1,14 @@
+{
+  "name": "skills-collection",
+  "version": "1.0.0",
+  "description": "内置 45 个可加载工作流技能，覆盖代码审查、架构设计、安全分析、MCP 开发和插件开发。",
+  "interface": {
+    "displayName": "Skills Collection",
+    "shortDescription": "专业技能集合——代码审查、架构设计、安全分析、MCP 开发等",
+    "category": "productivity"
+  },
+  "skills": "skills",
+  "permissions": [],
+  "tools": [],
+  "commands": []
+}

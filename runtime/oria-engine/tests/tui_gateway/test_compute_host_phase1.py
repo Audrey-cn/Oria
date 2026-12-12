@@ -1,0 +1,564 @@
+from tui_gateway.host_supervisor import (
+    MUTATOR_ROUTE_TABLE,
+    HostSupervisor,
+    append_log_record,
+)
+
+import pytest
+
+from types import SimpleNamespace
+
+from pathlib import Path
+
+import io
+import json
+import os
+import sys
+import threading
+import time
+
+
+from tui_gateway import compute_host, server
+from tui_gateway.compute_host import ComputeHost, _default_workers
+from tui_gateway.host_supervisor import (
+    HostSupervisor,
+    append_log_record,
+)
+
+
+def _json_lines(out: io.StringIO) -> list[dict]:
+    frames = []
+    for line in out.getvalue().splitlines():
+        if line.strip():
+            frames.append(json.loads(line))
+    return frames
+
+
+def _wait_for_frame(out: io.StringIO, predicate, timeout: float = 2.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for frame in _json_lines(out):
+            if predicate(frame):
+                return frame
+        time.sleep(0.01)
+    raise AssertionError(f"timed out waiting for frame; saw={_json_lines(out)}")
+
+
+def test_compute_host_workers_inherit_tui_pool_env(monkeypatch):
+    monkeypatch.delenv("ORIA_CORE_TUI_RPC_POOL_WORKERS", raising=False)
+    monkeypatch.delenv("ORIA_CORE_COMPUTE_HOST_WORKERS", raising=False)
+    default = _default_workers()
+
+    monkeypatch.setenv("ORIA_CORE_TUI_RPC_POOL_WORKERS", "11")
+    assert _default_workers() == 11
+
+    # Malformed env falls back to the same default as unset.
+    monkeypatch.setenv("ORIA_CORE_TUI_RPC_POOL_WORKERS", "not-an-int")
+    assert _default_workers() == default
+
+
+def test_compute_host_routes_relayed_response_and_lock_to_its_open_request(monkeypatch):
+    """The child owns the server request's wait: a relayed client response frame resolves it in-process,
+    and a relayed ``clarify.lock`` is answered with that method's result for the parent to ack."""
+    from tui_gateway import server_requests
+    out = io.StringIO()
+    host = ComputeHost(stdout=out, heartbeat_secs=0)
+    sid = "host-clarify"
+    server._sessions[sid] = {"history_lock": threading.Lock()}
+    req = server_requests.ServerRequest(sid, "clarify", {"question": "?"})
+    with server_requests._lock:
+        server_requests._open[req.id] = req
+    locks = []
+    monkeypatch.setitem(server._methods, "clarify.lock",
+                        lambda rid, params: locks.append((rid, dict(params))) or {"result": {"status": "ok", "remaining": []}})
+
+    try:
+        host._handle_respond({"sid": sid, "request_id": "relay-lock",
+                              "params": {"lock": {"request_id": req.id, "question_id": "q0", "answer": "a"}}})
+        assert locks == [("relay-lock", {"request_id": req.id, "question_id": "q0", "answer": "a"})]
+        assert _json_lines(out)[-1]["response"] == {"result": {"status": "ok", "remaining": []}}
+
+        host._handle_respond({"sid": sid, "request_id": "relay-response",
+                              "params": {"frame": {"jsonrpc": "2.0", "id": req.id, "result": {"answer": "yes"}}}})
+        assert req.answered and req.result == {"answer": "yes"} and req.event.is_set()
+        frame = _json_lines(out)[-1]
+        assert frame["type"] == "respond.ack" and frame["response"]["result"] == {"status": "ok"}
+    finally:
+        server._sessions.pop(sid, None)
+        server_requests.reset_for_tests()
+        host.close()
+
+
+
+
+def test_compute_host_withdraws_its_open_request_when_the_parent_relays_a_cancel(monkeypatch):
+    """Skip setup in the parent withdraws the card the child waits on: the wait returns and every
+    renderer gets the ``request.cancel``."""
+    from tui_gateway import server_requests
+    out = io.StringIO()
+    host = ComputeHost(stdout=out, heartbeat_secs=0)
+    sid = "host-setup"
+    server._sessions[sid] = {"history_lock": threading.Lock()}
+    events = []
+    monkeypatch.setattr(server_requests, "_emit", lambda kind, _sid, payload: events.append((kind, _sid, payload)))
+    beat = server_requests.ServerRequest(sid, "setup_beat", {"beat": "theme"})
+    other = server_requests.ServerRequest(sid, "clarify", {"question": "?"})
+    with server_requests._lock:
+        server_requests._open.update({beat.id: beat, other.id: other})
+
+    try:
+        host._handle_respond({"sid": sid, "request_id": "relay-cancel",
+                              "params": {"cancel": {"method": "setup_beat", "reason": "resolved"}}})
+        assert beat.event.is_set() and not beat.answered
+        assert not other.event.is_set()
+        assert events == [("request.cancel", sid, {"id": beat.id, "method": "setup_beat", "reason": "resolved"})]
+        frame = _json_lines(out)[-1]
+        assert frame["type"] == "respond.ack" and frame["response"]["result"] == {"cancelled": 1}
+    finally:
+        server._sessions.pop(sid, None)
+        server_requests.reset_for_tests()
+        host.close()
+
+
+def test_append_log_record_single_write_lines(tmp_path):
+    path = tmp_path / "agent.log"
+
+    def writer(i: int) -> None:
+        append_log_record(path, f"line-{i:03d}-" + ("x" * 2000))
+
+    threads = [threading.Thread(target=writer, args=(i,)) for i in range(32)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 32
+    assert sorted(line.split("-", 2)[1] for line in lines) == [f"{i:03d}" for i in range(32)]
+    assert all(line.endswith("x" * 2000) for line in lines)
+
+
+def test_supervisor_startup_reconcile_pid_reuse_guard(tmp_path, monkeypatch):
+    registry = tmp_path / "dashboard-compute-host.json"
+    registry.write_text(json.dumps({"host_pid": os.getpid(), "boot_id": "stale"}), encoding="utf-8")
+
+    killed: list[int] = []
+    supervisor = HostSupervisor(registry_path=registry, argv=[sys.executable, "-c", ""], autostart=False)
+    monkeypatch.setattr(supervisor, "_pid_matches_compute_host", lambda _pid: False)
+    monkeypatch.setattr(supervisor, "_terminate_pid", lambda pid, **_kw: killed.append(pid))
+
+    result = supervisor.reconcile_startup_orphan()
+
+    assert result == "pid-reuse-ignored"
+    assert killed == []
+    assert not registry.exists()
+
+
+def _make_compress_host_session(events: list) -> dict:
+    class _Agent:
+        model = "host-model"
+        provider = "host-provider"
+        tools = []
+        _cached_system_prompt = ""
+        session_input_tokens = 1
+        session_output_tokens = 1
+        session_prompt_tokens = 1
+        session_completion_tokens = 1
+        session_total_tokens = 2
+        session_api_calls = 1
+        session_id = "rotated-id"
+
+    agent = _Agent()
+    agent.context_compressor = type("ContextEngineStub", (), {})()
+    agent.context_compressor.on_session_start = (
+        lambda *_args, **_kwargs: events.append("notify")
+    )
+    return {
+        "agent": agent,
+        "session_key": "before-key",
+        "history": [
+            {"role": "user", "content": "before"},
+            {"role": "assistant", "content": "before"},
+        ],
+        "history_lock": threading.Lock(),
+        "history_version": 2,
+        "running": False,
+        "manual_compression_lock": threading.Lock(),
+    }
+
+
+def _record_finalize(monkeypatch, events: list[str], *sids: str) -> None:
+    """Give ``flush_all_sessions`` sessions and record which ones finalize."""
+    keys = sids or ("s1",)
+    monkeypatch.setattr(
+        server,
+        "_sessions",
+        {sid: {"session_key": sid} for sid in keys},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        server,
+        "_finalize_session",
+        lambda _session, end_reason="tui_close": events.append(
+            f"finalize:{_session['session_key']}:{end_reason}"
+        ),
+        raising=False,
+    )
+
+
+def _register_turn(host: ComputeHost, fn, sid: str = "s1") -> None:
+    """Submit a turn exactly the way ``_handle_turn_start`` does."""
+    host._track_turn_future(host._executor.submit(fn), sid)
+
+
+def test_shutdown_drains_in_flight_turn_before_finalizing_sessions(monkeypatch):
+    events: list[str] = []
+    _record_finalize(monkeypatch, events)
+
+    host = ComputeHost(stdout=io.StringIO(), heartbeat_secs=0)
+    running = threading.Event()
+
+    def _turn() -> None:
+        running.set()
+        time.sleep(0.3)
+        events.append("turn_end")
+
+    _register_turn(host, _turn, sid="s1")
+    assert running.wait(timeout=5.0)
+
+    host.shutdown(reason="sigterm", wait=3.0)
+
+    # ``_finalize_session`` latches on ``session["_finalized"]``, so its single
+    # run has to observe the finished turn or the tail is unpersistable. A turn
+    # that *did* drain must still finalize — the live-turn skip must not
+    # over-reach into sessions whose work is done.
+    assert events == ["turn_end", "finalize:s1:compute_host_sigterm"]
+
+    # The done-callback still has to remove the entry now that the container is
+    # a dict: ``set.discard`` was a valid bare callback, ``dict.pop`` is not.
+    deadline = time.monotonic() + 2.0
+    while host._turn_futures and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert host._turn_futures == {}, "in-flight turns must not accumulate"
+
+
+def test_shutdown_retains_a_live_turns_session_when_the_drain_deadline_expires(monkeypatch):
+    wait = 1.0
+    events: list[str] = []
+    _record_finalize(monkeypatch, events, "live", "idle")
+
+    host = ComputeHost(stdout=io.StringIO(), heartbeat_secs=0)
+    release = threading.Event()
+    running = threading.Event()
+
+    def _stuck_turn() -> None:
+        running.set()
+        release.wait(timeout=30.0)
+
+    _register_turn(host, _stuck_turn, sid="live")
+    assert running.wait(timeout=5.0)
+
+    try:
+        started = time.monotonic()
+        host.shutdown(reason="sigterm", wait=wait)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    # ``_finalize_session`` is one-shot, and the ``shutdown(wait=False)`` that
+    # follows does not join the turn. Spending "live"'s single latch mid-turn
+    # would leave it permanently un-finalizable and release its active-session
+    # lease out from under running work — the same lifecycle race the drain
+    # exists to close, just moved past the deadline. It is retained unfinalized
+    # for recovery instead. A turn outliving the window must not cost the flush
+    # for anyone else, so "idle" still finalizes in the same pass.
+    assert events == ["finalize:idle:compute_host_sigterm"]
+    assert elapsed < wait
+
+
+def test_shutdown_retains_live_sessions_within_the_stdin_closed_budget(monkeypatch):
+    """The tightest real budget any caller uses is ``wait=2.0``.
+
+    ``run_host`` finalizes through ``host.shutdown(reason="stdin_closed",
+    wait=2.0)``, which is where the reserve — ``wait`` minus
+    ``min(_FLUSH_RESERVE_SECS, wait / 2)`` — has the least room to work with.
+    The retain-live-sessions rule must hold there without costing the flush for
+    idle sessions and without pushing the call past the budget the supervisor's
+    kill escalation is timed against.
+    """
+    wait = 2.0
+    drain_budget = wait - min(compute_host._FLUSH_RESERVE_SECS, wait / 2.0)
+
+    events: list[str] = []
+    _record_finalize(monkeypatch, events, "live", "idle")
+
+    host = ComputeHost(stdout=io.StringIO(), heartbeat_secs=0)
+    release = threading.Event()
+    running = threading.Event()
+
+    def _stuck_turn() -> None:
+        running.set()
+        release.wait(timeout=30.0)
+
+    _register_turn(host, _stuck_turn, sid="live")
+    assert running.wait(timeout=5.0)
+
+    try:
+        started = time.monotonic()
+        host.shutdown(reason="stdin_closed", wait=wait)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    assert events == ["finalize:idle:compute_host_stdin_closed"]
+    assert elapsed >= drain_budget - 1e-6, "the drain must use its full window"
+    assert elapsed < wait
+
+
+def test_shutdown_drain_sleep_never_overshoots_the_reserve(monkeypatch):
+    """The drain's per-tick sleep must be bounded by the time left to it.
+
+    A flat tick overshoots the drain deadline by up to one tick, eating the
+    reserve held back for ``flush_all_sessions``; for a small ``wait`` that is
+    the whole reserve. Asserting on the *requested* sleep totals rather than on
+    wall-clock keeps this deterministic: each sleep is clamped to the remaining
+    time, so the sum can never exceed the drain budget however the scheduler
+    interleaves.
+    """
+    wait = 0.34
+    drain_budget = wait - min(compute_host._FLUSH_RESERVE_SECS, wait / 2.0)
+
+    events: list[str] = []
+    _record_finalize(monkeypatch, events, "idle")
+
+    slept: list[float] = []
+    clock = [100.0]
+    monkeypatch.setattr(compute_host.time, "monotonic", lambda: clock[0])
+
+    def _recording_sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(compute_host.time, "sleep", _recording_sleep)
+
+    host = ComputeHost(stdout=io.StringIO(), heartbeat_secs=0)
+    release = threading.Event()
+    running = threading.Event()
+
+    def _stuck_turn() -> None:
+        running.set()
+        release.wait(timeout=30.0)
+
+    _register_turn(host, _stuck_turn, sid="live")
+    assert running.wait(timeout=5.0)
+
+    try:
+        host.shutdown(reason="sigterm", wait=wait)
+    finally:
+        release.set()
+
+    assert events == ["finalize:idle:compute_host_sigterm"]
+    assert slept, "the drain loop should have ticked at least once"
+    assert sum(slept) <= drain_budget + 1e-6
+
+
+def test_mutator_route_table_matches_prd_inventory():
+    assert MUTATOR_ROUTE_TABLE == {
+        "prompt.submit": "turn-path",
+        "session.interrupt": "turn-path",
+        "session.queue.list": "run-concurrent",
+        "session.queue.enqueue": "run-concurrent",
+        "session.queue.edit": "run-concurrent",
+        "session.queue.move": "run-concurrent",
+        "session.queue.remove": "run-concurrent",
+        "session.queue.pause": "run-concurrent",
+        "session.queue.resume": "turn-path",
+        "session.queue.send_now": "turn-path",
+        "reload.mcp": "run-concurrent",
+        "session.save": "run-concurrent",
+        "session.compress": "idle-gated",
+        "prompt.submit.truncate": "idle-gated",
+        "slash.model": "idle-gated",
+        "slash.personality": "idle-gated",
+        "slash.prompt": "idle-gated",
+        "slash.compress": "idle-gated",
+        "session.reset": "idle-gated",
+        "session.history.reload": "idle-gated",
+        "slash.retry": "idle-gated",
+        "slash.refine": "idle-gated",
+    }
+
+
+
+def test_real_compute_host_turn_end_propagates_model_error_status(monkeypatch):
+    """A model-level error must cross the child boundary as an error terminal."""
+
+    out = io.StringIO()
+    host = ComputeHost(stdout=out, heartbeat_secs=0)
+    session = {
+        "agent": object(),
+        "history": [],
+        "history_lock": threading.Lock(),
+        "history_version": 0,
+        "running": False,
+        "session_key": "stored",
+        "transport": host._transport,
+    }
+
+    class _JoinedThread:
+        def is_alive(self):
+            return False
+
+        def join(self):
+            return None
+
+    def run_model_error(_rid, sid, turn_session, _text, **_kwargs):
+        turn_session["transport"].write(
+            {
+                "jsonrpc": "2.0",
+                "method": "event",
+                "params": {
+                    "type": "message.complete",
+                    "session_id": sid,
+                    "payload": {"text": "provider failed", "status": "error"},
+                },
+            }
+        )
+        turn_session["_run_thread"] = _JoinedThread()
+
+    monkeypatch.setattr(host, "_ensure_server_session", lambda *_args: session)
+    monkeypatch.setattr(server, "_start_inflight_turn", lambda *_args: None)
+    child_persistence_calls = []
+    monkeypatch.setattr(
+        server,
+        "_ensure_session_db_row",
+        lambda *_args: child_persistence_calls.append("row"),
+    )
+    monkeypatch.setattr(
+        server,
+        "_persist_branch_seed",
+        lambda *_args: child_persistence_calls.append("branch"),
+    )
+    monkeypatch.setattr(server, "_run_prompt_submit", run_model_error)
+    monkeypatch.setattr(server, "_session_info", lambda *_args: {})
+    try:
+        host._run_real_turn(
+            {
+                "sid": "public",
+                "request_id": "turn-error",
+                "session_key": "stored",
+                "text": "fail",
+            }
+        )
+    finally:
+        host.close()
+
+    terminal = next(
+        frame for frame in _json_lines(out) if frame["type"] == "turn.end"
+    )
+    assert terminal["status"] == "error"
+    # The target owner now ensures/reopens the durable row and branch seed
+    # before dispatch, retaining its borrowed-lease protocol.
+    assert child_persistence_calls == ["row", "branch"]
+
+
+
+def test_compute_host_child_emits_full_parent_session_identity_before_turn(monkeypatch):
+    """The child must not emit its first session.info from an ambient scope."""
+
+    out = io.StringIO()
+    host = ComputeHost(stdout=out, heartbeat_secs=0)
+    sid = "public-child"
+    monkeypatch.setattr(server, "_make_agent", lambda *_args, **_kwargs: SimpleNamespace())
+    monkeypatch.setattr(server, "_transfer_db_to_agent", lambda *_args: False)
+    monkeypatch.setattr(server, "_get_db", lambda: None)
+    monkeypatch.setattr(server, "_register_session_cwd", lambda *_args: None)
+    monkeypatch.setattr(server, "_register_approval_notifiers", lambda *_args: None)
+    monkeypatch.setattr(server, "_wire_callbacks", lambda *_args: None)
+    monkeypatch.setattr(server, "_start_notification_poller", lambda *_args: None)
+    monkeypatch.setattr(server, "_notify_session_boundary", lambda *_args: None)
+    monkeypatch.setattr(server, "_schedule_mcp_late_refresh", lambda *_args: None)
+    monkeypatch.setattr(
+        server,
+        "_session_info",
+        lambda _agent, session=None: {
+            key: (session or {}).get(key)
+            for key in (
+                "profile_home",
+                "workspace_kind",
+                "project_id",
+                "projectless_output_directory",
+                "parent_session_id",
+                "_branch_seed_persisted",
+            )
+        },
+    )
+    frame = {
+        "sid": sid,
+        "session_key": "stored-child",
+        "history": [{"role": "user", "content": "seed"}],
+        "history_version": 7,
+        "cwd": "/repo/worktree",
+        "profile_home": "",
+        "source": "desktop",
+        "workspace_kind": "project",
+        "project_id": "p_repo",
+        "projectless_output_directory": None,
+        "parent_session_id": "parent-stored",
+        "branch_seed_persisted": True,
+    }
+
+    try:
+        child_session = host._ensure_server_session(server, frame)
+        info_rpc = next(
+            item
+            for item in _json_lines(out)
+            if item.get("type") == "rpc"
+            and item.get("message", {}).get("params", {}).get("type") == "session.info"
+        )
+    finally:
+        server._sessions.pop(sid, None)
+        host.close()
+
+    assert child_session["history_version"] == 7
+    assert info_rpc["message"]["params"]["payload"] == {
+        "profile_home": None,
+        "workspace_kind": "project",
+        "project_id": "p_repo",
+        "projectless_output_directory": None,
+        "parent_session_id": "parent-stored",
+        "_branch_seed_persisted": True,
+    }
+
+
+
+def test_supervisor_interrupt_waits_for_negative_child_ack(tmp_path, monkeypatch):
+    supervisor = HostSupervisor(
+        registry_path=tmp_path / "compute-host.json",
+        argv=[sys.executable, "-c", ""],
+        autostart=False,
+    )
+    monkeypatch.setattr(supervisor, "start", lambda: None)
+
+    def send(frame):
+        supervisor._handle_host_frame(
+            {
+                "type": "interrupt.ack",
+                "sid": frame["sid"],
+                "request_id": frame["request_id"],
+                "applied": False,
+                "message": "turn already ended",
+            }
+        )
+
+    monkeypatch.setattr(supervisor, "_send_frame", send)
+
+    result = supervisor.interrupt("public", request_id="stop")
+
+    assert result == {
+        "type": "interrupt.ack",
+        "sid": "public",
+        "request_id": "stop",
+        "applied": False,
+        "message": "turn already ended",
+    }

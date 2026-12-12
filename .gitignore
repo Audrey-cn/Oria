@@ -1,0 +1,134 @@
+# Dependencies
+node_modules/
+_del_node_modules_fresh/
+.pnp/
+.pnp.js
+
+# Build outputs
+out-dev/
+dist/
+# Prebuilt dashboard bundle required by oria-core:source:verify and packaging
+!runtime/oria-engine/plugins/achievements/dashboard/dist/
+out/
+release/
+runtime/python/*
+!runtime/python/README.md
+runtime/hermes-build/
+runtime/oria-core-build/
+*.tsbuildinfo
+coverage/
+output/
+tmp/
+.newcc-snapshots/
+.playwright-cli/
+项目/
+
+# KUN blueprint — license-restricted (PolyForm Noncommercial); clean-room red line:
+# its source must NEVER enter our git history or build. Reference only.
+/references/
+
+# Agent workflow traces + scratch
+.agent-workflow/
+.worktrees/
+.workbuddy/
+/reports/
+project-meta/*
+!project-meta/root/
+project-meta/root/*
+!project-meta/root/AGENTS.md
+!project-meta/root/docs/
+project-meta/root/docs/*
+!project-meta/root/docs/31-Codex对标工作手册.md
+missing_modules.txt
+*.patch_start
+tools/fix_contracts.sh
+
+# Caches
+.eslintcache
+
+# Playwright
+playwright-report/
+test-results/
+# Transient tsc fixture dirs that tests/unit/terminal-preload.test.ts creates at
+# the repo root (~14s lifetime); keeping them out of git's untracked view stops
+# the race with the branding test's `git ls-files --others` scan.
+.terminal-typecheck-*/
+# Transient electron-vite config bundles. tests/unit/quick-window-contract.test.ts
+# loads electron.vite.config.ts through vite's loadConfigFromFile, which emits a
+# compiled `electron.vite.config.<timestamp>.mjs` next to the source and never
+# cleans it up; 20+ copies used to pile up at the repo root and broke `npm run lint`.
+electron.vite.config.*.mjs
+# Transient Oria Core import fixtures. tests/unit/oria-core-runtime-import.test.ts MUST
+# build them inside the repo: tools/import-oria-core-runtime.mjs assertSafeDestination()
+# rejects any destination outside the New CC root (a deliberate safety property).
+# So they cannot move to os.tmpdir(); ignoring them is the leak-proofing instead.
+# Each fixture is ~520 files, so a leaked one is both noisy and expensive to delete.
+.hermes-import-test-*/
+.oria-core-import-test-*/
+# Local comparison probes can capture the whole desktop or transient DOM metrics.
+tests/screenshots/comparison-screenshots/*-all-windows.png
+tests/screenshots/comparison-screenshots/our-app-structure.json
+tests/screenshots/comparison-screenshots/our-app-styles.json
+# One-off preview screenshots; not referenced by code or docs.
+.preview-assets/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local env / secrets — never commit. Copy from .env.example instead.
+.env
+.env.*
+!.env.example
+*.env
+*.env.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local prototypes and scratch files
+*_demo.*
+*demo*.html
+manage-tabs-layout.html
+*optimization-plan.html
+skill-merge-*.html
+skills-*.html
+final-verification.js
+verify-hero-carousel.js
+hello.txt
+untitled.txt
+
+# OS
+.DS_Store
+._*
+.AppleDouble/
+Thumbs.db
+本机硬件配置详细信息_v2.txt
+
+# Brainstorm tool runtime artifacts (pids/ports/sessions)
+.superpowers/
+# Claude workflow DSL definitions (not plain JS; kept out of lint and commits)
+.claude/workflows/
+.claude/settings.local.json
+# Inter-agent task handoff files (subagent dispatch contract)
+.agent-briefs/
+# Ad-hoc status report snapshots
+hermes-core-replacement-status-*.html
+.claude-flow/
+
+# Do not publish local reviews, agent notes or development-only plugin bundles.
+/.ai-tasks/
+/.claude/
+/.superpowers/
+/docs/reviews/
+/docs/codex-alignment/
+/project-meta/
+/release-upload/
+/resources/plugins/builtin/browser/
+/resources/plugins/builtin/chrome/
+/resources/plugins/builtin/visualize/

@@ -1,0 +1,15 @@
+.card-render-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-radius-md);
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+
+.card-render-error button {
+  color: var(--oria-text-primary);
+  text-decoration: underline;
+}

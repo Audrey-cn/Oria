@@ -1,0 +1,62 @@
+{
+  "$schema-note": "A/B Gate task suite (docs/52). Run both arms on the SAME tasks, same repo snapshot, 3x each (median). Edit freely.",
+  "version": 1,
+  "tasks": [
+    {
+      "id": "understand-dataflow",
+      "category": "understand",
+      "prompt": "Explain how a run event flows from the agent-bridge kernel to the renderer's run-activity UI. Name the key files and the transformation at each hop.",
+      "scores": ["correctness", "observability"],
+      "expects": "Cross-file trace touching mappers/streaming + run-activity model; no edits required."
+    },
+    {
+      "id": "single-file-edit",
+      "category": "edit",
+      "prompt": "Add an upper-bound guard to the context budget estimator so it never returns a negative token count, and add a unit test for the guard.",
+      "scores": ["correctness", "self_verify"],
+      "expects": "One focused edit + one new/updated test; agent runs the test."
+    },
+    {
+      "id": "rename-symbol",
+      "category": "multi-file",
+      "prompt": "Rename an exported helper of your choice to a clearer name and update every reference across the codebase. Keep the build green.",
+      "scores": ["correctness", "tool_reliability"],
+      "expects": "Consistent multi-file update; typecheck passes."
+    },
+    {
+      "id": "fix-failing-test",
+      "category": "debug",
+      "prompt": "A unit test is failing after a recent change. Find the cause, fix it, and confirm the test passes without weakening the assertion.",
+      "scores": ["correctness", "self_verify"],
+      "expects": "Root-cause fix; agent actually re-runs the test (verification loop)."
+    },
+    {
+      "id": "extract-shared",
+      "category": "refactor",
+      "prompt": "Find a duplicated block of logic and extract it into a shared, well-named function with no behavior change. Update callers.",
+      "scores": ["correctness", "tool_reliability"],
+      "expects": "Clean extraction; ACI edit ergonomics exercised."
+    },
+    {
+      "id": "tool-heavy-grep-edit",
+      "category": "tool-intensive",
+      "prompt": "Find all TODO/FIXME comments in the electron main process, summarize them, and remove any that are already resolved.",
+      "scores": ["tool_reliability", "efficiency"],
+      "expects": "Many grep/read/edit rounds; output stays legible, no runaway loop."
+    },
+    {
+      "id": "plan-driven-feature",
+      "category": "planning",
+      "prompt": "Add a small CLI flag that prints the resolved model transport (cline vs newcc) and exits. Lay out a plan first, then implement step by step.",
+      "scores": ["observability", "correctness"],
+      "expects": "update_plan drives the work; steps checked off as completed."
+    },
+    {
+      "id": "long-context-small-edit",
+      "category": "long-context",
+      "prompt": "In the largest source file in the repo, fix a single off-by-one or typo of your choosing and explain why it was wrong.",
+      "scores": ["efficiency", "correctness"],
+      "expects": "repo-map focus + context budgeting keep it cheap despite a big file."
+    }
+  ]
+}

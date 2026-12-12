@@ -1,0 +1,203 @@
+export const ko = {
+  'sidebar.newChat': '새 채팅',
+  'sidebar.search': '검색',
+  'sidebar.settings': '설정',
+  'sidebar.deleteConversation': '대화 삭제',
+  'sidebar.renameConversation': '대화 이름 변경',
+  'chat.sendMessage': '메시지 보내기',
+  'chat.cancelSend': '전송 취소',
+  'chat.planMode': '계획 모드',
+  'chat.actMode': '실행 모드',
+  'settings.title': '설정',
+  'settings.general': '일반',
+  'settings.appearance': '외관',
+  'settings.about': '정보',
+  'common.cancel': '취소',
+  'common.save': '저장',
+  'common.delete': '삭제',
+  'common.edit': '편집',
+  'common.close': '닫기',
+  'common.confirm': '확인',
+  'tools.approve': '승인',
+  'tools.reject': '거부',
+  'tools.alwaysAllow': '항상 허용',
+  'tools.running': '실행 중',
+  'tools.complete': '완료',
+  'tools.error': '오류',
+  'browser.navigate': '탐색',
+  'browser.screenshot': '스크린샷',
+  'browser.setViewport': '뷰포트 설정',
+  'changes.accept': '수락',
+  'changes.reject': '거부',
+  'changes.acceptAll': '모두 수락',
+  'changes.rejectAll': '모두 거부',
+  'chat.welcomeMessage': '새 대화를 만들었습니다. 목표를 알려주거나 시작할 파일을 선택하세요.',
+  'findInPage.placeholder': '페이지에서 찾기',
+  'findInPage.nextMatch': '다음 일치',
+  'findInPage.previousMatch': '이전 일치',
+  'findInPage.close': '찾기 표시줄 닫기',
+  'findInPage.matchCount': '{total}개 중 {current}개',
+  'settings.oriaCoreBackups.title': '업그레이드 백업',
+  'settings.oriaCoreBackups.desc':
+    '고정한 백업은 자동 용량 정리로 삭제되지 않습니다. 중요한 백업을 고정하세요.',
+  'settings.oriaCoreBackups.empty': '업그레이드 백업이 아직 없습니다.',
+  'settings.oriaCoreBackups.pinned': '고정됨',
+  'settings.oriaCoreBackups.pin': '고정',
+  'settings.oriaCoreBackups.unpin': '고정 해제',
+  'settings.oriaCoreBackups.refresh': '백업 새로 고침',
+  'settings.oriaCoreBackups.loadError': '백업 목록을 불러올 수 없습니다.',
+  'settings.oriaCoreBackups.error.BUSY':
+    '유지 관리 중이라 고정 설정을 일시적으로 변경할 수 없습니다.',
+  'settings.oriaCoreBackups.error.LOCK_FAILED': '유지 관리 잠금을 얻지 못해 변경 사항이 없습니다.',
+  'settings.oriaCoreBackups.error.NOT_FOUND': '백업을 찾을 수 없습니다.',
+  'settings.oriaCoreBackups.error.INVALID': '백업 선택이 유효하지 않아 변경 사항이 없습니다.',
+  'settings.oriaCoreRecovery.loadError': '복구 인스턴스를 불러오지 못했습니다. 다시 시도하세요.',
+  'settings.oriaCoreRecovery.switched': '인스턴스가 전환되었습니다. Oria 재시작 중…',
+  'settings.oriaCoreRecovery.switchError': '전환에 실패했습니다. 원래 인스턴스는 보존되었습니다.',
+  'settings.oriaCoreRecovery.title': '복구 인스턴스',
+  'settings.oriaCoreRecovery.desc':
+    '전환하면 런타임이 중지되고 Oria가 재시작됩니다. 원래 인스턴스는 보존되며 호환되는 경우 돌아갈 수 있습니다. 복구 사본에는 백업 이후 데이터가 없을 수 있습니다.',
+  'settings.oriaCoreRecovery.original': '원래 인스턴스',
+  'settings.oriaCoreRecovery.copy': '복구 사본 {id}',
+  'settings.oriaCoreRecovery.active': ' (활성)',
+  'settings.oriaCoreRecovery.switchOriginal': '원래 인스턴스로 전환',
+  'settings.oriaCoreRecovery.switchCopy': '복구 사본으로 전환',
+  'settings.oriaCoreRecovery.empty':
+    '복구 사본이 없습니다. 데이터 호환성 복구 화면에서 백업으로 만들 수 있습니다.',
+  'settings.oriaCoreRecovery.confirmTitle': '인스턴스 전환 확인',
+  'settings.oriaCoreRecovery.confirmDesc':
+    '인스턴스를 전환하고 앱을 재시작할까요? 현재 인스턴스는 보존됩니다. 진행 중인 작업을 먼저 완료하세요.',
+  'settings.oriaCoreRecovery.confirm': '전환 및 재시작 확인',
+  'settings.oriaCoreRecovery.cancel': '취소',
+  'settings.oriaCoreRecovery.refresh': '인스턴스 새로고침',
+  'settings.oriaCoreRepair.restored':
+    'Oria 사용자 데이터 디렉터리에 별도 복구 인스턴스 {name}을 만들었습니다. 현재 인스턴스는 보존됩니다. 백업 이후 데이터가 없을 수 있습니다.',
+  'settings.oriaCoreRepair.restoreFailed': '복원에 실패했습니다.',
+  'settings.oriaCoreRepair.restoreError': '복원에 실패했습니다. 백업과 여유 공간을 확인하세요.',
+  'settings.oriaCoreRepair.eyebrow': 'Oria Core 런타임 복구',
+  'settings.oriaCoreRepair.compatibility': 'Oria Core 데이터 호환성 및 백업 보호',
+  'settings.oriaCoreRepair.title': 'Oria Core 런타임을 일시적으로 사용할 수 없습니다',
+  'settings.oriaCoreRepair.desc':
+    '번들 Oria Core 런타임을 복구한 후 Oria를 재시작하세요. 이전 에이전트 런타임으로 전환되지 않았습니다.',
+  'settings.oriaCoreRepair.state': '상태',
+  'settings.oriaCoreRepair.version': '버전',
+  'settings.oriaCoreRepair.commit': '커밋',
+  'settings.oriaCoreRepair.failure': '오류',
+  'settings.oriaCoreRepair.unavailable': '사용 불가',
+  'settings.oriaCoreRepair.compatibilityDesc':
+    '현재 인스턴스가 시작되지 않았습니다. 호환되거나 더 최신인 Oria를 설치하세요. 복구는 별도 디렉터리를 만들고 최신 인스턴스를 보존합니다. 스냅샷 이후 세션이 없을 수 있습니다.',
+  'settings.oriaCoreRepair.noBackups':
+    '업그레이드 백업이 없습니다. 데이터를 보존하고 앱을 업데이트하세요.',
+  'settings.oriaCoreRepair.restore': '{date} 복원 · 스키마 {schema}',
+  'settings.oriaCoreRepair.forensics': '충돌 분석 (최근)',
+  'settings.oriaCoreRepair.restartAttempts': ' · 자동 복구 {count}회 실패',
+  'settings.oriaCoreRepair.at': '시간',
+  'settings.oriaCoreRepair.exit': '종료 코드',
+  'settings.oriaCoreRepair.signal': '신호',
+  'settings.oriaCoreRepair.uptime': '가동 시간',
+  'settings.oriaCoreRepair.lastRpc': '최근 RPC',
+  'settings.oriaCoreRepair.stderr': 'stderr 마지막 {count}줄',
+  'settings.oriaCoreRepair.doctorRunning': '진단 실행 중…',
+  'settings.oriaCoreRepair.doctor': 'doctor 진단 실행',
+  'settings.oriaCoreRepair.loading': '불러오는 중…',
+  'settings.oriaCoreRepair.history': '최근 충돌 보기',
+  'settings.oriaCoreRepair.checking': '확인 중…',
+  'settings.oriaCoreRepair.revalidate': '연결 다시 확인',
+  'settings.oriaCoreRepair.connectionOk': '백엔드 연결이 정상입니다.',
+  'settings.oriaCoreRepair.connectionFailed': '백엔드에 아직 연결할 수 없습니다.',
+  'settings.oriaCoreRepair.noCrashes': '저장된 충돌 기록이 없습니다',
+  'settings.oriaCoreInit.needsRecovery': '인스턴스 복구가 필요합니다. 다시 시도하세요.',
+  'settings.oriaCoreInit.statusError': 'Oria Core 초기화 상태를 읽지 못했습니다. 다시 시도하세요.',
+  'settings.oriaCoreInit.importFailed': '가져오기가 완료되지 않았습니다. 다시 시도하세요.',
+  'settings.oriaCoreInit.importError':
+    '가져오기가 완료되지 않았습니다. 원본 디렉터리와 여유 공간을 확인하세요.',
+  'settings.oriaCoreInit.report':
+    '가져오기 완료. 파일 {copied}개를 복사하고 확장 파일 {archived}개를 실행이 비활성화된 상태로 보관했습니다.',
+  'settings.oriaCoreInit.historyReport':
+    '기록: 세션 {imported}개 추가, {skipped}개 건너뜀, 충돌 {conflicts}개.',
+  'settings.oriaCoreInit.partial': '일부 기록 필드가 복원되지 않았습니다.',
+  'settings.oriaCoreInit.conflictReport':
+    '충돌 {count}개에서 기존 파일을 유지했습니다. 런타임 상태, OAuth 및 알 수 없는 파일은 복원하지 않으며 실행 확장은 비활성화 상태를 유지합니다.',
+  'settings.oriaCoreInit.done': '완료',
+  'settings.oriaCoreInit.desc':
+    'Oria는 별도 Oria Core 데이터 디렉터리를 사용합니다. 가져오기는 기본 ~/.hermes를 읽기만 하며 변경하지 않습니다.',
+  'settings.oriaCoreInit.importDesc':
+    '설정과 지원되는 기록을 가져옵니다. OAuth는 다시 인증해야 합니다. 기존 작업과 실행 확장은 자동으로 실행되지 않습니다.',
+  'settings.oriaCoreInit.config': '설정 (호환 필드만)',
+  'settings.oriaCoreInit.history': '세션 기록',
+  'settings.oriaCoreInit.memories': '메모리 및 프롬프트',
+  'settings.oriaCoreInit.cron': '예약 작업 사본 (일시 중지)',
+  'settings.oriaCoreInit.credentials': '정적 API 자격 증명 가져오기 (권한으로 보호된 로컬 파일)',
+  'settings.oriaCoreInit.extensions': 'skills / 플러그인 설정 사본 저장 (비활성화)',
+  'settings.oriaCoreInit.busy': '별도 인스턴스 준비 중. 앱을 닫지 마세요…',
+  'settings.oriaCoreInit.noSource': '기본 Oria Core 디렉터리가 없습니다. 새로 시작할 수 있습니다.',
+  'settings.oriaCoreInit.import': '기존 Oria Core 데이터 가져오기',
+  'settings.oriaCoreInit.fresh': '새로 시작',
+  'settings.oriaCoreInit.later': '나중에',
+  'settings.oriaCoreInit.firstRun': 'Oria Core 첫 실행',
+  'settings.oriaCoreInit.title': '별도 Oria Core 인스턴스 설정',
+  'settings.oriaCoreInit.retry': '다시 시도',
+  'settings.oriaCoreInit.maintenance':
+    '인스턴스를 가져오거나 유지 관리 중입니다. 나중에 다시 시도하세요.',
+  'settings.oriaCoreInit.checking': '인스턴스 확인 중…',
+  'settings.oriaCoreInit.settingsTitle': 'Oria Core 데이터 가져오기',
+  'settings.oriaCoreInit.reimportDesc':
+    '다시 가져오는 동안 인스턴스가 잠시 중지됩니다. 기존 데이터는 보존하고 사본에서 기록을 병합합니다.',
+  'settings.oriaCoreInit.error.RESTART_REQUIRED':
+    '인스턴스가 전환되었습니다. 앱 재시작을 기다립니다.',
+  'settings.oriaCoreInit.error.CLOSING': '앱을 종료하는 중입니다.',
+  'settings.oriaCoreInit.error.BUSY': '가져오는 중입니다.',
+  'settings.oriaCoreInit.error.INSTANCE_REQUIRED': '인스턴스를 선택하세요.',
+  'settings.oriaCoreInit.error.BACKUP_REQUIRED': '백업을 선택하세요.',
+  'settings.oriaCoreInit.error.RESTORE_FAILED':
+    '백업 복원에 실패했습니다. 호환성과 여유 공간을 확인하세요.',
+  'settings.oriaCoreInit.error.COMPATIBILITY':
+    '호환되지 않는 데이터 버전입니다. Oria를 업데이트하거나 호환되는 백업을 복원하세요.',
+  'settings.oriaCoreInit.error.SWITCH_FAILED':
+    '전환이 완료되지 않았습니다. 대상의 호환성, 유지 관리 상태와 여유 공간을 확인하세요. 원래 인스턴스는 보존되었습니다.',
+  'settings.oriaCoreInit.error.IMPORT_FAILED':
+    '가져오기가 완료되지 않았습니다. 원본 디렉터리, 호환성과 여유 공간을 확인하고 다시 시도하세요.',
+  'settings.oriaCoreDelete.otherWindow':
+    '삭제할 수 없습니다. 다른 창에서 사용 중인 대화입니다. 해당 창을 닫고 다시 시도하세요.',
+  'settings.oriaCoreDelete.active':
+    '삭제할 수 없습니다. 대화나 하위 작업이 실행 중이거나 메시지가 대기 중입니다. 작업을 중지하고 메시지 대기열을 비운 후 다시 시도하세요.',
+  'settings.oriaCoreDelete.newer':
+    '삭제할 수 없습니다. 더 최신 Oria Core가 만든 세션 데이터입니다. Oria를 업데이트하거나 업그레이드 이전 백업을 복원하세요. 데이터베이스 보호를 직접 제거하지 마세요.',
+  'settings.oriaCoreDelete.busy':
+    '삭제할 수 없습니다. 세션 데이터베이스가 사용 중입니다. 나중에 다시 시도하세요.',
+  'settings.oriaCoreDelete.permission':
+    '삭제 실패: 세션 데이터를 쓸 수 없습니다. 파일 권한을 확인하세요.',
+  'settings.oriaCoreDelete.unknown':
+    '대화를 삭제하지 못했습니다. 나중에 다시 시도하고 계속 실패하면 런타임 로그를 확인하세요.',
+  'settings.ssh.auth-failed':
+    '인증 실패. SSH 키나 에이전트를 사용하세요 (비밀번호 인증은 비대화형 프로브를 지원하지 않습니다).',
+  'settings.ssh.workspace-unavailable':
+    '원격 작업 디렉터리를 열 수 없거나 이제 다른 위치를 가리킵니다.',
+  'settings.ssh.host-key-changed':
+    '호스트 키가 기존 기록과 다릅니다. 호스트 재설치를 확인한 경우 known_hosts의 오래된 항목을 직접 제거하세요.',
+  'settings.ssh.timeout':
+    '연결 시간이 초과되었습니다. 호스트가 온라인인지, 포트가 올바른지 확인하세요.',
+  'settings.ssh.unreachable': '호스트에 연결할 수 없습니다. 주소, 네트워크와 포트를 확인하세요.',
+  'settings.ssh.unknown': '알 수 없는 이유로 연결에 실패했습니다.',
+  'settings.ssh.password':
+    '비밀번호 인증은 비대화형 프로브 (BatchMode)를 지원하지 않습니다. SSH 키나 에이전트를 사용하세요. 비밀번호는 저장하거나 전송하지 않습니다.',
+  'settings.ssh.required': '이름, 호스트와 사용자 이름은 필수입니다.',
+  'settings.ssh.testRequired': '연결 테스트에는 호스트와 사용자 이름이 필요합니다.',
+  'settings.ssh.portInvalid': '포트는 1~65535여야 합니다.',
+  'settings.ssh.keyRequired': 'SSH 키 인증에는 키 경로가 필요합니다.',
+  'settings.ssh.loadError': 'SSH 연결을 불러오지 못했습니다. 다시 시도하세요.',
+  'settings.ssh.saveError': 'SSH 연결을 저장하지 못했습니다. 입력을 확인하세요.',
+  'settings.ssh.testError': 'SSH 연결을 테스트하지 못했습니다. 다시 시도하세요.',
+  'settings.ssh.removeError': 'SSH 연결을 제거하지 못했습니다. 다시 시도하세요.',
+  'settings.ssh.connectError': 'SSH 연결을 시작하지 못했습니다. 다시 시도하세요.',
+  'settings.ssh.disconnectError': 'SSH 연결을 해제하지 못했습니다. 다시 시도하세요.',
+  'settings.oriaCoreRepair.failure.DOWNGRADE_BLOCKED':
+    '최신 Oria Core가 업그레이드한 데이터입니다. Oria를 업데이트하거나 업그레이드 전 백업을 복원하세요.',
+  'settings.oriaCoreRepair.failure.UNSUPPORTED_SCHEMA':
+    '지원하지 않는 스키마입니다. Oria를 업데이트하거나 호환 백업을 복원하세요.',
+  'settings.oriaCoreRepair.failure.RECOVERY_REQUIRED':
+    '데이터 복구가 필요합니다. 현재 인스턴스를 보존하고 호환 백업을 복원하세요.',
+  'settings.oriaCoreRepair.failure.INSUFFICIENT_SPACE':
+    '여유 공간이 부족합니다. 공간을 확보하고 다시 시도하세요.',
+  'settings.ssh.toggleError': 'SSH 설정을 저장하지 못했습니다. 다시 시도하세요.',
+} satisfies Record<string, string>;

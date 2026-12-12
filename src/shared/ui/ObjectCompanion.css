@@ -1,0 +1,498 @@
+.object-companion {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 24%;
+  container: object-companion / inline-size;
+  --object-foot: 120px 188px;
+  --object-weight: 1;
+  --object-gesture: object-breathe;
+  --object-period: 4s;
+  --object-pose: none;
+}
+
+.object-companion > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.object-companion .object-companion-pose {
+  transform-box: view-box;
+  transform-origin: var(--object-foot);
+  transform: var(--object-pose);
+}
+
+.object-companion[data-pose='observe'] {
+  --object-gesture: object-listen;
+  --object-period: 2.8s;
+  --object-pose: rotate(-9deg);
+}
+
+.object-companion[data-pose='act'] {
+  --object-gesture: object-deliver;
+  --object-period: 1.95s;
+  --object-pose: translate(8px, 2px) rotate(6deg);
+}
+
+.object-companion[data-pose='speak'] {
+  --object-gesture: object-phrase;
+  --object-period: 2.15s;
+  --object-pose: scale(1.03, 0.94);
+}
+
+.object-companion[data-pose='hold'] {
+  --object-pose: translateY(-3px) rotate(-2deg);
+}
+
+[data-object-companion^='sky-'] {
+  --object-weight: 1.08;
+  --object-foot: 120px 164px;
+}
+
+[data-object-companion='desk-bell'] {
+  --object-weight: 0.96;
+}
+
+[data-object-companion='desk-bell'][data-pose='act'] {
+  --object-gesture: object-bell-ring;
+}
+
+[data-object-companion='sky-cloud'][data-pose='act'] {
+  --object-gesture: object-cloud-drift;
+  --object-pose: translate(12px, -2px);
+}
+
+[data-object-companion='sky-moon'][data-pose='act'] {
+  --object-foot: 123px 116px;
+  --object-gesture: object-moon-swing;
+  --object-pose: translate(-3px, -6px) rotate(-25deg);
+}
+
+[data-object-companion='sky-star'][data-pose='act'] {
+  --object-gesture: object-star-hop;
+  --object-pose: translateY(-14px) rotate(7deg);
+}
+
+[data-object-companion='desk-cup'][data-pose='act'] {
+  --object-foot: 162px 130px;
+  --object-gesture: object-cup-pour;
+  --object-pose: translate(0, -6px) rotate(-18deg);
+}
+
+[data-object-companion='desk-letter'][data-pose='act'] {
+  --object-gesture: object-letter-lift;
+  --object-pose: translateY(-7px) rotate(4deg);
+}
+
+[data-object-companion='desk-letter'][data-pose='act'] .letter-flap {
+  transform-box: fill-box;
+  transform-origin: 50% 6px;
+  transform: scaleY(-0.5);
+}
+
+[data-object-companion^='paper-'][data-pose='act'] {
+  --object-period: 2.1s;
+}
+
+[data-object-companion='paper-boat'] {
+  --object-foot: 120px 163px;
+}
+
+[data-object-companion='paper-plane'] {
+  --object-foot: 123px 131px;
+}
+
+[data-object-companion='paper-book'] {
+  --object-foot: 118px 180px;
+}
+
+[data-object-companion='paper-boat'][data-pose='act'] {
+  --object-gesture: object-boat-rock;
+}
+
+[data-object-companion='paper-plane'][data-pose='act'] {
+  --object-gesture: object-plane-glide;
+  --object-pose: translate(11px, -12px) rotate(-5deg);
+}
+
+[data-object-companion='paper-book'][data-pose='act'] {
+  --object-gesture: object-book-open;
+  --object-pose: scale(0.8, 1.03);
+}
+
+.object-companion .book-left {
+  --object-tilt: 7deg;
+}
+
+.object-companion .book-right {
+  --object-tilt: -7deg;
+}
+
+@container object-companion (max-width: 26px) {
+  [data-object-companion='sky-cloud'] .object-companion-pose {
+    --cloud-reach: 11px;
+  }
+
+  .object-companion .contact {
+    display: none;
+  }
+
+  .object-companion:not([data-object-companion^='paper-']) > svg {
+    transform: scale(1.1765);
+  }
+}
+
+/* One brief curious tilt between quieter breaths. The empty workbench gets
+   the larger movement. Compact rows keep their existing restrained rhythm. */
+[data-companion-reach='welcome'] {
+  --portrait-cycle: 12s;
+  --portrait-tilt: -6deg;
+  --portrait-lift: -9px;
+}
+
+[data-companion-reach='hero'] {
+  --portrait-cycle: 16s;
+  --portrait-tilt: -4deg;
+  --portrait-lift: -6px;
+}
+
+:where([data-companion-reach='welcome'], [data-companion-reach='hero'])
+  .object-companion[data-pose='rest'][data-interactive='true'] {
+  --object-gesture: object-idle-sway;
+  --object-period: var(--portrait-cycle);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .object-companion[data-animated='true']:not([data-pose='hold']) .object-companion-pose {
+    animation: var(--object-gesture) calc(var(--object-period) * var(--object-weight)) ease-in-out
+      infinite;
+  }
+
+  :where([data-companion-reach='welcome'], [data-companion-reach='hero'])
+    .object-companion[data-interactive='true'][data-pose='rest']
+    .gaze {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: object-idle-blink calc(var(--object-period) * var(--object-weight)) ease-in-out
+      infinite;
+  }
+
+  .object-companion[data-animated='true'][data-pose='act'] .book-leaf {
+    transform-box: view-box;
+    transform-origin: 118px 135px;
+    animation: object-book-fold var(--object-period) ease-in-out infinite;
+  }
+
+  .object-companion[data-animated='true'][data-pose='act'] .letter-flap {
+    animation: object-letter-open var(--object-period) ease-in-out infinite;
+  }
+
+  .object-companion[data-interactive='true'] .body {
+    transform-box: view-box;
+    transform-origin: 120px 142px;
+    transform: var(--object-turn, none);
+    transition: transform 140ms ease-out;
+  }
+
+  .object-companion[data-interactive='true'] .gaze {
+    transform: var(--object-gaze, none);
+    transition: transform 100ms ease-out;
+  }
+}
+
+.reduce-motion
+  .object-companion[data-animated][data-pose]
+  :is(.object-companion-pose, .book-leaf, .letter-flap, .body, .gaze) {
+  animation: none;
+  transition: none;
+}
+
+.reduce-motion .object-companion[data-interactive='true'] :is(.body, .gaze) {
+  transform: none;
+}
+
+@keyframes object-idle-sway {
+  0%,
+  8%,
+  28%,
+  51%,
+  76%,
+  100% {
+    transform: none;
+  }
+  14% {
+    transform: translateY(var(--portrait-lift)) rotate(var(--portrait-tilt));
+  }
+  21% {
+    transform: translateY(-2px) rotate(calc(var(--portrait-tilt) * -0.55));
+  }
+  40%,
+  64%,
+  88% {
+    transform: translateY(-4px) scale(0.995, 1.018);
+  }
+}
+
+/* Use individual scale so the eyes can still track the pointer mid-blink. */
+@keyframes object-idle-blink {
+  0%,
+  17%,
+  18.5%,
+  100% {
+    scale: 1;
+  }
+  17.65% {
+    scale: 1 0.12;
+  }
+}
+
+@keyframes object-breathe {
+  0%,
+  22%,
+  100% {
+    transform: none;
+  }
+  62% {
+    transform: translateY(-5px) scale(0.988, 1.035);
+  }
+}
+
+@keyframes object-listen {
+  0%,
+  12%,
+  100% {
+    transform: none;
+  }
+  38%,
+  67% {
+    transform: translate(-5px, -4px) rotate(-12deg);
+  }
+  87% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes object-deliver {
+  0%,
+  15%,
+  90%,
+  100% {
+    transform: none;
+  }
+  33% {
+    transform: translate(-10px, 4px) rotate(-7deg) scale(1.035, 0.93);
+  }
+  54%,
+  65% {
+    transform: translate(16px, 2px) rotate(9deg) scale(0.98, 1.025);
+  }
+  79% {
+    transform: translate(3px, 1px) rotate(2deg);
+  }
+}
+
+@keyframes object-phrase {
+  0%,
+  36%,
+  85%,
+  100% {
+    transform: none;
+  }
+  16% {
+    transform: translateY(2px) rotate(2deg) scale(1.04, 0.91);
+  }
+  48% {
+    transform: translateY(-4px) scale(0.98, 1.035);
+  }
+  63%,
+  69% {
+    transform: translateY(5px) rotate(4deg) scale(1.06, 0.86);
+  }
+}
+
+@keyframes object-bell-ring {
+  0%,
+  18%,
+  90%,
+  100% {
+    transform: none;
+  }
+  36% {
+    transform: rotate(-11deg);
+  }
+  55% {
+    transform: rotate(13deg);
+  }
+  70% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes object-cloud-drift {
+  0%,
+  100% {
+    transform: none;
+  }
+  26% {
+    transform: translateX(calc(-1 * var(--cloud-reach, 23px)));
+  }
+  60%,
+  70% {
+    transform: translateX(var(--cloud-reach, 23px));
+  }
+}
+
+@keyframes object-moon-swing {
+  0%,
+  100% {
+    transform: none;
+  }
+  23% {
+    transform: translateY(2px) rotate(11deg);
+  }
+  53%,
+  69% {
+    transform: translate(-3px, -7px) rotate(-29deg);
+  }
+  85% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes object-star-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  26% {
+    transform: translateY(3px) scale(1.06, 0.88);
+  }
+  50%,
+  57% {
+    transform: translateY(-17px) rotate(8deg) scale(0.97, 1.03);
+  }
+  78% {
+    transform: translateY(2px) scale(1.04, 0.93);
+  }
+}
+
+@keyframes object-cup-pour {
+  0%,
+  100% {
+    transform: none;
+  }
+  22% {
+    transform: translate(2px, -5px) rotate(3deg);
+  }
+  49%,
+  67% {
+    transform: translate(-2px, -8px) rotate(-21deg);
+  }
+  85% {
+    transform: translateY(-3px) rotate(-3deg);
+  }
+}
+
+@keyframes object-letter-lift {
+  0%,
+  100% {
+    transform: none;
+  }
+  28% {
+    transform: translateY(2px) rotate(-3deg);
+  }
+  56%,
+  68% {
+    transform: translateY(-9px) rotate(1deg);
+  }
+}
+
+@keyframes object-letter-open {
+  0%,
+  26%,
+  94%,
+  100% {
+    transform: none;
+  }
+  56%,
+  68% {
+    transform: scaleY(-0.62);
+  }
+}
+
+@keyframes object-boat-rock {
+  0%,
+  12%,
+  94%,
+  100% {
+    transform: none;
+  }
+  32% {
+    transform: translate(-4px, 2px) rotate(-10deg);
+  }
+  56%,
+  65% {
+    transform: translate(4px, -6px) rotate(9deg);
+  }
+  84% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes object-plane-glide {
+  0%,
+  15%,
+  93%,
+  100% {
+    transform: none;
+  }
+  33% {
+    transform: translate(-16px, 8px) rotate(4deg);
+  }
+  55%,
+  65% {
+    transform: translate(21px, -21px) rotate(-5deg);
+  }
+  82% {
+    transform: translate(5px, -4px);
+  }
+}
+
+@keyframes object-book-open {
+  0%,
+  12%,
+  92%,
+  100% {
+    transform: none;
+  }
+  33% {
+    transform: translateY(3px) scale(0.77, 1.04);
+  }
+  54%,
+  68% {
+    transform: translateY(-4px) scale(1.06, 0.98);
+  }
+  84% {
+    transform: scale(0.98, 1.01);
+  }
+}
+
+@keyframes object-book-fold {
+  0%,
+  12%,
+  92%,
+  100% {
+    transform: none;
+  }
+  33% {
+    transform: skewY(var(--object-tilt));
+  }
+  54%,
+  68% {
+    transform: skewY(calc(var(--object-tilt) * -0.35));
+  }
+}

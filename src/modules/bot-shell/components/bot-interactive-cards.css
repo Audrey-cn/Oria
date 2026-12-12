@@ -1,0 +1,668 @@
+@import '../../../shared/ui/card-icon-badge.css';
+
+.bot-interactive-card,
+.bot-artifact-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--oria-card-padding, 12px 16px);
+  border: 1px solid var(--oria-card-border, var(--oria-border-subtle));
+  border-radius: var(--oria-card-radius, var(--oria-radius-md));
+  background: var(--oria-card-surface, var(--oria-surface-card));
+  color: var(--oria-text-primary);
+  transition: border-color 0.15s ease;
+}
+:is(.bot-interactive-card, .bot-artifact-card):is(:hover, :focus-within) {
+  border-color: var(--oria-card-border-hover);
+}
+.bot-interactive-card {
+  margin: 12px 0;
+  font-size: var(--oria-text-ui, 13px);
+  line-height: var(--oria-text-ui-lh, 18px);
+}
+.bot-draft-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.bot-interactive-card[data-interactive-card='bot-draft'] {
+  min-height: 56px;
+}
+
+.bot-draft-form .bot-interactive-heading,
+.bot-draft-form .bot-interactive-actions {
+  margin: 0;
+}
+
+.bot-draft-form .bot-interactive-actions {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.bot-draft-form > [role] {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.bot-interactive-heading,
+.bot-interactive-task-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.bot-interactive-heading > div {
+  min-width: 0;
+}
+.bot-interactive-heading h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-interactive-heading p {
+  margin: 0;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.bot-interactive-card > .bot-message-text {
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.bot-interactive-fields,
+.bot-guided-step {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.bot-interactive-card :is(input, button, summary):focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 3px;
+}
+.bot-interactive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.bot-interactive-actions button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oria-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bot-interactive-actions .bot-interactive-primary {
+  border-color: transparent;
+  background: var(--oria-accent);
+  color: var(--oria-accent-fg);
+  font-weight: 500;
+}
+.bot-interactive-actions button:hover:not(:disabled) {
+  background: var(--oria-control-hover);
+}
+.bot-interactive-actions .bot-interactive-primary:hover:not(:disabled) {
+  background: var(--oria-accent-hover);
+}
+.bot-interactive-card :disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bot-interactive-card [aria-invalid='true'] {
+  border-color: var(--oria-text-error-bot, #ef4444);
+}
+.bot-interactive-details {
+  min-width: 0;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+.bot-interactive-details summary {
+  color: var(--oria-text-secondary);
+  cursor: pointer;
+}
+.bot-interactive-result {
+  margin-top: 10px;
+}
+.bot-interactive-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 300px;
+  overflow-y: auto;
+  color: var(--oria-text-secondary);
+}
+.bot-interactive-summary {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bot-interactive-hint {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption, 12px);
+}
+.bot-interactive-error {
+  margin: 12px 0 0;
+  color: var(--oria-text-error-bot, #ef4444);
+  overflow-wrap: anywhere;
+}
+.bot-identity-heading,
+.bot-guided-group-heading {
+  margin-bottom: 0;
+}
+.bot-identity-copy,
+.bot-guided-group-heading > div {
+  flex: 1;
+}
+.bot-identity-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.bot-identity-name button {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  color: var(--oria-text-muted);
+  cursor: pointer;
+}
+.bot-identity-name button:hover {
+  color: var(--oria-text-primary);
+}
+.bot-identity-handle {
+  display: block;
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.bot-identity-copy p,
+.bot-guided-group-heading p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.bot-guided-group-heading p {
+  -webkit-line-clamp: 1;
+}
+.bot-guided-title {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--oria-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.bot-guided-title:is(:hover, :focus) {
+  border-bottom-color: var(--oria-border-subtle);
+}
+.bot-guided-step legend {
+  margin-bottom: 7px;
+  padding: 0;
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption, 12px);
+}
+.bot-guided-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-guided-member-pill,
+.bot-guided-lead-pill,
+.bot-guided-option {
+  border: 1px solid var(--oria-border-hairline);
+  background: var(--oria-surface-inspector);
+  color: var(--oria-text-secondary);
+}
+.bot-guided-member-pill,
+.bot-guided-lead-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.bot-guided-pills label:has(input:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+.bot-guided-member-pill > span {
+  display: inline-flex;
+  flex: none;
+}
+.bot-guided-routing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.bot-guided-option {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--oria-radius-sm, 10px);
+}
+.bot-guided-option > label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  cursor: pointer;
+}
+.bot-guided-option strong {
+  color: var(--oria-text-primary);
+}
+.bot-guided-option > label > span,
+.bot-guided-lead-pill {
+  font-size: var(--oria-text-caption, 12px);
+}
+.bot-guided-leads {
+  margin: 0 10px 9px;
+}
+.bot-interactive-card
+  :is(.bot-guided-member-pill, .bot-guided-lead-pill, .bot-guided-option)[data-selected='true'] {
+  border-color: var(--oria-border-accent);
+  background: var(--oria-active-item-bg);
+  color: var(--oria-text-primary);
+}
+.bot-guided-pills label:has(input:focus-visible),
+.bot-guided-option:has(> label > input:focus-visible) {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+.bot-delegation-pill {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin-block: 10px 4px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption, 12px);
+}
+.bot-delegation-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 999px;
+  background: var(--oria-control-bg, rgb(127 127 127 / 4%));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+.bot-delegation-toggle:hover {
+  background: var(--oria-control-hover, rgb(127 127 127 / 8%));
+  color: var(--oria-text-primary);
+}
+.bot-delegation-pill[data-settled='true'] .bot-delegation-toggle {
+  border-color: transparent;
+  background: transparent;
+  color: var(--oria-text-muted);
+}
+.bot-delegation-pill[data-settled='true'] .bot-delegation-toggle:hover {
+  background: var(--oria-control-bg, rgb(127 127 127 / 4%));
+  color: var(--oria-text-secondary);
+}
+.bot-delegation-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bot-delegation-orbs,
+.bot-delegation-indicator {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.bot-delegation-orbs .bot-orb--mini {
+  width: 16px;
+  height: 16px;
+  margin-inline-end: -3px;
+}
+.bot-delegation-orbs .bot-orb-halo,
+.bot-delegation-orbs .bot-orb-ripple {
+  display: none;
+}
+.bot-delegation-chevron {
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: transform 140ms ease;
+}
+.bot-delegation-toggle[aria-expanded='true'] .bot-delegation-chevron {
+  transform: rotate(180deg);
+}
+.bot-delegation-items {
+  margin-block: 8px 4px;
+  margin-inline-start: 13px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--oria-border-hairline);
+}
+.bot-delegation-item {
+  min-width: 0;
+  padding-block: 8px 12px;
+}
+.bot-delegation-item + .bot-delegation-item {
+  border-top: 1px solid var(--oria-border-hairline);
+}
+.bot-delegation-item-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bot-delegation-target {
+  overflow-wrap: anywhere;
+}
+.bot-delegation-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oria-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.bot-delegation-open:hover {
+  background: var(--oria-control-hover, rgb(127 127 127 / 8%));
+  color: var(--oria-accent);
+}
+.bot-delegation-pill button:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 3px;
+}
+.bot-delegation-goal {
+  margin: 7px 0 0;
+  color: var(--oria-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bot-delegation-result {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.bot-delegation-result .bot-markdown {
+  font-size: inherit;
+  color: var(--oria-text-secondary);
+}
+.bot-interactive-status {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--oria-active-item-bg);
+  color: var(--oria-accent);
+  font-size: var(--oria-text-caption, 12px);
+}
+.bot-interactive-status[data-status='failed'] {
+  color: var(--oria-text-error-bot, #ef4444);
+}
+.bot-turn > .bot-interactive-card,
+.bot-turn > [data-interactive-card='approval'] {
+  margin: 12px 0 0;
+}
+.bot-approval-receipt {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 0;
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption, 12px);
+  line-height: 18px;
+}
+.bot-approval-receipt-icon,
+.bot-approval-receipt-status {
+  flex-shrink: 0;
+}
+.bot-approval-receipt[data-approval-receipt='approved'] .bot-approval-receipt-icon {
+  color: var(--oria-accent);
+}
+.bot-approval-receipt[data-approval-receipt='denied'] .bot-approval-receipt-icon {
+  color: var(--oria-text-error-bot, #ef4444);
+}
+.bot-approval-receipt-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-interactive-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .bot-guided-routing {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bot-external-link {
+  display: inline;
+  color: var(--oria-accent-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--oria-border-subtle);
+  text-underline-offset: 3px;
+}
+.bot-external-link svg {
+  display: inline;
+  margin-left: 3px;
+  opacity: 0.45;
+  vertical-align: baseline;
+}
+.bot-code-block > pre {
+  overflow: auto;
+  padding: 12px;
+  border-radius: 9px;
+  background: rgba(127, 127, 127, 0.05);
+}
+.bot-artifact-cards {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 12px;
+  margin-top: 12px;
+}
+.bot-artifact-card {
+  display: flex;
+  align-items: center;
+}
+.bot-artifact-card .ncc-card-icon-badge {
+  background: var(--oria-yellow-muted);
+}
+.bot-artifact-card .ncc-file-type-icon {
+  color: var(--oria-yellow);
+}
+.bot-artifact-main {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.bot-artifact-meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.bot-artifact-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.bot-artifact-meta small {
+  overflow: hidden;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-artifact-open-label {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--oria-accent-fg);
+  background: var(--oria-accent);
+  transition: background 0.15s ease;
+}
+.bot-artifact-main:is(:hover, :focus-visible) .bot-artifact-open-label {
+  background: var(--oria-accent-hover);
+}
+.bot-artifact-actions {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: 4px;
+}
+.bot-artifact-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--oria-text-muted);
+}
+.bot-artifact-actions button:hover {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+.bot-artifact-card button:focus-visible {
+  outline: 1.5px solid var(--oria-focus-outline);
+  outline-offset: 2px;
+}
+.bot-proposal-inbox {
+  margin-block: 12px 20px;
+}
+.bot-proposal-inbox > h3 {
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.55;
+}
+.bot-proposal-strip[data-bot-proposal-strip] {
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--oria-border-hairline);
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption, 12px);
+}
+.bot-proposal-strip[data-bot-proposal-strip]:not(:has([data-bot-proposal-inbox])) {
+  display: none;
+}
+.bot-proposal-strip > summary {
+  width: fit-content;
+  padding: 7px 0;
+  color: inherit;
+  cursor: pointer;
+}
+.bot-proposal-strip > summary:hover {
+  color: var(--oria-text-secondary);
+}
+.bot-proposal-strip > summary:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.bot-proposal-strip .bot-proposal-inbox {
+  max-height: min(32vh, 260px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: 0 0 8px;
+  padding-right: 4px;
+}
+.bot-proposal-strip .bot-proposal-inbox > h3 {
+  display: none;
+}
+.bot-proposal-strip .ncc-proposal-card {
+  margin: 0 0 8px;
+}
+.bot-proposal-strip .ncc-proposal-card:last-child {
+  margin-bottom: 0;
+}
+.bot-approval-receipts-group {
+  width: 100%;
+  min-width: 0;
+  color: var(--oria-text-muted);
+  font-size: var(--oria-text-caption, 12px);
+  line-height: 18px;
+}
+.bot-approval-receipts-group > summary {
+  padding-block: 3px;
+  cursor: pointer;
+  list-style: none;
+}
+.bot-approval-receipts-group > summary::-webkit-details-marker {
+  display: none;
+}
+.bot-approval-receipts-group > summary:focus-visible {
+  outline: 1.5px solid var(--oria-focus-outline);
+  outline-offset: 2px;
+}

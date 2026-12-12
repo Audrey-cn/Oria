@@ -1,0 +1,14 @@
+{
+  "name": "github-code-review",
+  "version": "2.0.0",
+  "description": "结构化 PR 评审工作流——差异分析、通过 gh CLI 发表行内评论、多维度并行评审和置信度过滤。",
+  "interface": {
+    "displayName": "GitHub Code Review",
+    "shortDescription": "结构化 PR 评审和代码质量分析",
+    "category": "productivity"
+  },
+  "skills": "skills",
+  "permissions": [],
+  "tools": [],
+  "commands": []
+}

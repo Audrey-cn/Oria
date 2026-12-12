@@ -1,0 +1,336 @@
+[data-oria-core-chat-shell] [data-shell-header] {
+  height: var(--oria-header-h);
+}
+[data-session-overview-docked='true'] {
+  top: calc(var(--oria-header-h) + 12px);
+  right: 16px;
+  width: 296px;
+  max-height: calc(100% - var(--oria-header-h) - 24px);
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--oria-surface-sidebar) 96%, transparent);
+  box-shadow: var(--oria-card-top-sheen), var(--shadow-menu);
+  backdrop-filter: blur(22px) saturate(1.5);
+}
+[data-session-overview-docked='true'] > [data-session-overview-surface] {
+  max-height: calc(100dvh - var(--oria-header-h) - 26px);
+}
+.wb-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 20px;
+  color: var(--oria-text-primary);
+}
+.wb-welcome-primary {
+  background: var(--oria-card-surface);
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius);
+  padding: var(--oria-card-padding);
+  box-shadow: var(--oria-card-top-sheen);
+}
+.wb-welcome-source,
+.wb-welcome-status,
+.wb-welcome-more > summary {
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.wb-welcome-source,
+.wb-welcome-status,
+.wb-welcome-actions,
+.wb-welcome-action {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wb-welcome-source svg,
+.wb-welcome-action svg {
+  flex: none;
+}
+.wb-welcome h2,
+.wb-night h3 {
+  font-size: var(--oria-text-body);
+  font-weight: 600;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.wb-welcome-detail,
+.wb-welcome-start p,
+.wb-night-detail {
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.wb-welcome-start {
+  text-align: start;
+}
+.wb-welcome-start .wb-welcome-actions {
+  justify-content: flex-start;
+}
+.wb-welcome-actions {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.wb-welcome-action,
+.wb-welcome-link,
+.wb-welcome-status button {
+  cursor: pointer;
+  min-height: var(--oria-card-action-height);
+  padding-inline: 8px;
+  border-radius: var(--oria-card-radius-control);
+  font-size: var(--oria-text-caption);
+  font-weight: 500;
+}
+.wb-welcome-action {
+  width: fit-content;
+  color: var(--oria-text-primary);
+  background: var(--oria-control-bg);
+  border: 1px solid var(--oria-card-border);
+}
+.wb-welcome-primary .wb-welcome-action,
+.wb-welcome-row .wb-welcome-action {
+  margin-top: 9px;
+}
+.wb-welcome button:enabled:hover,
+.wb-welcome summary:hover {
+  color: var(--oria-text-primary);
+  background-color: var(--oria-surface-card-hover);
+}
+.wb-welcome :is(button, summary):focus-visible,
+.wb-welcome-actions button:focus-visible {
+  outline: 2px solid var(--oria-focus-border);
+  outline-offset: 2px;
+}
+.wb-welcome-row {
+  border-top: 1px solid var(--oria-border-hairline);
+  padding: 10px 4px;
+}
+.wb-welcome summary {
+  cursor: pointer;
+  padding: 5px 4px;
+  width: fit-content;
+}
+.wb-welcome-status {
+  flex-wrap: wrap;
+}
+.wb-welcome-link:disabled {
+  opacity: 0.65;
+}
+
+/* Keep the workbench welcome aligned with the conversation column. */
+[data-oria-core-welcome] {
+  container: workbench-home / inline-size;
+}
+/* Anchor the greeting independently of async recommendations and insights.
+   Reserve half a typical welcome stack above the midpoint, shrinking the
+   leading space to zero on short screens. Extra rows scroll below it. */
+[data-oria-core-welcome]::before {
+  content: '';
+  flex: 0 0 max(0px, calc(50% - 178px));
+}
+.wb-welcome {
+  width: min(100%, calc(var(--thread-content-max-width, 840px) + 40px));
+  gap: 18px;
+}
+.wb-welcome > :first-child {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+}
+.wb-welcome > :first-child > :first-child {
+  margin-bottom: 0;
+}
+.wb-welcome .bot-orb--hero {
+  width: 90px;
+  height: 90px;
+}
+.wb-welcome [data-usage-greeting] {
+  font-size: 25px;
+  font-weight: 560;
+  text-align: start;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.wb-welcome [data-usage-date] {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--oria-text-caption);
+  color: var(--oria-text-secondary);
+}
+.wb-context-heading,
+.wb-context-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.wb-context-heading {
+  margin-bottom: 10px;
+}
+.wb-context-heading h2 {
+  margin: 0;
+  flex: none;
+  color: var(--oria-text-primary);
+}
+.wb-context-heading span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-context-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 10px;
+}
+.wb-context-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: start;
+  padding: var(--oria-card-padding);
+  border-radius: var(--oria-card-radius);
+  border: 1px solid var(--oria-card-border);
+  background: var(--oria-card-surface);
+  box-shadow: var(--oria-card-top-sheen);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.wb-context-card:hover {
+  border-color: var(--oria-card-border-hover);
+}
+.wb-context-meta {
+  width: 100%;
+}
+.wb-context-meta svg:last-child {
+  margin-inline-start: auto;
+}
+.wb-context-card strong {
+  font-size: var(--oria-text-body);
+  font-weight: 560;
+  line-height: 1.55;
+}
+.wb-context-hint,
+.wb-welcome-insight {
+  font-size: var(--oria-text-ui);
+  color: var(--oria-text-secondary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.wb-welcome-insight {
+  margin: 5px 0;
+  white-space: pre-line;
+}
+@container workbench-home (max-width: 695px) {
+  .wb-context-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
+    gap: 8px;
+  }
+  .wb-context-card {
+    padding: 10px 12px;
+    gap: 3px;
+  }
+  .wb-welcome .bot-orb--hero {
+    width: 72px;
+    height: 72px;
+  }
+}
+@container workbench-home (max-width: 545px) {
+  .wb-context-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-height: 760px) {
+  [data-oria-core-welcome]::before {
+    flex-basis: max(0px, calc(50% - 235px));
+  }
+  .wb-welcome {
+    gap: 12px;
+  }
+}
+
+.wb-context-meta[data-kind='followUp'] {
+  color: color-mix(in srgb, var(--oria-status-warning) 62%, var(--oria-text-primary));
+}
+.wb-context-meta[data-kind='change'] {
+  color: color-mix(in srgb, var(--oria-status-success) 55%, var(--oria-text-primary));
+}
+.wb-context-meta[data-kind='review'],
+.wb-night-toggle > svg:first-child {
+  color: color-mix(in srgb, var(--oria-accent-secondary) 55%, var(--oria-text-primary));
+}
+.wb-night {
+  border-top: 1px solid var(--oria-border-hairline);
+  padding-top: 12px;
+  min-width: 0;
+}
+.wb-night-header,
+.wb-night-actions,
+.wb-night-toggle,
+.wb-night-settings,
+.wb-night-actions .wb-welcome-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-night-header,
+.wb-night-actions {
+  justify-content: space-between;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
+}
+.wb-night-toggle,
+.wb-night-settings {
+  min-height: var(--oria-card-action-height);
+  border-radius: var(--oria-card-radius-control);
+  text-align: start;
+  cursor: pointer;
+}
+.wb-night-toggle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb-night-toggle strong {
+  flex: none;
+  font-size: var(--oria-text-ui);
+  font-weight: 560;
+  color: var(--oria-text-primary);
+}
+.wb-night-settings {
+  min-width: var(--oria-card-action-height);
+  justify-content: center;
+}
+.wb-night svg {
+  flex: none;
+}
+.wb-night-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(90deg);
+}
+.wb-night-actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.wb-night-actions .wb-welcome-link {
+  padding-inline-start: 0;
+}
+.wb-night-actions .wb-welcome-link[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.wb-night-detail {
+  border-inline-start: 2px solid var(--oria-border-hairline);
+  padding-inline-start: 12px;
+  margin-top: 10px;
+}
+.wb-night-detail > * + * {
+  margin-top: 6px;
+}
+.wb-night-detail strong {
+  font-weight: 560;
+  color: var(--oria-text-primary);
+}
+.wb-night-detail > .wb-welcome-link {
+  color: var(--oria-text-primary);
+  background: var(--oria-control-bg);
+}

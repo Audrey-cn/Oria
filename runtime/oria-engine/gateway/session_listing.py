@@ -1,0 +1,192 @@
+"""Read-only native picker history; enumeration never adopts a transcript."""
+from oria_core_state_local_migration import client_history_row, validate_legacy_row
+from oria_core_state_mutation_binding import authorize_history
+from oria_core_state_runtime import RuntimeStoreError
+
+from gateway.session_workspace_projection import public_workspace_fields
+from gateway.owner_identity import same_owner
+from gateway.session_route_recovery import _messaging_platform, mountable
+
+# Local labels (a cron run is a canonical local session whose last viewer is its own fire).
+_LOCAL_SOURCES = ('cli', 'tui', 'gui', 'desktop', 'local', 'cron')
+
+
+def _excluded_sources():
+    """Main's picker listed every source but the internal ones; the API transport has its own restore.
+    Plugin platforms are ``Platform`` pseudo-members enum iteration never yields, so the query
+    excludes rather than enumerates, and each messaging row is judged by the cold mount's own check."""
+    from oria_core_state_sessions import INTERNAL_LISTING_SOURCES
+    return [*INTERNAL_LISTING_SOURCES, 'api_server']
+
+
+def _picker_row(row, tip, sid):
+    return {**_picker_metadata(row, tip, sid),
+            'id': row['id'], 'session_id': sid, 'resolved_id': sid, 'title': row.get('title') or '',
+            'source': tip['source'], 'started_at': row.get('started_at'),
+            'message_count': row.get('message_count', 0), 'model': tip.get('model'), 'running': False,
+            **public_workspace_fields({**row, **tip})}
+
+
+def handoff_listing_fields(row):
+    """Project reviewed handoff context to the desktop's history card."""
+    import json
+
+    fields = {}
+    if row.get('handoff_workflow_id'):
+        fields['workflow_id'] = row['handoff_workflow_id']
+    if row.get('handoff_id'):
+        fields['handoff_id'] = row['handoff_id']
+    if row.get('handoff_from_session_id'):
+        fields['handoff_from'] = {'profile': row.get('handoff_from_profile'),
+                                  'stored_session_id': row['handoff_from_session_id']}
+    if row.get('handoff_ordinal') is not None:
+        fields['handoff_ordinal'] = row['handoff_ordinal']
+    context = row.get('handoff_context_json')
+    if isinstance(context, str):
+        try:
+            context = json.loads(context)
+        except ValueError:
+            context = None
+    if isinstance(context, dict):
+        fields['handoff_context'] = context
+    return fields
+
+
+def _picker_metadata(row, tip, sid):
+    return {'stored_session_id': sid, 'profile': tip.get('profile_name'),
+            'parent_session_id': tip.get('parent_session_id'), 'last_active': row.get('last_active'),
+            'archived': bool(tip.get('archived')), 'pinned': bool(tip.get('pinned')),
+            **handoff_listing_fields({**row, **tip})}
+
+
+def stored_picker_sessions(authority, actor, *, limit, include_hidden=False, archived="exclude"):
+    """Offer legacy local rows only to the same native transport that may resume them.
+
+    Canonical sessions are already in the live feed. Old local rows have no policy
+    receipt until explicit resume; listing them must not claim or restore anything.
+    """
+    if actor.profile_id != authority.profile_id:
+        raise RuntimeStoreError('profile_mismatch')
+    if (getattr(authority, '_native_legacy_transports', {}).get(actor.transport_id) != actor
+            or not {'session:read', 'session:create'} <= actor.capabilities):
+        return {'sessions': [], 'scope': 'stored'}
+    db = authority.db
+    own_profile = db._own_profile_name() or 'default'
+    sessions, offset, seen = [], 0, set()
+    archive_roots = {}
+    while len(sessions) < limit:
+        rows = db.list_sessions_rich(exclude_sources=_excluded_sources(), limit=200, offset=offset,
+            order_by_last_active=True, compact_rows=True, include_hidden=include_hidden,
+            include_archived=archived == "include", archived_only=archived == "only")
+        for row in rows:
+            local = row['source'] in _LOCAL_SOURCES or client_history_row(row)
+            if not local and _messaging_platform(row['source']) is None:
+                continue  # neither a local nor a messaging label (acp, unknown, ...): nothing this picker resumes
+            sid = db.get_compression_tip(row['id']) or row['id']
+            tip = db.get_session(sid)
+            if tip is None:
+                continue
+            if not local:
+                # A messaging conversation, under its lineage root (the cold mount; the listing
+                # projects a compressed lineage onto its tip): this profile's rows the mount opens.
+                root = row.get('_lineage_root_id') or row['id']
+                if (row.get('profile_name') in (None, '', own_profile) and mountable(authority, root)
+                        and root not in seen):
+                    seen.add(root)
+                    sessions.append(_picker_row({**row, 'id': root}, tip, root))
+                    archive_roots[root] = root
+                if len(sessions) == limit:
+                    break
+                continue
+            closed = _closed_local_session(authority, actor, row, tip)
+            if closed is not None:
+                if closed['id'] not in seen:
+                    seen.add(closed['id'])
+                    sessions.append(closed)
+                    archive_roots[closed['id']] = row.get('_lineage_root_id') or row['id']
+                if len(sessions) == limit:
+                    break
+                continue
+            try:
+                validate_legacy_row(db, tip, subject=actor.subject)
+                with db._read_ctx() as conn:
+                    if not authorize_history(conn, actor, sid):
+                        continue
+            except RuntimeStoreError as exc:
+                if exc.reason not in {'not_found', 'permission_denied'}:
+                    raise
+                continue
+            sessions.append(_picker_row(row, tip, sid))
+            archive_roots[row['id']] = row.get('_lineage_root_id') or row['id']
+            if len(sessions) == limit:
+                break
+        if len(rows) < 200:
+            break
+        offset += len(rows)
+    _attach_archive_status(db, sessions, archive_roots)
+    return {'sessions': sessions, 'scope': 'stored'}
+
+
+def _attach_archive_status(db, sessions, archive_roots):
+    from tui_gateway.newcc_archive import _semantic_archive_projection
+
+    roots = sorted({archive_roots[row['id']] for row in sessions})
+    if not roots:
+        return
+    placeholders = ','.join('?' for _ in roots)
+    with db._read_ctx() as conn:
+        statuses = {
+            row['logical_session_id']: _semantic_archive_projection(dict(row))
+            for row in conn.execute(
+                'SELECT logical_session_id, archive_id, generated_at, purge_after, retain_source, '
+                'source_purged_at, stale_at, stale_reason, source_message_count, '
+                'source_cleanup_error, memory_sync_state, memory_sync_error '
+                f'FROM session_semantic_archives WHERE logical_session_id IN ({placeholders})',
+                roots,
+            )
+        }
+    for row in sessions:
+        if status := statuses.get(archive_roots[row['id']]):
+            row['semantic_archive'] = status
+
+
+def _closed_local_session(authority, actor, row, tip):
+    """A canonical local session (created here, or adopted from main) its last viewer closed: main's
+    picker listed it as resumable. None for anything else, including a session another principal owns."""
+    from gateway.session_contract import SessionRef
+    from gateway.session_local_close import closed_and_unviewed
+    owner = tip.get('chat_id')
+    live = authority.sessions.get(owner) if owner else None
+    if live is None:
+        if not owner or not _stored_closed(authority, actor, owner):
+            return None
+    else:
+        try:
+            handle = authority._handle(SessionRef(authority.profile_id, owner))
+            authority.authorize(actor, handle.ref, 'session:read')
+        except RuntimeStoreError:
+            return None
+        if not closed_and_unviewed(authority, owner, handle):
+            return None
+    return {**_picker_metadata(row, tip, owner), 'id': owner, 'session_id': owner, 'resolved_id': owner, 'title': tip.get('title') or row.get('title') or '',
+            'source': tip['source'], 'started_at': row.get('started_at'),
+            'message_count': row.get('message_count', 0), 'model': tip.get('model'), 'running': False,
+            **public_workspace_fields({**row, **tip})}
+
+
+def _stored_closed(authority, actor, owner):
+    """Boot leaves an ended session unrestored and a listing never restores one (a worker thread): judge
+    its stored receipt as ``authorize`` and ``closed_and_unviewed`` would after a restore. No viewer."""
+    from oria_core_state_local import local_receipt
+    from oria_core_state_runtime import list_session_admissions
+    if actor.profile_id != authority.profile_id or 'session:read' not in actor.capabilities:
+        return False
+    try:
+        receipt = local_receipt(authority.db, owner)
+        row = authority.db.get_session(receipt['entry']['session_id'])
+    except (RuntimeStoreError, KeyError, TypeError):
+        return False
+    return (receipt.get('profile_id') == authority.profile_id
+            and (same_owner(receipt.get('principal_id'), actor.subject) or 'session:operator' in actor.capabilities)
+            and row is not None and row['ended_at'] is not None
+            and not list_session_admissions(authority.db, session_id=owner))

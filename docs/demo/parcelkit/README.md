@@ -9,7 +9,7 @@ Our example project, ParcelKit 1.4, promises free standard shipping on domestic 
   <img src="../../assets/oria-background-task.gif" width="100%" alt="ParcelKit in the Companion queue, the hold-release brief in the inbox, its acknowledgement on the timeline, and the failing test in the Workbench terminal." />
 </picture>
 
-_Recorded in Electron with a local CLI. A local test service picked the command and formatted the brief from the Python process’s output._
+_Recorded in an earlier Electron build with a local CLI. A local test service chose the command and formatted the brief from actual Python output. Some labels are in Chinese. The receipt action is now called “Mark as received”. Compare the test name and prices, as line numbers may differ._
 
 **Eight tests ran. Seven passed.** Orders of $49.99 and $50.01 were priced correctly. An order of exactly $50 picked up a $5 charge. Back in Companion, the inbox had the verdict **HOLD RELEASE**. In Workbench, you can compare the failing test with the free-shipping condition in `rates.py` and decide what to change.
 

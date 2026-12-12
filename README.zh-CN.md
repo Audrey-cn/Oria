@@ -7,13 +7,29 @@
 
 [English](README.md) · **简体中文**
 
-**Oria 光屿，一款以本地工作区为中心的 AI 桌面应用。**
+**Oria 光屿把 AI 助手和开发工作台放在同一个桌面。**
 
-让伙伴在后台核对问题，回到工作台审阅修改。收到交付后，可以直接打开文件，查看哪些内容已经验证。
-
-[下载](#下载) · [伙伴](#伙伴) · [工作台](#工作台) · [远程电脑](#远程电脑) · [文件验真](#文件验真) · [从源码运行](#从源码运行)
+[下载 Beta 1.0](#下载) · [看实际界面](#伙伴) · [两位伙伴如何交接](#两位伙伴如何交接) · [从源码运行](#从源码运行)
 
 </div>
+
+**海报写晚上 7 点，日历怎么成了 8 点？**
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-premiere-zh-mobile-still.svg" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-premiere-zh-still.svg" />
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-premiere-zh-mobile.svg" />
+  <img src="docs/assets/oria-premiere-zh.svg" width="100%" alt="纸船发现伦敦首映的邀请晚了一小时。把导出时间从 19:00 UTC 改为 18:00 UTC，伦敦就是晚上 7 点，纽约是下午 2 点。" />
+</picture>
+
+_微缩演示 · 纸船核对时间，[工作台](#工作台)给出一行修改建议。先看两地时间，再决定要不要改文件。_
+
+## 从你熟悉的工作开始
+
+- **聊天派活。** 习惯用 [Grok Bot](https://x.ai/news/introducing-grok-bot) 这类助手？让[伙伴](#伙伴)在后台做简报。回到收件箱处理审批，定时简报还能分开看「生成了没有」和「发出去了没有」。
+- **做网页给朋友看。** 在[工作台](#工作台)打开本机预览，复制截图或存成 PNG。朋友能看到效果，网页可以先不发布。
+- **并行改项目。** 熟悉 [Orca](https://orca.dev/docs) 的并行开发方式？为不同任务单独创建 Git 工作树，选「仅已暂存」审查准备提交的代码。也可以让[两位伙伴接力](#两位伙伴如何交接)，由你决定何时交给下一位。
+- **核对交付的表格。** 对支持的操作，先看输入和输出位置，确认后再执行。拿到文件，打开[回执](#文件验真)核对是不是交付时的那一版。
 
 ## 下载
 
@@ -21,32 +37,37 @@
 
 按电脑系统选择一个文件。装过旧版请先备份重要项目和配置，完全退出 Oria 后再安装。新版可能替换旧版并读取原有数据。
 
-| 平台               | 下载                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| 平台               | 下载                                                                                                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | macOS · Apple 芯片 | [DMG](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/Oria-1.0.0-beta.4-arm64.dmg) 或 [ZIP](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/Oria-1.0.0-beta.4-arm64.zip) |
-| Windows · x64      | [安装程序](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/Oria-Setup-1.0.0-beta.4.exe) |
-| Linux · x64        | [AppImage](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/Oria-1.0.0-beta.4.AppImage)  |
+| Windows · x64      | [安装程序](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/Oria-Setup-1.0.0-beta.4.exe)                                                                                                    |
+| Linux · x64        | [AppImage](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/Oria-1.0.0-beta.4.AppImage)                                                                                                     |
 
 Linux 请用普通账号先运行 `unshare -Ur true`。如命令失败，请暂缓运行此 AppImage，该环境下上游启动器可能关闭 Chromium 沙箱。
 
 安装前核对 [SHA-256 校验值](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.4/SHA256SUMS.txt)。Mac 版使用临时签名，未经 Apple 公证。Windows 安装程序未签名。请保持系统安全防护开启。本次未提供 Intel Mac 安装包。
 
-**以后怎么更新？** 打开「设置 → 关于」即可检查。启动后如有新版本，Oria 会提醒你。在支持的 Windows 和 Linux 安装中，点击「下载更新」可查看进度。先保存工作，确认后再重启安装。Mac 或不支持应用内安装的环境会提供[官方下载入口](https://github.com/Audrey-cn/Oria/releases)。[更新记录](CHANGELOG.md)
+**以后怎么更新？** 打开「设置 → 关于与诊断」即可检查。启动后如有新版本，Oria 会提醒你。在支持的 Windows 和 Linux 安装中，点击「下载更新」可查看进度。先保存工作，确认后再重启安装。Mac 或不支持应用内安装的环境会提供[官方下载入口](https://github.com/Audrey-cn/Oria/releases)。[更新记录](CHANGELOG.md)
+
+**先试一下，不用密钥。** 首次打开点「看本地示例」，看看怎样把 36 人报名的活动笔记拆成两件待办。也可以粘贴自己的笔记，每行一件事，点「整理成清单」。这个练习只在本机运行，不保存笔记，也不会发消息。
 
 ## 伙伴
 
-**伦敦首映定在晚上 7 点，为什么日历显示 8 点？** 把海报、发布页和日历邀请里的时间交给伙伴核对。纸船把三份时间换算到伦敦当地，发现日历邀请晚了一小时。
+把海报、活动页和日历邀请里的时间贴给纸船。试着只说你关心的事。
+
+> 请统一换算成伦敦时间，找出哪份写错了。先告诉我原因，别改文件。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/oria-bots-dark-zh.png" />
   <img src="docs/assets/oria-bots-light-zh.png" width="100%" alt="纸船对照三份时间，发现日历邀请把 18:00 UTC 写成了 19:00 UTC。" />
 </picture>
 
-_界面截图使用预设示例数据。想亲手验证一次，可以运行 [ParcelKit 示例](docs/demo/parcelkit/README.zh-CN.md)，里面保留了一条会失败的测试。_
+_伙伴和工作台截图使用同一组预设数据。7 月的伦敦比 UTC 快一小时，邀请里的 19:00 UTC 到了伦敦就变成了 20:00。_
 
-- **分配任务。** 为每位伙伴选择工作目录、执行引擎和审批方式。在群组里，可以让一位伙伴先实现，等你验收后再交给另一位复核。
+- **分配任务。** 为每位伙伴选好工作目录、执行引擎和审批方式。
 - **切换对话。** 各会话单独保留草稿。迟到的工具回执仍归属原来的那一轮。收起执行过程，正文和交付附件仍然可见。
-- **接收交付。** 从收件箱跟进后台任务。批准某一步、收到文件、确认签收是三个独立动作。重启后，符合条件的过夜任务会从检查点发起新尝试，普通中断任务等你手动恢复。
+- **接收交付。** 在收件箱打开简报或文件。「标为已收到」只更新收件状态。是否批准执行、是否验收这一阶段，都由你另行决定。
+- **中断后继续。** 重启后，符合条件的过夜任务会从检查点发起新尝试。普通中断任务等你手动恢复。
 
 ### 桌面伴侣
 
@@ -54,9 +75,14 @@ _界面截图使用预设示例数据。想亲手验证一次，可以运行 [Pa
 
 首席助理默认是纸船。你还可以选择纸飞机、小书、小云、月牙、小星、小杯、小铃、信封，或上传照片。九款小物在侧栏、对话和伴侣小窗使用同一套形象，待机时会看向鼠标，执行时各有自己的动作。
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-companions-still.svg" />
+  <img src="docs/assets/oria-companions.svg" width="100%" alt="桌面伴侣组件微缩演示。纸船摇晃、纸飞机滑行、小书翻页，每位伙伴都有自己的工作动作。" />
+</picture>
+
 ## 工作台
 
-**找到让首映晚了一小时的那行代码。** 打开日历项目，先让 Oria 给出修改建议。导出文件使用 UTC，7 月的伦敦晚上 7 点应写成 `18:00Z`。看完这一行差异，再决定是否重新生成邀请。
+**先看改动后的时间，再决定要不要重新生成邀请。** 在工作台打开日历项目，请伙伴指出应该改哪一行。把 `calendar.ts` 里的导出时间从 `19:00Z` 改为 `18:00Z`，同一场首映就会显示为伦敦 19:00、纽约 14:00。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/oria-workbench-dark-zh.png" />
@@ -67,9 +93,21 @@ _界面截图使用预设示例数据。想亲手验证一次，可以运行 [Pa
 - **随时调整方向。** 在计划上逐条评论，执行中补充要求，展开某一步的工具记录，或从终端输出跳到文件。对话里可以审阅差异，打开本轮交付物。
 - **控制修改范围。** 使用 Oria Core 的独立 Bot 可以开启工程严格模式。内置文件工具修改已有文件前，必须在当前轮次先读取它。新文件可以直接创建。过长的命令输出保留预览，完整日志另存。独立 CLI 和任意 Shell 命令不受这条文件工具规则约束。
 
+## 两位伙伴如何交接
+
+**满 50 美元免运费，为什么刚好 50 美元还收了 5 美元？** 一位伙伴修正条件，你验收后再启动下一阶段，让另一位伙伴复核。复核者会看到上一步的说明和已列出的文件路径，需要有权限打开对应文件。
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/oria-handoff-mobile-zh.webp" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-handoff-still-zh.webp" />
+  <img src="docs/assets/oria-handoff-zh.gif" width="100%" alt="第一位伙伴修正免邮条件。用户验收后，复核者重跑测试，确认 49.99 美元收取运费，50 和 50.01 美元免运费。" />
+</picture>
+
+_交接示意使用预设数据。图中是修正后的副本，8 项测试全部通过。[打开原始练习和后台任务录屏](docs/demo/parcelkit/README.zh-CN.md)，可以亲手复现修正前的 1 项失败。_
+
 ## 远程电脑
 
-先选好伙伴在哪里工作，再核对命令实际发往哪里。能看到远程画面，并不代表已经获准控制那台电脑。
+**想换台电脑跑任务？** 可以在本机看结果，把命令交给指定的远程环境。先核对目标设备和目录，再决定是否授权控制。
 
 | 执行环境                                                        | 使用方式                                                                                                          |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -88,7 +126,6 @@ _界面截图使用预设示例数据。想亲手验证一次，可以运行 [Pa
 2. **确认。** 批准当前看到的版本，此时还没有写入交付文件。
 3. **执行。** 单独启动已确认的操作。后台伙伴不能代你确认或执行提案。
 4. **核对。** 打开文件并查看回执。任务完成和验真通过分别显示。SHA-256 一致可以核对交付时的文件内容，业务规则和交付后的修改仍需另行检查。
-
 
 [提案审阅机制](electron/modules/rpe-workflow/README.md) · [后台执行](electron/modules/bot-task-runner/README.md) · [交付与签收](electron/modules/bot-task-ledger/README.md)
 

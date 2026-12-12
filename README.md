@@ -1,6 +1,8 @@
 <div align="center">
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-island-mobile-still.svg" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-island-still.svg" />
   <source media="(max-width: 600px)" srcset="docs/assets/oria-island-mobile.svg" />
   <img src="docs/assets/oria-island.svg" width="100%" alt="Oria · 光屿" />
 </picture>
@@ -68,6 +70,8 @@ The three checks above use synthetic data from this repository. They measure [on
 **One repository, several lines of work.** Have one agent fix the report while another writes regression tests in a separate [Git worktree](electron/modules/worktree/README.md). Comment on the plan, jump from a stack trace to the source file and preview the release dashboard locally.
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-branches-en-mobile-still.svg" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-branches-en-still.svg" />
   <source media="(max-width: 600px)" srcset="docs/assets/oria-branches-en-mobile.svg" />
   <img src="docs/assets/oria-branches-en.svg" width="100%" alt="Example parallel workflow. Two agents work on a CI fix and a regression test in separate worktrees. You review the changes." />
 </picture>

@@ -1,6 +1,8 @@
 <div align="center">
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-island-mobile-still.svg" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-island-still.svg" />
   <source media="(max-width: 600px)" srcset="docs/assets/oria-island-mobile.svg" />
   <img src="docs/assets/oria-island.svg" width="100%" alt="Oria 光屿" />
 </picture>
@@ -68,6 +70,8 @@ python3 -B docs/demo/ci-retries/replay.py --code-only
 **同一个仓库，几条开发线同时推进。** 一位伙伴修汇总逻辑，另一位在独立的 [Git 工作树](electron/modules/worktree/README.md)里补乱序测试。你可以在计划上逐条评论，从终端跳到出错的文件，打开本地预览核对发布面板。
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/assets/oria-branches-zh-mobile-still.svg" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/oria-branches-zh-still.svg" />
   <source media="(max-width: 600px)" srcset="docs/assets/oria-branches-zh-mobile.svg" />
   <img src="docs/assets/oria-branches-zh.svg" width="100%" alt="并行开发示意。两位伙伴分别修复 CI 汇总逻辑、补写乱序测试，最后由你审查两份改动。" />
 </picture>

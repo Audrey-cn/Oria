@@ -88,12 +88,6 @@ function banner(compact) {
 </svg>
 `;
 }
-for (const compact of [false, true]) {
-  writeFileSync(
-    new URL(`../../assets/oria-island${compact ? '-mobile' : ''}.svg`, import.meta.url),
-    banner(compact)
-  );
-}
 
 // A schematic of two independent worktrees. The join is a review, not an automatic merge.
 function branches(lang, mobile) {
@@ -147,11 +141,15 @@ function branches(lang, mobile) {
 </svg>
 `;
 }
-for (const lang of ['zh', 'en']) {
-  for (const mobile of [true, false]) {
-    writeFileSync(
-      new URL(`../../assets/oria-branches-${lang}${mobile ? '-mobile' : ''}.svg`, import.meta.url),
-      branches(lang, mobile)
-    );
-  }
+
+// Use picture sources as well as CSS. Embedded SVGs can inherit different motion settings.
+function writePair(name, svg) {
+  const asset = (suffix) => new URL(`../../assets/oria-${name}${suffix}.svg`, import.meta.url);
+  writeFileSync(asset(''), svg);
+  writeFileSync(asset('-still'), svg.replace(/<style>[\s\S]*?<\/style>\n/, ''));
+}
+for (const mobile of [false, true]) {
+  const suffix = mobile ? '-mobile' : '';
+  writePair('island' + suffix, banner(mobile));
+  for (const lang of ['zh', 'en']) writePair(`branches-${lang}${suffix}`, branches(lang, mobile));
 }

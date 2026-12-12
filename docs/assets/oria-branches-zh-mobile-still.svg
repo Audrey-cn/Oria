@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="366" viewBox="0 0 460 366" fill="#f4f5f8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',Arial,sans-serif">
+  <title>两棵工作树，各自开发，集中审查</title>
+  <defs>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#879fca" opacity=".16"/></pattern>
+    <linearGradient id="night" x2="1" y2=".65"><stop stop-color="#0c1626"/><stop offset=".62" stop-color="#152941"/><stop offset="1" stop-color="#0e2031"/></linearGradient>
+  </defs>
+    <rect width="100%" height="100%" rx="20" fill="url(#night)"/>
+  <rect width="100%" height="100%" rx="20" fill="url(#dots)"/>
+  <g fill="none" stroke-width="2" stroke-linecap="round">
+    <path d="M52 54V209" stroke="#8ca3bc" opacity=".8"/>
+    <path d="M52 54V116Q52 145 81 145H390Q420 145 420 175V280Q420 310 390 310H52" stroke="#83e4d1" opacity=".62"/>
+    <path class="run" d="M52 54V116Q52 145 81 145H390Q420 145 420 175V280Q420 310 390 310H52" stroke="#83e4d1" stroke-width="4" pathLength="1000" stroke-dasharray="22 1070" opacity="0"/>
+    <path d="M52 54V209Q52 238 81 238H390Q420 238 420 268V280Q420 310 390 310H52" stroke="#92bdff" opacity=".62"/>
+    <path class="run later" d="M52 54V209Q52 238 81 238H390Q420 238 420 268V280Q420 310 390 310H52" stroke="#92bdff" stroke-width="4" pathLength="1000" stroke-dasharray="22 1070" opacity="0"/>
+  </g>
+  <g transform="translate(52 54)">
+    <circle r="12" fill="#f5d99a" opacity=".14"/><circle r="5.8" fill="#101c2b" stroke="#f5d99a" stroke-width="3"/>
+    <g transform="translate(27 0)">
+      <text y="-14" fill="#f5d99a" font-size="18" font-family="ui-monospace,Menlo,Consolas,monospace">main</text>
+      <text y="32" font-weight="580" font-size="21">ReleaseKit</text>
+    </g>
+  </g>
+  <g transform="translate(94 145)">
+    <circle r="12" fill="#83e4d1" opacity=".14"/><circle r="5.8" fill="#101c2b" stroke="#83e4d1" stroke-width="3"/>
+    <g transform="translate(23 0)">
+      <text y="-14" fill="#83e4d1" font-size="18" font-family="ui-monospace,Menlo,Consolas,monospace">fix/ci-replay</text>
+      <text y="32" font-weight="580" font-size="21">修复构建汇总</text>
+    </g>
+  </g>
+  <g transform="translate(94 238)">
+    <circle r="12" fill="#92bdff" opacity=".14"/><circle r="5.8" fill="#101c2b" stroke="#92bdff" stroke-width="3"/>
+    <g transform="translate(23 0)">
+      <text y="-14" fill="#92bdff" font-size="18" font-family="ui-monospace,Menlo,Consolas,monospace">test/late-events</text>
+      <text y="32" font-weight="580" font-size="21">补写乱序回归测试</text>
+    </g>
+  </g>
+  <g transform="translate(52 310)">
+    <circle r="12" fill="#f5d99a" opacity=".14"/><circle r="5.8" fill="#101c2b" stroke="#f5d99a" stroke-width="3"/>
+    <g transform="translate(27 0)">
+      <text y="-14" fill="#f5d99a" font-size="18" font-family="ui-monospace,Menlo,Consolas,monospace">Git diff</text>
+      <text y="32" font-weight="580" font-size="21">由你审查</text>
+    </g>
+  </g>
+</svg>

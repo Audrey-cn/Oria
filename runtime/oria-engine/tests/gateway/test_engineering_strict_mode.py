@@ -168,9 +168,9 @@ def test_untrusted_or_incompatible_strict_fields_rejected_at_admission_and_worke
 @pytest.fixture
 def commit(tmp_path, monkeypatch):
     from agent import tool_executor
-    from tools import tool_result_storage
 
-    monkeypatch.setattr(tool_result_storage, 'get_spillover_dir', lambda: tmp_path / 'spillover')
+    # Exercise the real profile-scoped writer, including its choice of archive directory.
+    monkeypatch.setenv('ORIA_CORE_HOME', str(tmp_path / 'active-profile'))
     monkeypatch.setattr(tool_executor, 'get_active_env', lambda task_id: None)
     monkeypatch.setattr(tool_executor, '_flush_session_db_after_tool_progress', lambda *args, **kwargs: True)
     agent = SimpleNamespace(
@@ -204,7 +204,7 @@ def test_strict_only_spills_over_limit_logs_and_preserves_full_output(name, comm
         assert len(preview) < 4000 and '尾' not in content
         assert preview in content
         saved = Path(extract_persisted_path(preview))
-        assert saved.parent == tmp_path / 'spillover'
+        assert saved.parent == tmp_path / 'active-profile' / 'cache' / 'spillover'
         assert saved.read_bytes() == over.encode()
         assert commit('read_file', over)[0] == over
         assert commit('search_files', over)[0] == over

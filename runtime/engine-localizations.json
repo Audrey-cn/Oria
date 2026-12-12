@@ -48451,7 +48451,7 @@
     },
     {
       "path": "tests/gateway/test_engineering_strict_mode.py",
-      "currentSha256": "82e172b0c9e4da46b26020889b917fbf146a5c16b29e2489b02381ef1e5c5060",
+      "currentSha256": "dfd5f0187be712c7f8e6684c024c23cf67eeb01f5b3e2aad54c8c4fb641d037e",
       "executable": false,
       "reason": "oria-engineering-controls"
     },

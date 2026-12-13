@@ -11,9 +11,9 @@ permissions:
 
 jobs:
   release-mac:
-    name: macOS (arm64 .dmg and .zip)
+    name: macOS (arm64 + x64 .dmg and .zip)
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -25,15 +25,31 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+      - name: Cache Oria Core Python downloads and toolchains
+        uses: actions/cache@v6
+        with:
+          path: |
+            runtime/oria-core-build/downloads
+            runtime/oria-core-build/toolchains
+          key: oria-core-py-release-${{ runner.os }}-${{ hashFiles('runtime/engine-manifest.json', 'runtime/oria-engine/uv.lock') }}
+          restore-keys: |
+            oria-core-py-release-${{ runner.os }}-
       - run: npm run oria-core:source:verify
+      - name: Ensure x86_64 Rust target for macOS Intel Python wheels
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add x86_64-apple-darwin
+          fi
       - run: npm run oria-core:python:prepare:arm64
+      - run: npm run oria-core:python:prepare:x64
       - run: npm run build
-      - run: npx electron-builder --mac dmg zip --arm64 --publish never
+      - run: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
       - run: npm run verify:package-runtime
+      - run: node tools/verify-package-runtime.mjs --executable release/mac/Oria.app/Contents/MacOS/Oria --resources release/mac/Oria.app/Contents/Resources
       - run: node tools/verify-release-assets.mjs mac
       - uses: actions/upload-artifact@v7
         with:
-          name: oria-macos-arm64
+          name: oria-macos
           path: release-upload/
           if-no-files-found: error
 

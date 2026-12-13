@@ -27,7 +27,21 @@ export async function stageReleaseAssets(platform, source, destination, version)
   const primary = info.files[0];
   assert.equal(info.path, primary.url, 'Update path disagrees with primary file');
   assert.equal(info.sha512, primary.sha512, 'Primary SHA-512 mismatch');
-  assert.deepEqual(info.files.map((file) => path.extname(file.url)).sort(), [...extensions].sort());
+  const actualExtensions = info.files.map((file) => path.extname(file.url)).sort();
+  if (platform === 'mac' && info.files.length === 4) {
+    assert.deepEqual(actualExtensions, ['.dmg', '.dmg', '.zip', '.zip']);
+    for (const arch of ['arm64', 'x64']) {
+      for (const ext of extensions) {
+        assert.equal(
+          info.files.filter((file) => file.url.endsWith(`-${arch}${ext}`)).length,
+          1,
+          `Expected one macOS ${arch} ${ext} installer`
+        );
+      }
+    }
+  } else {
+    assert.deepEqual(actualExtensions, [...extensions].sort());
+  }
   assert(primary.url.endsWith(extensions[0]), 'Unexpected primary update file');
 
   const metadataNeedsNormalization = info.files.some((asset) => asset.url.includes(' '));

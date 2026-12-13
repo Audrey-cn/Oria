@@ -25,6 +25,7 @@ export default [
       'runtime/oria-engine/**',
       'runtime/python/**',
       'runtime/hermes-build/**',
+      'runtime/oria-core-build/**',
       'docs/**/*.js',
       '.terminal-typecheck-*/**',
       '.hermes-import-test-*/**',

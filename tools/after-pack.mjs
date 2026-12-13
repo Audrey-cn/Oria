@@ -144,9 +144,10 @@ async function compactMessagingSdks({ pythonRoot, sitePackages, target, pythonMi
   // The copied runtime and regenerated caches have now passed both digest
   // checks. Compact the staging tree only and include the archives in its seal.
   const host = `${process.platform}-${process.arch}`;
+  const runDirectly = host === target || (host === 'darwin-arm64' && target === 'darwin-x64');
   const compiler = pythonRuntimeExecutable(
-    host === target ? pythonRoot : path.resolve('runtime/python', host, 'python'),
-    host,
+    runDirectly ? pythonRoot : path.resolve('runtime/python', host, 'python'),
+    runDirectly ? target : host,
     pythonMinor
   );
   await withOriaCoreVerificationIsolation((env) => {

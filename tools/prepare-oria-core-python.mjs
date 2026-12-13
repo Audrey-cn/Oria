@@ -347,10 +347,13 @@ export async function compileOriaCoreBytecode({
   const { pythonMinor, pythonVersionTuple } = pythonRuntimeIdentity(pythonVersion);
   const nativeTarget = `${process.platform}-${process.arch}`;
   assertTarget(nativeTarget);
-  const compilerRoot = target === nativeTarget ? runtimeRoot : nativeRuntimeRoot;
+  const canExecuteTargetDirectly =
+    target === nativeTarget || (nativeTarget === 'darwin-arm64' && target === 'darwin-x64');
+  const compilerTarget = canExecuteTargetDirectly ? target : nativeTarget;
+  const compilerRoot = canExecuteTargetDirectly ? runtimeRoot : nativeRuntimeRoot;
   const python = pythonRuntimeExecutable(
     path.join(compilerRoot, 'python'),
-    nativeTarget,
+    compilerTarget,
     pythonMinor
   );
   try {
@@ -691,6 +694,10 @@ export async function prepareOriaCorePython({ target, cacheDirectory }) {
       });
       dependencyBuildEnvironment.OPENSSL_DIR = openSslRoot;
       dependencyBuildEnvironment.OPENSSL_STATIC = '1';
+      // python-build-standalone bakes its build-host llvm-ar path into sysconfig.
+      // Point AR/RANLIB at macOS system tools so source-built wheels (e.g. brotlicffi) link cleanly.
+      dependencyBuildEnvironment.AR ||= '/usr/bin/ar';
+      dependencyBuildEnvironment.RANLIB ||= '/usr/bin/ranlib';
     }
     const sourceRoot = path.join(projectRoot, 'runtime/oria-engine');
     const overridesPath = path.join(stagingRoot, 'overrides.txt');

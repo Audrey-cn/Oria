@@ -88,6 +88,11 @@ describe('release attachment verification', () => {
 
   it.each([
     { platform: 'mac', manifest: 'latest-mac.yml', suffixes: ['arm64.zip', 'arm64.dmg'] },
+    {
+      platform: 'mac',
+      manifest: 'latest-mac.yml',
+      suffixes: ['x64.zip', 'arm64.zip', 'x64.dmg', 'arm64.dmg'],
+    },
     { platform: 'linux', manifest: 'latest-linux.yml', suffixes: ['x64.AppImage'] },
   ])(
     'stages $platform updater files and checks metadata version',

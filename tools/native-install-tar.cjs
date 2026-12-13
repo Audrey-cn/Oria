@@ -3,7 +3,7 @@
 const { createHash } = require('node:crypto');
 const { readFileSync, realpathSync } = require('node:fs');
 const { createRequire } = require('node:module');
-const { Duplex } = require('node:stream');
+const { PassThrough, Writable } = require('node:stream');
 const path = require('node:path');
 const process = require('node:process');
 
@@ -104,9 +104,56 @@ function adaptInstaller(entry) {
   tar.extract = (options, ...args) => {
     if (options.file != null || options.input != null || args.length)
       return extract(options, ...args);
-    return Duplex.from(async (input) => {
-      await extract({ ...options, input });
+    const input = new PassThrough();
+    const done = extract({ ...options, input });
+    // Avoid unhandledRejection if extraction fails before _final or destroy runs.
+    done.catch(() => {});
+    const sink = new Writable({
+      write(chunk, encoding, callback) {
+        if (input.destroyed) {
+          done.then(
+            () => callback(new Error('Archive extraction closed early')),
+            (err) => callback(err)
+          );
+          return;
+        }
+        if (input.write(chunk, encoding)) {
+          callback();
+          return;
+        }
+        const onDrain = () => {
+          input.off('close', onClose);
+          callback();
+        };
+        const onClose = () => {
+          input.off('drain', onDrain);
+          done.then(
+            () => callback(),
+            (err) => callback(err)
+          );
+        };
+        input.once('drain', onDrain);
+        input.once('close', onClose);
+      },
+      final(callback) {
+        input.end();
+        done.then(
+          () => callback(),
+          (err) => callback(err)
+        );
+      },
+      destroy(err, callback) {
+        input.destroy(err || undefined);
+        done.then(
+          () => callback(err),
+          (extractErr) => callback(err || extractErr)
+        );
+      },
     });
+    done.catch((err) => {
+      if (!sink.destroyed) sink.destroy(err);
+    });
+    return sink;
   };
 }
 

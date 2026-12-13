@@ -39,6 +39,16 @@ describe('locked native installation', () => {
         fs.unlinkSync(path.join(temp, 'header.h'));
         await tar.extract({ ...opts, file });
         assert.equal(fs.readFileSync(path.join(temp, 'header.h'), 'utf8'), 'verified');
+        fs.unlinkSync(path.join(temp, 'header.h'));
+        // Exercise the Web ReadableStream + Transform + Writable pipeline path used by node-gyp
+        // with a multi-chunk payload to ensure completion never hangs.
+        const largeText = 'header-line\\n'.repeat(20000);
+        fs.writeFileSync(path.join(temp, 'payload', 'large.h'), largeText);
+        const largeFile = path.join(temp, 'large.tgz');
+        await tar.create({ file: largeFile, cwd: temp, gzip: true }, ['payload/large.h']);
+        const webBody = Readable.toWeb(fs.createReadStream(largeFile, { highWaterMark: 1024 }));
+        await pipeline(webBody, tar.extract(opts));
+        assert.equal(fs.readFileSync(path.join(temp, 'large.h'), 'utf8'), largeText);
         await assert.rejects(pipeline(Readable.from([Buffer.from('malformed')]), tar.extract({ ...opts, strict: true })));
         console.log('verified');
       }

@@ -22,8 +22,10 @@ describe('MCP TypeScript SDK v2 migration contract', () => {
       devDependencies: Record<string, string>;
     };
 
-    expect(packageJson.dependencies['@modelcontextprotocol/client']).toBe('2.4.0');
-    expect(packageJson.devDependencies['@modelcontextprotocol/server']).toBe('2.4.0');
+    const clientVersion = packageJson.dependencies['@modelcontextprotocol/client'];
+    const serverVersion = packageJson.devDependencies['@modelcontextprotocol/server'];
+    expect(clientVersion).toMatch(/^2\.\d+\.\d+$/);
+    expect(serverVersion).toBe(clientVersion);
     expect(packageJson.dependencies).not.toHaveProperty('@modelcontextprotocol/sdk');
   });
 

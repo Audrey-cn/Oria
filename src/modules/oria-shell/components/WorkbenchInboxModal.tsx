@@ -1,12 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bell, FileText, MessageCircleQuestion, PackageCheck } from 'lucide-react';
 import type { WelcomePromptWorkspace } from '../../../features/usage-tracking';
-import {
-  BotGlassModal,
-  BotTaskQueuePanel,
-  type useBotShellMode,
-  type useBotTasks,
-} from '../../bot-shell';
+import { BotGlassModal, type useBotShellMode, type useBotTasks } from '../../bot-shell';
 import {
   buildInboxFollowUpPrompt,
   formatInboxRelativeTime,
@@ -44,6 +39,22 @@ const copy = {
     deliveryEyebrow: '待你签收',
     openThread: '前往原对话',
     openCompanion: '在伙伴中查看',
+    openGoalStage: '前往群目标处理',
+    openProposal: '前往伙伴查看详情',
+    approveStep: '批准一次',
+    rejectStep: '拒绝',
+    submitting: '正在提交…',
+    kindLabel: '操作类型',
+    scopeLabel: '作用范围',
+    grantLabel: '授权范围',
+    grantOnce: '仅执行当前一步',
+    currentSession: '当前会话',
+    stepProgress: (total: number) => `共 ${total} 步待确认（当前第 1 步）`,
+    highRiskNote: '此操作涉及较高风险，请核对目标路径与内容后再批准。',
+    stageOwnedNote: '该任务属于群组目标阶段，请前往伙伴面板的目标板按序处理。',
+    proposalNote: '该任务包含待审阅的执行提案，请前往伙伴对话查看完整上下文。',
+    staleError: '该审批已过期或已在其他窗口处理。',
+    failedError: '提交未完成，请重试。',
     acknowledge: '确认签收',
     sendToChat: '发送到对话继续处理',
     deliveryNote: '发送到对话仅预填摘要至下方输入框，不会擅自发送，并自动签收本条交付。',
@@ -65,6 +76,22 @@ const copy = {
     deliveryEyebrow: 'Ready to review',
     openThread: 'Open conversation',
     openCompanion: 'View in Companions',
+    openGoalStage: 'Open group goal stage',
+    openProposal: 'Review in Companions',
+    approveStep: 'Approve once',
+    rejectStep: 'Reject',
+    submitting: 'Submitting…',
+    kindLabel: 'Action',
+    scopeLabel: 'Scope',
+    grantLabel: 'Grant',
+    grantOnce: 'This step only',
+    currentSession: 'Current conversation',
+    stepProgress: (total: number) => `Step 1 of ${total} pending`,
+    highRiskNote: 'Higher-risk operation — double-check the target scope before approving.',
+    stageOwnedNote: 'This task belongs to a group goal stage. Review it in Companions.',
+    proposalNote: 'This task includes a pending proposal. Review the full context in Companions.',
+    staleError: 'This request already expired or was handled elsewhere.',
+    failedError: 'Could not submit your decision. Please try again.',
     acknowledge: 'Acknowledge',
     sendToChat: 'Continue in chat',
     deliveryNote:
@@ -76,6 +103,22 @@ const copy = {
     filterAria: 'Filter inbox',
   },
 } as const;
+
+function approvalActionKindLabel(kind: string | undefined, language: 'zh' | 'en'): string {
+  const zh = language === 'zh';
+  switch (kind) {
+    case 'write':
+      return zh ? '写入文件' : 'File write';
+    case 'command':
+      return zh ? '命令执行' : 'Command';
+    case 'file-delete':
+      return zh ? '文件删除' : 'File delete';
+    case 'network':
+      return zh ? '网络访问' : 'Network';
+    default:
+      return kind?.trim() || (zh ? '执行操作' : 'Action');
+  }
+}
 
 function itemIcon(item: WelcomeInboxItem) {
   if (item.kind === 'prompt') return MessageCircleQuestion;
@@ -110,7 +153,10 @@ export function WorkbenchInboxModal({
   const [mobilePane, setMobilePane] = useState<'list' | 'detail'>('detail');
   const [pendingSessionJumpId, setPendingSessionJumpId] = useState<string | null>(null);
   const [busyAckId, setBusyAckId] = useState<string | null>(null);
+  const [busyApprovalKey, setBusyApprovalKey] = useState<string | null>(null);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const spentApprovalKeyRef = useRef<string | null>(null);
 
   const confirmCount = useMemo(
     () => items.filter((item) => item.category === 'confirm').length,
@@ -151,6 +197,7 @@ export function WorkbenchInboxModal({
       setSelectedId(selected.id);
     }
     setPendingSessionJumpId(null);
+    setApprovalError(null);
   }, [selected, selectedId]);
 
   if (!selected) return null;
@@ -197,6 +244,54 @@ export function WorkbenchInboxModal({
     }
     onClose();
     onFillDraft(prompt, item.workspace);
+  };
+
+  const taskApprovalMeta = (() => {
+    if (selected.kind !== 'task-approval') return null;
+    const task = selected.task;
+    const stageOwned = Boolean(task.groupId && task.metadata?.goalId && task.metadata?.stageId);
+    const pendingApprovals = stageOwned
+      ? []
+      : task.approvals.filter((approval) => !approval.decision);
+    const activeApproval = pendingApprovals[0] ?? null;
+    const approvalKey = activeApproval ? `${task.id}:${activeApproval.id}` : null;
+    return { task, stageOwned, pendingApprovals, activeApproval, approvalKey };
+  })();
+
+  const handleResolveTaskApproval = async (decision: 'approved' | 'rejected') => {
+    if (!taskApprovalMeta?.activeApproval || !taskApprovalMeta.approvalKey) return;
+    const key = taskApprovalMeta.approvalKey;
+    if (spentApprovalKeyRef.current === key || busyApprovalKey) return;
+    spentApprovalKeyRef.current = key;
+    setBusyApprovalKey(key);
+    setApprovalError(null);
+    try {
+      const outcome =
+        decision === 'approved'
+          ? await ledger.resolveApproval(
+              taskApprovalMeta.task.id,
+              taskApprovalMeta.activeApproval.id,
+              'approved'
+            )
+          : await ledger.resolveApproval(
+              taskApprovalMeta.task.id,
+              taskApprovalMeta.activeApproval.id,
+              'rejected',
+              { onReject: 'pause' }
+            );
+      if (outcome === 'stale') {
+        setApprovalError(t.staleError);
+        void ledger.refresh();
+      } else if (outcome === 'failed' || outcome === 'unavailable') {
+        spentApprovalKeyRef.current = null;
+        setApprovalError(t.failedError);
+      }
+    } catch {
+      spentApprovalKeyRef.current = null;
+      setApprovalError(t.failedError);
+    } finally {
+      setBusyApprovalKey(null);
+    }
   };
 
   return (
@@ -310,16 +405,53 @@ export function WorkbenchInboxModal({
               />
             )}
 
-            {selected.kind === 'task-approval' && (
-              <BotTaskQueuePanel
-                controller={ledger}
-                language={language}
-                taskId={selected.task.id}
-                onJumpToTask={(task) => {
-                  onClose();
-                  onOpenBot({ botId: task.botId, groupId: task.groupId, drawerTab: 'tasks' });
-                }}
-              />
+            {selected.kind === 'task-approval' && taskApprovalMeta && (
+              <>
+                {selected.summary && <p className="wb-inbox-detail-summary">{selected.summary}</p>}
+                {taskApprovalMeta.activeApproval ? (
+                  <>
+                    <dl className="wb-inbox-kv-card">
+                      <div className="wb-inbox-kv-row">
+                        <dt>{t.kindLabel}</dt>
+                        <dd>
+                          {approvalActionKindLabel(taskApprovalMeta.activeApproval.kind, language)}
+                        </dd>
+                      </div>
+                      <div className="wb-inbox-kv-row">
+                        <dt>{t.scopeLabel}</dt>
+                        <dd className="wb-inbox-mono">
+                          {taskApprovalMeta.task.cwd?.trim() || t.currentSession}
+                        </dd>
+                      </div>
+                      <div className="wb-inbox-kv-row">
+                        <dt>{t.grantLabel}</dt>
+                        <dd>
+                          {taskApprovalMeta.pendingApprovals.length > 1
+                            ? t.stepProgress(taskApprovalMeta.pendingApprovals.length)
+                            : t.grantOnce}
+                        </dd>
+                      </div>
+                    </dl>
+                    {taskApprovalMeta.activeApproval.operation?.trim() && (
+                      <pre className="wb-inbox-code">
+                        <code>{taskApprovalMeta.activeApproval.operation.trim()}</code>
+                      </pre>
+                    )}
+                    {taskApprovalMeta.activeApproval.risk === 'high' && (
+                      <p className="wb-inbox-detail-note">{t.highRiskNote}</p>
+                    )}
+                  </>
+                ) : (
+                  <p className="wb-inbox-detail-note">
+                    {taskApprovalMeta.stageOwned ? t.stageOwnedNote : t.proposalNote}
+                  </p>
+                )}
+                {approvalError && (
+                  <p className="wb-inbox-error" role="alert">
+                    {approvalError}
+                  </p>
+                )}
+              </>
             )}
 
             {selected.kind === 'prompt' && (
@@ -400,6 +532,43 @@ export function WorkbenchInboxModal({
             )}
 
             <div className="wb-inbox-actions">
+              {selected.kind === 'task-approval' &&
+                taskApprovalMeta &&
+                (taskApprovalMeta.activeApproval ? (
+                  <>
+                    <button
+                      type="button"
+                      className="wb-inbox-btn wb-inbox-btn--secondary"
+                      disabled={Boolean(busyApprovalKey)}
+                      onClick={() => void handleResolveTaskApproval('rejected')}
+                    >
+                      {t.rejectStep}
+                    </button>
+                    <button
+                      type="button"
+                      className="wb-inbox-btn wb-inbox-btn--primary"
+                      disabled={Boolean(busyApprovalKey)}
+                      onClick={() => void handleResolveTaskApproval('approved')}
+                    >
+                      {busyApprovalKey ? t.submitting : t.approveStep}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="wb-inbox-btn wb-inbox-btn--primary"
+                    onClick={() => {
+                      onClose();
+                      onOpenBot({
+                        botId: taskApprovalMeta.task.botId,
+                        groupId: taskApprovalMeta.task.groupId,
+                        drawerTab: 'tasks',
+                      });
+                    }}
+                  >
+                    {taskApprovalMeta.stageOwned ? t.openGoalStage : t.openProposal}
+                  </button>
+                ))}
               {selected.kind === 'prompt' && (
                 <>
                   <button

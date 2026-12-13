@@ -463,6 +463,7 @@ describe('Workbench welcome', () => {
     const modal = screen.getByRole('dialog');
     expect(within(modal).getByRole('tab', { name: /All.*2/ })).toBeVisible();
     expect(within(modal).getByText('Save the build?')).toBeVisible();
+    expect(modal.querySelector('details')).toBeNull();
     expect(resolveApproval).not.toHaveBeenCalled();
     expect(acknowledge).not.toHaveBeenCalled();
 
@@ -478,6 +479,20 @@ describe('Workbench welcome', () => {
       expect.objectContaining({ workspacePath: '/repos/Atlas', workspaceName: 'Atlas' })
     );
     expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Re-open remaining single approval item and verify native "Approve once" resolves directly.
+    fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve once' })
+      );
+    });
+    expect(resolveApproval).toHaveBeenCalledExactlyOnceWith(
+      'overnight',
+      'approve-build',
+      'approved',
+      undefined
+    );
   });
   it('renders single-column adaptive modal for 1 item and supports bulk acknowledge for pure deliveries only', async () => {
     const deliveryA: BotTaskRecord = {

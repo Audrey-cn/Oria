@@ -770,7 +770,10 @@ vi.mock('../../src/modules/oria-shell/model/oriaCoreAgentWorkspace', () => ({
   ) => ({ sessions, projects, workflows }),
 }));
 
-vi.mock('../../src/modules/oria-shell/model/oriaCoreActivityAdapter', () => ({
+vi.mock('../../src/modules/oria-shell/model/oriaCoreActivityAdapter', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../src/modules/oria-shell/model/oriaCoreActivityAdapter')
+  >()),
   buildOriaCoreActivitySnapshot: () => ({
     runBlocks: [],
     threadView: null,
@@ -799,6 +802,7 @@ function deferred<T>() {
 
 describe('Hermes renderer-only new conversation shell', () => {
   let renderer: RenderedTree | undefined;
+  const defaultSessions = [...shellMocks.projection.sessions];
 
   beforeEach(() => {
     useAppStore.getState().setPendingLaunchTask(null);
@@ -814,7 +818,7 @@ describe('Hermes renderer-only new conversation shell', () => {
     shellMocks.headerLayerProps.current = null;
     shellMocks.loadMessageList.mockClear();
     shellMocks.projection.activeSessionId = 'durable-1';
-    shellMocks.projection.sessions = [shellMocks.projection.sessions[0]];
+    shellMocks.projection.sessions = [...defaultSessions];
     shellMocks.projectsController.projectTerminalTarget = null;
     shellMocks.workspaceTopologies.current = {};
     localStorage.removeItem('new-cc:right-panel-open-by-session:v1');
@@ -921,42 +925,159 @@ describe('Hermes renderer-only new conversation shell', () => {
     });
   }
 
-  it('offers a one-click return to Bot only while the inspected thread is active', async () => {
-    const inspectedSessionId = 'inspected-bot-session';
+  const inspectedSessionId = 'inspected-bot-session';
+  function seedInspectionSession() {
     shellMocks.projection.sessions.push({
       ...shellMocks.projection.sessions[0],
       sessionId: inspectedSessionId,
       storedSessionId: 'bot-stored',
       profile: 'alpha',
+      source: 'bot',
       title: 'Alpha task',
     });
-    shellMocks.chat.activateSession.mockResolvedValueOnce({ status: 'success' });
-    await renderShell();
-    expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
-    await act(async () => {
-      shellMocks.sidebarProps.current!.onOpenProjectTerminal(shellMocks.project);
-    });
-    expect(shellMocks.projectsController.projectTerminalTarget).not.toBeNull();
-
+  }
+  async function switchMode(mode: 'bots' | 'workbench') {
     const provider = vi.mocked(CodexSidebarModeProvider).mock.lastCall![0];
-    await act(async () => provider.modeToggle.props.onSelect('bots'));
+    await act(async () => provider.modeToggle.props.onSelect(mode));
+  }
+  async function inspectBot(sessionId = inspectedSessionId) {
     const bot = vi.mocked(BotShell).mock.lastCall![0];
-    await act(async () => bot.onInspectInWorkbench(inspectedSessionId));
+    await act(async () => bot.onInspectInWorkbench(sessionId));
+  }
+
+  it.each(['header', 'mode toggle'])(
+    'returns from inspection to the empty Workbench via the %s',
+    async (route) => {
+      seedInspectionSession();
+      shellMocks.projection.activeSessionId = null;
+      await renderShell();
+      await switchMode('bots');
+      await inspectBot();
+      expect(shellMocks.chat.activateSession).toHaveBeenCalledExactlyOnceWith(inspectedSessionId);
+      expect(shellMocks.headerLayerProps.current?.title).toBe('Alpha task');
+      expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeTypeOf('function');
+
+      if (route === 'header') {
+        await act(async () => shellMocks.headerLayerProps.current!.onReturnToBot());
+      } else {
+        await switchMode('bots');
+      }
+      expect(shellMocks.chat.enterNewConversationDraft).toHaveBeenCalledOnce();
+      await switchMode('workbench');
+      expect(shellMocks.projection.activeSessionId).toBeNull();
+      expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
+      expect(renderer!.root.findAllByProps({ 'data-workbench-welcome': true })).toHaveLength(1);
+    }
+  );
+
+  it.each(['one Bot', 'two Bots'])(
+    'restores the original Workbench session after inspecting %s',
+    async (inspections) => {
+      const inspectAnother = inspections === 'two Bots';
+      seedInspectionSession();
+      shellMocks.projection.sessions.push({
+        ...shellMocks.projection.sessions[1],
+        sessionId: 'other-bot-session',
+        storedSessionId: 'other-bot-stored',
+      });
+      await renderShell();
+      await act(async () =>
+        shellMocks.sidebarProps.current!.onOpenProjectTerminal(shellMocks.project)
+      );
+      expect(shellMocks.projectsController.projectTerminalTarget).not.toBeNull();
+      await switchMode('bots');
+      await inspectBot();
+      expect(shellMocks.projectsController.projectTerminalTarget).toBeNull();
+      if (inspectAnother) await inspectBot('other-bot-session');
+      expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeTypeOf('function');
+
+      await switchMode('bots');
+      expect(shellMocks.chat.activateSession.mock.calls).toEqual([
+        [inspectedSessionId],
+        ...(inspectAnother ? [['other-bot-session']] : []),
+        ['durable-1'],
+      ]);
+      expect(shellMocks.chat.enterNewConversationDraft).not.toHaveBeenCalled();
+      await switchMode('workbench');
+      expect(shellMocks.headerLayerProps.current?.threadId).toBe('durable-1');
+      expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
+    }
+  );
+
+  it.each(['deleted', 'bot-owned'])(
+    'opens Welcome when the previous Workbench session is %s',
+    async (reason) => {
+      seedInspectionSession();
+      await renderShell();
+      await switchMode('bots');
+      await inspectBot();
+      const botSession = shellMocks.projection.sessions[1];
+      shellMocks.projection.sessions =
+        reason === 'deleted'
+          ? [botSession]
+          : [{ ...shellMocks.projection.sessions[0], source: 'bot' }, botSession];
+
+      await switchMode('bots');
+      expect(shellMocks.chat.activateSession).toHaveBeenCalledExactlyOnceWith(inspectedSessionId);
+      expect(shellMocks.chat.enterNewConversationDraft).toHaveBeenCalledOnce();
+      await switchMode('workbench');
+      expect(shellMocks.projection.activeSessionId).toBeNull();
+      expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
+    }
+  );
+
+  it('keeps the new Workbench selection when the user navigates away from inspection', async () => {
+    seedInspectionSession();
+    shellMocks.projection.sessions.push({
+      ...shellMocks.projection.sessions[0],
+      sessionId: 'durable-2',
+      storedSessionId: 'stored-durable-2',
+    });
+    await renderShell();
+    await switchMode('bots');
+    await inspectBot();
+    await act(async () => shellMocks.sidebarProps.current!.onSelect('durable-2'));
+    expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
+    await switchMode('bots');
+    await switchMode('workbench');
+    expect(shellMocks.chat.activateSession.mock.calls).toEqual([
+      [inspectedSessionId],
+      ['durable-2'],
+    ]);
+    expect(shellMocks.chat.enterNewConversationDraft).not.toHaveBeenCalled();
+    expect(shellMocks.headerLayerProps.current?.threadId).toBe('durable-2');
+  });
+
+  it('keeps a new conversation opened from inspection when returning to Bots', async () => {
+    seedInspectionSession();
+    await renderShell();
+    await switchMode('bots');
+    await inspectBot();
+    await act(async () => shellMocks.sidebarProps.current!.onNew());
+    await switchMode('bots');
+    await switchMode('workbench');
     expect(shellMocks.chat.activateSession).toHaveBeenCalledExactlyOnceWith(inspectedSessionId);
-    expect(shellMocks.projectsController.projectTerminalTarget).toBeNull();
+    expect(shellMocks.chat.enterNewConversationDraft).toHaveBeenCalledOnce();
+    expect(shellMocks.projection.activeSessionId).toBeNull();
+    expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
+  });
+
+  it('unwinds inspection even before the active Bot session is projected', async () => {
+    seedInspectionSession();
+    shellMocks.projection.activeSessionId = null;
+    const pending = deferred<{ status: 'success' }>();
+    shellMocks.chat.activateSession.mockReturnValueOnce(pending.promise);
+    await renderShell();
+    await switchMode('bots');
+    await inspectBot();
+    expect(shellMocks.projection.activeSessionId).toBeNull();
     expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
 
-    shellMocks.projection.activeSessionId = inspectedSessionId;
-    await act(async () => renderer!.update(<OriaCoreChatShell />));
-    expect(shellMocks.headerLayerProps.current?.title).toBe('Alpha task');
-    const returnToBot = shellMocks.headerLayerProps.current?.onReturnToBot;
-    expect(returnToBot).toBeTypeOf('function');
-    await act(async () => returnToBot());
-    const returnedBot = vi.mocked(BotShell).mock.lastCall![0];
-
-    await act(async () => returnedBot.onSwitchToWorkbench());
-    shellMocks.projection.activeSessionId = 'durable-1';
-    await act(async () => renderer!.update(<OriaCoreChatShell />));
+    await switchMode('bots');
+    expect(shellMocks.chat.enterNewConversationDraft).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve({ status: 'success' }));
+    await switchMode('workbench');
+    expect(shellMocks.projection.activeSessionId).toBeNull();
     expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
   });
 
@@ -1561,6 +1682,8 @@ describe('Hermes renderer-only new conversation shell', () => {
       }
     );
     const createSession = vi.fn(() => createPending.promise);
+    const activateSession = vi.fn(async (_sessionId: string) => undefined);
+    const getHistory = vi.fn(async (_sessionId: string) => []);
     const submitPrompt = vi.fn(() => submitPending.promise);
     const closeSession = vi.fn(async () => undefined);
     const localStorage = {
@@ -1600,8 +1723,8 @@ describe('Hermes renderer-only new conversation shell', () => {
           })),
           onEvent: vi.fn(() => vi.fn()),
           onStatus: vi.fn(() => vi.fn()),
-          activateSession: vi.fn(async () => undefined),
-          getHistory: vi.fn(async () => []),
+          activateSession,
+          getHistory,
           listApprovals: vi.fn(async () => []),
           activateWorkspace: vi.fn(async () => ({ ok: true as const, cwd: '/repo/app' })),
           createSession,
@@ -1628,11 +1751,36 @@ describe('Hermes renderer-only new conversation shell', () => {
       submitPending,
       authoritativeList,
       listSessions,
+      activateSession,
+      getHistory,
       createSession,
       submitPrompt,
       closeSession,
     };
   }
+
+  it('supersedes a pending runtime activation when returning from Bot inspection', async () => {
+    shellMocks.useRealChat.current = true;
+    const api = installRealOriaCoreApi();
+    api.listSessions.mockResolvedValue([
+      { ...realExistingSession, sessionId: inspectedSessionId, profile: 'alpha', source: 'bot' },
+    ]);
+    const pending = deferred<undefined>();
+    api.activateSession.mockReturnValueOnce(pending.promise);
+    await renderShell();
+    expect(renderer!.root.findAllByProps({ 'data-workbench-welcome': true })).toHaveLength(1);
+    await switchMode('bots');
+    await inspectBot();
+    expect(api.activateSession).toHaveBeenCalledExactlyOnceWith(inspectedSessionId);
+    expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeTypeOf('function');
+
+    await switchMode('bots');
+    await act(async () => pending.resolve(undefined));
+    await switchMode('workbench');
+    expect(api.getHistory).not.toHaveBeenCalledWith(inspectedSessionId);
+    expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
+    expect(renderer!.root.findAllByProps({ 'data-workbench-welcome': true })).toHaveLength(1);
+  });
 
   it.each([
     ['global', () => shellMocks.sidebarProps.current!.onNew()],

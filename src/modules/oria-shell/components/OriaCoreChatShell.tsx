@@ -133,6 +133,7 @@ import {
 import { OriaCoreWorkspaceMutationContext } from '../hooks/oriaCoreWorkspaceMutationContext';
 import { WorkspaceBootContext, useWorkspaceBootReady } from '../model/workspaceBoot';
 import { isMainWorkspaceWindow } from '../../../shared/lib/workspaceWindow';
+import { botOwnedSessionIds } from '../../../shared/lib/sessionOwnership';
 import { useOriaCoreComposerDraft } from '../hooks/useOriaCoreComposerDraft';
 import { useOriaCoreChat } from '../hooks/useOriaCoreChat';
 import { useOriaCoreProfiles } from '../hooks/useOriaCoreProfiles';
@@ -334,6 +335,8 @@ function ChatShellContent() {
     );
   }, [memoryStarmapOpen]);
   const [inspectedBotSessionId, setInspectedBotSessionId] = useState<string | null>(null);
+  const inspectedBotSessionRef = useRef<string | null>(null);
+  const preInspectWorkbenchSessionRef = useRef<string | null>(null);
   const butterbarItems = useButterbarItems();
   const { isBotsMode, modeToggle, botsSurface, switchToBots, openBotTarget } = useBotShellMode(
     settings.language === 'zh' ? 'zh' : 'en',
@@ -342,6 +345,9 @@ function ChatShellContent() {
       prerenderBots: isMainWorkspaceWindow(),
       onOpenSettings: () => openSettings(),
       onInspectInWorkbench: (sessionId: string) => {
+        if (inspectedBotSessionRef.current === null)
+          preInspectWorkbenchSessionRef.current = projection.activeSessionId;
+        inspectedBotSessionRef.current = sessionId;
         setInspectedBotSessionId(sessionId);
         selectWorkbenchSession(sessionId);
       },
@@ -352,12 +358,6 @@ function ChatShellContent() {
       userName: settings.userName,
     }
   );
-  useEffect(() => {
-    // Activation is asynchronous: clear on navigation, not when Inspect is requested.
-    setInspectedBotSessionId((current) =>
-      current === projection.activeSessionId ? current : null
-    );
-  }, [projection.activeSessionId]);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const [draft, setDraft] = useOriaCoreComposerDraft(projection);
   const [referenceFocus, setReferenceFocus] = useState<{
@@ -1084,6 +1084,44 @@ function ChatShellContent() {
     composerIdentity,
     composerModelController,
   });
+  const restoreWorkbenchAfterInspection = useEffectEvent(
+    (restoreSessionId: string | null, inspectedSessionId: string) => {
+      if (
+        restoreSessionId !== null &&
+        restoreSessionId !== inspectedSessionId &&
+        projection.sessions.some((session) => session.sessionId === restoreSessionId) &&
+        !botOwnedSessionIds(projection.sessions).has(restoreSessionId)
+      ) {
+        selectWorkbenchSession(restoreSessionId);
+      } else {
+        markProfileHandoffSelectionIntent(null);
+        chat.enterNewConversationDraft();
+      }
+    }
+  );
+  const previousWorkbenchNavigation = useRef({ isBotsMode, sessionId: projection.activeSessionId });
+  useLayoutEffect(() => {
+    const previous = previousWorkbenchNavigation.current;
+    const activeSessionId = projection.activeSessionId;
+    previousWorkbenchNavigation.current = { isBotsMode, sessionId: activeSessionId };
+    const inspectedSessionId = inspectedBotSessionRef.current;
+    if (inspectedSessionId === null) return;
+
+    const returningToBots = isBotsMode && !previous.isBotsMode;
+    // Inspect can open Workbench before the new active session is projected.
+    const navigatedInWorkbench =
+      !previous.isBotsMode &&
+      activeSessionId !== previous.sessionId &&
+      activeSessionId !== inspectedSessionId;
+    if (!returningToBots && !navigatedInWorkbench) return;
+
+    const restoreSessionId = preInspectWorkbenchSessionRef.current;
+    inspectedBotSessionRef.current = null;
+    preInspectWorkbenchSessionRef.current = null;
+    setInspectedBotSessionId(null);
+    if (returningToBots && !navigatedInWorkbench)
+      restoreWorkbenchAfterInspection(restoreSessionId, inspectedSessionId);
+  }, [isBotsMode, projection.activeSessionId]);
   const handleNewChat = () => startNewConversationDraft({ origin: 'global' });
   const navigateHistory = (target: string | null | undefined) => {
     if (target) selectWorkbenchSession(target, { discardComposer: true });

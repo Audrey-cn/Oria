@@ -1587,24 +1587,53 @@ describe('hosted Bot groups', () => {
     expect(result.current.events.map((item) => item.seq)).toEqual([1]);
   });
 
-  it('rejects duplicate creation while the first room is pending', async () => {
-    const pending = deferred<Awaited<ReturnType<PublicOriaCoreGroupApi['createGroup']>>>();
-    api.createGroup.mockReturnValueOnce(pending.promise);
+  it('creates groups in FIFO order after the preceding room finishes context setup', async () => {
+    const first = deferred<Awaited<ReturnType<PublicOriaCoreGroupApi['createGroup']>>>();
+    const second = deferred<Awaited<ReturnType<PublicOriaCoreGroupApi['createGroup']>>>();
+    const context = deferred<void>();
+    const updateContext = api.updateGroupContext.getMockImplementation()!;
+    api.createGroup.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    api.updateGroupContext.mockImplementationOnce(async (input) => {
+      await context.promise;
+      return updateContext(input);
+    });
     const { result } = renderHook(() => useBotGroups());
     await settle();
-    let creation!: Promise<boolean>;
-    act(() => {
-      creation = result.current.createGroupRoom({ name: 'Team', members });
+    const firstCreated = vi.fn();
+    const secondCreated = vi.fn();
+    let firstCreation!: Promise<boolean>;
+    let secondCreation!: Promise<boolean>;
+    await act(async () => {
+      firstCreation = result.current.createGroupRoom(
+        { name: 'First', members },
+        { select: false, onCreated: firstCreated }
+      );
+      secondCreation = result.current.createGroupRoom(
+        { name: 'Second', members },
+        { select: false, onCreated: secondCreated }
+      );
     });
     expect(result.current.creating).toBe(true);
-    await act(async () => {
-      expect(await result.current.createGroupRoom({ name: 'Team', members })).toBe(false);
-    });
-    await act(async () => {
-      pending.resolve({ room: room('created') });
-      expect(await creation).toBe(true);
-    });
+    expect(api.createGroup).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'First' })
+    );
+    await act(async () => first.resolve({ room: room('first') }));
+    expect(api.updateGroupContext).toHaveBeenCalledWith(
+      expect.objectContaining({ room_id: 'first' })
+    );
     expect(api.createGroup).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      context.resolve();
+      expect(await firstCreation).toBe(true);
+    });
+    expect(firstCreated).toHaveBeenCalledExactlyOnceWith(room('first'));
+    expect(api.createGroup).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'Second' }));
+    expect(result.current.creating).toBe(true);
+    await act(async () => {
+      second.resolve({ room: room('second') });
+      expect(await secondCreation).toBe(true);
+    });
+    expect(secondCreated).toHaveBeenCalledExactlyOnceWith(room('second'));
     expect(result.current.creating).toBe(false);
   });
 

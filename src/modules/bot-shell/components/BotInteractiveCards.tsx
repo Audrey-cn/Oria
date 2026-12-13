@@ -171,7 +171,7 @@ export function BotDraftCard({
     null
   );
   const created = receipt?.kind === 'bot' ? receipt : localCreated;
-  const busy = pending || c.creating;
+  const busy = pending;
   const catalog = c.modelState.catalog;
   const providers = catalog?.providers.filter((provider) => provider.available) ?? [];
   const models = providers.flatMap((provider) => provider.models);
@@ -193,7 +193,7 @@ export function BotDraftCard({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pendingRef.current || busy || awaitingCatalog || !c.canCreateBot || created) return;
+    if (pendingRef.current || awaitingCatalog || !c.canCreateBot || created) return;
     setAttempted(true);
     if (!displayName.trim()) {
       setError(zh ? '请输入显示名称。' : 'Enter a display name.');
@@ -402,12 +402,11 @@ export function GroupDraftCard({
         : zh
           ? '尚未提供服务'
           : 'Not served';
-  const busy = pending || c.creating;
+  const busy = pending;
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (
       pendingRef.current ||
-      c.creating ||
       !c.available ||
       created ||
       !name.trim() ||

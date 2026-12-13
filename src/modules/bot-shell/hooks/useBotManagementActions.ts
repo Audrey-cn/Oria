@@ -86,20 +86,27 @@ export function useBotManagementActions({
   deletingProfiles,
   clearDeletedBotState,
 }: BotManagementActionsOptions) {
-  const [creating, setCreating] = useState(false);
-  const creatingRef = useRef(false);
+  const [creatingEpoch, setCreatingEpoch] = useState<number | null>(null);
+  const createQueueRef = useRef<Promise<void> | null>(null);
+  const activeCreateCountRef = useRef(0);
 
   const createBot = useCallback<BotShellController['createBot']>(
     async (input, options) => {
       const value = typeof input === 'string' ? { name: input } : input;
       const createProfile = runtime?.createProfile ?? api?.createProfile;
-      if (!createProfile || creatingRef.current || !value.name.trim()) return false;
-      creatingRef.current = true;
-      setCreating(true);
-      setError(null);
+      if (!createProfile || !value.name.trim()) return false;
       const epoch = lifetime.current;
+      if (!current(epoch)) return false;
       const selection = selectionGeneration.current;
+      const previous = createQueueRef.current;
+      const finished = Promise.withResolvers<void>();
+      createQueueRef.current = finished.promise;
+      activeCreateCountRef.current += 1;
+      setCreatingEpoch(epoch);
       try {
+        if (previous) await previous;
+        if (!current(epoch)) return false;
+        setError(null);
         const created = await createProfile({
           name: value.name.trim(),
           cloneSource: { kind: 'none' },
@@ -143,8 +150,11 @@ export function useBotManagementActions({
         setError(message);
         return false;
       } finally {
-        creatingRef.current = false;
-        if (current(epoch)) setCreating(false);
+        activeCreateCountRef.current -= 1;
+        const creating = activeCreateCountRef.current > 0;
+        if (!creating) createQueueRef.current = null;
+        finished.resolve();
+        if (current(epoch)) setCreatingEpoch(creating ? epoch : null);
       }
     },
     [
@@ -262,6 +272,7 @@ export function useBotManagementActions({
     [current, invalidateInfo, languageRef, lifetime, selectedProfile, setError]
   );
 
+  const creating = creatingEpoch !== null && current(creatingEpoch);
   return { createBot, deleteBot, toggleRoutine, creating };
 }
 

@@ -1019,6 +1019,59 @@ describe('standalone Bot Shell', () => {
     expect(result.current.allCards.length).toBeGreaterThan(0);
     expect(result.current.error).toBeNull();
   });
+  it.each(['succeeds', 'fails'])(
+    'serializes profile creation when the first request %s',
+    async (firstResult) => {
+      const fails = firstResult === 'fails';
+      const first = Promise.withResolvers<ReturnType<typeof profile>>();
+      const second = deferred<ReturnType<typeof profile>>();
+      const createProfile = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      Object.assign(window.electronAPI, { oriaCoreRuntime: { createProfile } });
+      const { result } = renderHook(() => useBotShell());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      const onFirstCreated = vi.fn();
+      const onSecondCreated = vi.fn();
+      let firstOutcome!: Promise<boolean | Error>;
+      let secondOutcome!: Promise<boolean>;
+      await act(async () => {
+        firstOutcome = result.current
+          .createBot('first', { select: false, throwOnError: true, onCreated: onFirstCreated })
+          .catch((error: Error) => error);
+        secondOutcome = result.current.createBot('second', {
+          select: false,
+          onCreated: onSecondCreated,
+        });
+      });
+      expect(result.current.creating).toBe(true);
+      expect(createProfile).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ name: 'first' })
+      );
+
+      await act(async () => {
+        if (fails) first.reject(new Error('Profile service unavailable'));
+        else first.resolve(profile('First', 'first'));
+        const outcome = await firstOutcome;
+        if (fails)
+          expect(outcome).toEqual(new Error('Something went wrong. Try again or run diagnostics.'));
+        else expect(outcome).toBe(true);
+      });
+      expect(createProfile).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'second' }));
+      expect(result.current.creating).toBe(true);
+      if (fails) expect(onFirstCreated).not.toHaveBeenCalled();
+      else expect(onFirstCreated).toHaveBeenCalledExactlyOnceWith('first');
+
+      await act(async () => {
+        second.resolve(profile('Second', 'second'));
+        expect(await secondOutcome).toBe(true);
+      });
+      expect(onSecondCreated).toHaveBeenCalledExactlyOnceWith('second');
+      expect(result.current.creating).toBe(false);
+    }
+  );
+
   it('creates through Track 1 with full profile details and persists the Unicode identity', async () => {
     const createProfile = vi.fn(async () => profile('unicode-bot', 'unicode-bot'));
     Object.assign(window.electronAPI, { oriaCoreRuntime: { createProfile } });

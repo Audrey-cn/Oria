@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -275,6 +276,66 @@ it('suppresses both creation cards for a sub-Bot and submits both through the Ch
 });
 
 describe('Bot draft card', () => {
+  it('shows progress and receipts only on the drafts the user submits', async () => {
+    const first = Promise.withResolvers<string>();
+    const second = Promise.withResolvers<string>();
+    const createBot = vi.fn<BotShellController['createBot']>();
+    const selectProfile = vi.fn();
+    function Drafts() {
+      const [outstanding, setOutstanding] = useState(0);
+      const controller = botController({
+        creating: outstanding > 0,
+        selectProfile,
+        createBot: async (input, options) => {
+          setOutstanding((count) => count + 1);
+          try {
+            return await createBot(input, options);
+          } finally {
+            setOutstanding((count) => count - 1);
+          }
+        },
+      });
+      return ['Writer', 'Researcher', 'Reviewer'].map((name) => (
+        <div key={name} aria-label={name}>
+          <BotDraftCard language="zh" draft={{ displayName: name }} controller={controller} />
+        </div>
+      ));
+    }
+    createBot
+      .mockImplementationOnce(async (_input, options) => {
+        options?.onCreated?.(await first.promise);
+        return true;
+      })
+      .mockImplementationOnce(async (_input, options) => {
+        options?.onCreated?.(await second.promise);
+        return true;
+      });
+    render(<Drafts />);
+    const writer = within(screen.getByLabelText('Writer'));
+    const researcher = within(screen.getByLabelText('Researcher'));
+    const reviewer = within(screen.getByLabelText('Reviewer'));
+    const confirm = (draft: typeof writer) => draft.getByRole('button', { name: '确认创建' });
+    const creating = (draft: typeof writer) => draft.getByRole('button', { name: '正在创建…' });
+
+    fireEvent.click(confirm(writer));
+    expect(creating(writer)).toBeDisabled();
+    expect(confirm(researcher)).toBeEnabled();
+    expect(confirm(reviewer)).toBeEnabled();
+    fireEvent.click(confirm(researcher));
+    expect(creating(researcher)).toBeDisabled();
+    expect(createBot).toHaveBeenCalledTimes(2);
+
+    await act(async () => first.resolve('writer-created'));
+    expect(writer.getByText('已创建伙伴')).toBeVisible();
+    expect(creating(researcher)).toBeDisabled();
+    await act(async () => second.resolve('researcher-created'));
+    expect(researcher.getByText('已创建伙伴')).toBeVisible();
+    expect(confirm(reviewer)).toBeEnabled();
+    fireEvent.click(writer.getByRole('button', { name: '前往对话' }));
+    fireEvent.click(researcher.getByRole('button', { name: '前往对话' }));
+    expect(selectProfile.mock.calls).toEqual([['writer-created'], ['researcher-created']]);
+  });
+
   it('keeps the edited identity and derived handle when returning to a remounted draft', () => {
     const c = botController();
     const pane = (visible: boolean) => (
@@ -414,6 +475,52 @@ describe('Bot draft card', () => {
 });
 
 describe('Group draft card', () => {
+  it('keeps a sibling draft enabled while another group is being created', async () => {
+    const first = Promise.withResolvers<boolean>();
+    const second = Promise.withResolvers<boolean>();
+    const createGroupRoom = vi
+      .fn<BotGroupsController['createGroupRoom']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    function Drafts() {
+      const [creating, setCreating] = useState(false);
+      const controller = groupController({
+        creating,
+        createGroupRoom: (input, options) => {
+          setCreating(true);
+          return createGroupRoom(input, options);
+        },
+      });
+      return ['Studio', 'Editorial'].map((name) => (
+        <div key={name} aria-label={name}>
+          <GroupDraftCard
+            language="zh"
+            draft={{ name, members: ['chief', 'writer'] }}
+            controller={controller}
+            cards={cards}
+          />
+        </div>
+      ));
+    }
+    render(<Drafts />);
+    const studio = within(screen.getByLabelText('Studio'));
+    const editorial = within(screen.getByLabelText('Editorial'));
+
+    fireEvent.click(studio.getByRole('button', { name: '创建群聊' }));
+    expect(studio.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+    const createEditorial = editorial.getByRole('button', { name: '创建群聊' });
+    expect(createEditorial).toBeEnabled();
+    fireEvent.click(createEditorial);
+    expect(editorial.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+    expect(createGroupRoom).toHaveBeenCalledTimes(2);
+
+    await act(async () => first.resolve(true));
+    expect(studio.getByText('已创建群聊')).toBeVisible();
+    expect(editorial.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+    await act(async () => second.resolve(true));
+    expect(editorial.getByText('已创建群聊')).toBeVisible();
+  });
+
   it('keeps edited group fields, members, routing and lead after a pane remount', () => {
     const c = groupController();
     const pane = (visible: boolean) => (

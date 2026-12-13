@@ -71,7 +71,12 @@ export interface BotGroupsController {
     input: BotGroupCreateInput,
     options?: { select?: boolean; onCreated?: (room: BotGroupRoom) => void }
   ) => Promise<boolean>;
-  sendMessage: (text: string, threadId?: string, roomId?: string, eventId?: string) => Promise<boolean>;
+  sendMessage: (
+    text: string,
+    threadId?: string,
+    roomId?: string,
+    eventId?: string
+  ) => Promise<boolean>;
   stopRoom: (roomId?: string) => Promise<boolean>;
   retryTask: (task: BotGroupTask) => Promise<boolean>;
   discardTask: (task: BotGroupTask) => Promise<boolean>;
@@ -186,7 +191,7 @@ export function useBotGroups(
   const snapshotsRef = useRef<Record<string, RoomSnapshot>>({});
   const [listLoading, setListLoading] = useState(!!api?.listGroups);
   const [listError, setListError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creatingEpoch, setCreatingEpoch] = useState<number | null>(null);
   const [, setGoalRevision] = useState(0);
   const goals = useRef(new Map<string, GroupGoalRecord | null>());
   const goalConflicts = useRef(new Set<string>());
@@ -199,13 +204,15 @@ export function useBotGroups(
   const capabilitiesVersion = useRef(0);
   const roomVersions = useRef<Record<string, number>>({});
   const listReady = useRef(false);
-  const creatingRef = useRef(false);
+  const createQueueRef = useRef<Promise<void> | null>(null);
+  const activeCreateCountRef = useRef(0);
   const actions = useRef(new Map<string, { kind: string; token: symbol }>());
   // A list can briefly lag a successful create or disband response.
   const localRooms = useRef(new Map<string, BotGroupRoom>());
   const disbanded = useRef(new Set<string>());
   const resumePolling = useRef(new Map<string, () => void>());
   const current = useCallback((epoch: number) => mounted.current && lifetime.current === epoch, []);
+  const creating = creatingEpoch !== null && current(creatingEpoch);
   const getGoal = useCallback((id: string) => {
     if (!goals.current.has(id)) goals.current.set(id, readGroupGoal(id));
     return goals.current.get(id) ?? null;
@@ -800,7 +807,7 @@ export function useBotGroups(
         !api?.listGroups ||
         !listReady.current ||
         !mounted.current ||
-        creatingRef.current ||
+        activeCreateCountRef.current > 0 ||
         actions.current.has(id) ||
         disbanded.current.has(id)
       )
@@ -877,19 +884,23 @@ export function useBotGroups(
         !api?.createGroup ||
         !listReady.current ||
         !mounted.current ||
-        creatingRef.current ||
         !input.name.trim() ||
         !input.members.length
       )
         return false;
       const epoch = lifetime.current;
       const selection = selectionVersion.current;
-      creatingRef.current = true;
-      setCreating(true);
-      setListError(null);
-      listVersion.current += 1;
-      setListLoading(false);
+      const previous = createQueueRef.current;
+      const finished = Promise.withResolvers<void>();
+      createQueueRef.current = finished.promise;
+      activeCreateCountRef.current += 1;
+      setCreatingEpoch(epoch);
       try {
+        if (previous) await previous;
+        if (!current(epoch)) return false;
+        setListError(null);
+        listVersion.current += 1;
+        setListLoading(false);
         const { room } = await api.createGroup({
           room_id: newId(),
           name: input.name.trim(),
@@ -932,8 +943,11 @@ export function useBotGroups(
         if (current(epoch)) setListError(formatBotUserError(cause, languageRef.current));
         return false;
       } finally {
-        creatingRef.current = false;
-        if (current(epoch)) setCreating(false);
+        activeCreateCountRef.current -= 1;
+        const creating = activeCreateCountRef.current > 0;
+        if (!creating) createQueueRef.current = null;
+        finished.resolve();
+        if (current(epoch)) setCreatingEpoch(creating ? epoch : null);
       }
     },
     [api, current, loadList, loadRoom, roomError, selectGroup, upsertRoom]

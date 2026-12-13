@@ -1,0 +1,21 @@
+manifest_version: 1
+name: wecom
+description: "Look up document metadata by ID using a corporate app with document permission."
+source: https://developer.work.weixin.qq.com/
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "wecom"]
+  env:
+    WECOM_ACCESS_TOKEN: "${WECOM_ACCESS_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: WECOM_ACCESS_TOKEN
+      prompt: "WECOM ACCESS TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["wecom", "企业微信", "企微", "微信", "WeChat", "Work"]

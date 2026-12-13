@@ -1,0 +1,21 @@
+manifest_version: 1
+name: weibo
+description: "Read the authorized home timeline via the Weibo API."
+source: https://open.weibo.com/wiki/2/statuses/home_timeline
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "weibo"]
+  env:
+    WEIBO_ACCESS_TOKEN: "${WEIBO_ACCESS_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: WEIBO_ACCESS_TOKEN
+      prompt: "WEIBO ACCESS TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["weibo", "新浪微博"]

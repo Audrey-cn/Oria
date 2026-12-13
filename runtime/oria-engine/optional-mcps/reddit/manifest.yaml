@@ -1,0 +1,25 @@
+manifest_version: 1
+name: reddit
+description: "Browse subreddit posts using an approved app with read permission."
+source: https://www.reddit.com/dev/api/
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "reddit"]
+  env:
+    REDDIT_USERNAME: "${REDDIT_USERNAME}"
+    REDDIT_ACCESS_TOKEN: "${REDDIT_ACCESS_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: REDDIT_USERNAME
+      prompt: "Reddit app owner username"
+      secret: false
+    - name: REDDIT_ACCESS_TOKEN
+      prompt: "REDDIT ACCESS TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["reddit", "社区"]

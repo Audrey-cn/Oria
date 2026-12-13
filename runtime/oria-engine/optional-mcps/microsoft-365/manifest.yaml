@@ -1,0 +1,21 @@
+manifest_version: 1
+name: microsoft-365
+description: "Read inbox and event summaries with Graph delegated Mail.ReadBasic and Calendars.ReadBasic."
+source: https://learn.microsoft.com/graph/api/user-list-messages
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "microsoft-365"]
+  env:
+    M365_GRAPH_ACCESS_TOKEN: "${M365_GRAPH_ACCESS_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: M365_GRAPH_ACCESS_TOKEN
+      prompt: "M365 GRAPH ACCESS TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["microsoft-365", "Outlook", "Microsoft", "365", "Office", "邮箱", "日历"]

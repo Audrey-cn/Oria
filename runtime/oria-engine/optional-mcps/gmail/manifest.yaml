@@ -1,0 +1,47 @@
+manifest_version: 1
+name: gmail
+description: Search Gmail conversations and read messages, labels and drafts.
+source: https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server
+
+transport:
+  type: http
+  url: https://gmailmcp.googleapis.com/mcp/v1
+
+auth:
+  type: oauth
+  # Keep the pair in the same profile's credential store so other Workspace
+  # entries can reuse the application. Each service needs its own consent.
+  env:
+    - name: GOOGLE_WORKSPACE_MCP_CLIENT_ID
+      prompt: Google Workspace AI agent OAuth client ID
+      secret: true
+    - name: GOOGLE_WORKSPACE_MCP_CLIENT_SECRET
+      prompt: Google Workspace AI agent OAuth client secret
+  scopes:
+    - https://www.googleapis.com/auth/gmail.readonly
+  oauth:
+    client_id: "${GOOGLE_WORKSPACE_MCP_CLIENT_ID}"
+    client_secret: "${GOOGLE_WORKSPACE_MCP_CLIENT_SECRET}"
+    redirect_host: 127.0.0.1
+    redirect_port: 27891
+    scope: https://www.googleapis.com/auth/gmail.readonly
+
+tools:
+  default_enabled:
+    - search_threads
+    - get_thread
+    - get_message
+    - list_labels
+    - list_drafts
+    - get_draft
+
+suggest:
+  keywords: [gmail]
+  hosts: [mail.google.com]
+
+post_install: |
+  Enable the Gmail API and its MCP API in Google Cloud. In Google
+  Auth Platform, select "Use this client for an AI-powered agent" for a
+  Web application and register http://127.0.0.1:27891/callback exactly.
+  Authorize read access on this computer. The Workspace app credentials
+  can be reused for other services in this profile.

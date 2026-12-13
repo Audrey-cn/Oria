@@ -3,6 +3,7 @@ import { ToolStormBreaker } from '@oria/agent-core';
 import { profileSecretVault, profileEnvPath } from './profile-secret-vault';
 import { profileVaultMethods } from './profile-vault-methods';
 import type { SecretVaultService } from '../secret-vault/service';
+import { retainRpeRuntime } from '../rpe-workflow/component-activity';
 import { beginDreamSensitiveTurn } from '../memory/dream-scheduler';
 import { redactVaultOutput } from './vault-output';
 import { VaultOutputStreams } from './vault-output-streams';
@@ -470,7 +471,12 @@ export function registerOriaCoreGatewayEvents({
         !dreamTurns.has(event.session_id) ||
         dreamTurns.get(event.session_id)?.generation !== event.execution_generation
       ) {
-        const end = beginDreamSensitiveTurn();
+        const endIdle = beginDreamSensitiveTurn();
+        const release = retainRpeRuntime();
+        const end = () => {
+          release();
+          endIdle();
+        };
         endDreamTurn(event.session_id);
         dreamTurns.set(event.session_id, { generation: event.execution_generation, end });
       }

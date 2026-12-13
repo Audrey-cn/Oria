@@ -209,6 +209,8 @@ export function McpPanel({
   onClose(): void;
   mode?: 'dialog' | 'embedded';
 }) {
+  const profile = controller.mcpProfile ?? null;
+  const cancellationTarget = (flowId: string) => (profile ? { profile, flowId } : flowId);
   const [authFlows, setAuthFlows] = useState<Record<string, OriaCoreMcpOAuthState>>({});
   const authRequests = useRef(new Map<string, AbortController>());
   useEffect(() => {
@@ -242,7 +244,7 @@ export function McpPanel({
     try {
       if (flow) {
         try {
-          flow = await api.getMcpOAuthFlow({ profile: null, flowId: flow.flowId });
+          flow = await api.getMcpOAuthFlow({ profile, flowId: flow.flowId });
         } catch (cause) {
           if (
             !/expired|not found|\b404\b/i.test(
@@ -254,7 +256,7 @@ export function McpPanel({
         }
       }
       if (signal.aborted) return;
-      if (!flow || flow.status === 'error') flow = await api.authMcpServer({ profile: null, name });
+      if (!flow || flow.status === 'error') flow = await api.authMcpServer({ profile, name });
       if (signal.aborted) return;
       let browserOpened = false;
       let pollFailures = 0;
@@ -274,7 +276,7 @@ export function McpPanel({
         await new Promise<void>((resolve) => window.setTimeout(resolve, MCP_OAUTH_POLL_MS));
         if (signal.aborted) return;
         try {
-          flow = await api.getMcpOAuthFlow({ profile: null, flowId: flow.flowId });
+          flow = await api.getMcpOAuthFlow({ profile, flowId: flow.flowId });
           pollFailures = 0;
         } catch (cause) {
           if (++pollFailures >= MCP_OAUTH_MAX_CONSECUTIVE_FAILURES) throw cause;
@@ -291,7 +293,9 @@ export function McpPanel({
       if (authRequests.current.get(name) === request) {
         authRequests.current.delete(name);
       } else if (signal.aborted && flow && !authRequests.current.has(name)) {
-        await window.electronAPI?.connectors?.cancelMcpOAuthFlow?.(flow.flowId).catch(() => {});
+        await window.electronAPI?.connectors
+          ?.cancelMcpOAuthFlow?.(cancellationTarget(flow.flowId))
+          .catch(() => {});
       }
     }
   };
@@ -307,7 +311,7 @@ export function McpPanel({
     };
     update({ flow, starting: true, polling: false, error: null });
     try {
-      await cancel(flow.flowId);
+      await cancel(cancellationTarget(flow.flowId));
       update({ flow: null, starting: false, polling: false, error: null });
     } catch (cause) {
       update({

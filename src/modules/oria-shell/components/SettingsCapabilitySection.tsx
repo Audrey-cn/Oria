@@ -59,7 +59,13 @@ export function SettingsCapabilitySection({
 
   if (hub === 'mcp') {
     return (
-      <McpPanel mode="embedded" controller={controller} language={language} onClose={() => {}} />
+      <McpPanel
+        key={controller.mcpProfile ?? ''}
+        mode="embedded"
+        controller={controller}
+        language={language}
+        onClose={() => {}}
+      />
     );
   }
   if (hub === 'cron') {

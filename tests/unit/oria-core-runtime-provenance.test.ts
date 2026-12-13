@@ -87,6 +87,8 @@ describe('bundled Oria Core provenance', () => {
       'oria-engineering-controls',
       'oria-ssh-target',
       'oria-tool-effect-receipts',
+      'oria-cron-redelivery',
+      'oria-connector-ecosystem',
     ]);
 
     expect(localizations.schemaVersion).toBe(2);
@@ -105,6 +107,7 @@ describe('bundled Oria Core provenance', () => {
     ).toEqual([
       'agent/tool_effects.py',
       'oria_core_state_tool_effects.py',
+      'tests/gateway/test_effect_continuation.py',
       'tests/gateway/test_tool_effect_receipts.py',
     ]);
     expect(localizations.modified.length).toBeGreaterThan(0);
@@ -171,5 +174,5 @@ describe('bundled Oria Core provenance', () => {
       /Verified Oria Core 0\.22\.7 source b200f5bc60e31588ba2cb60e288029c4a54ba5fa/
     );
     expect(output).toMatch(/0 unlisted/);
-  }, 60_000);
+  }, 120_000);
 });

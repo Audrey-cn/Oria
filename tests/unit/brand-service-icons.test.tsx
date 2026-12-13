@@ -69,7 +69,7 @@ afterEach(cleanup);
 
 describe('shared service brand marks', () => {
   it('renders an SVG for each storefront icon key and resolves its display name', () => {
-    expect(CONNECTOR_STOREFRONT).toHaveLength(28);
+    expect(CONNECTOR_STOREFRONT).toHaveLength(30);
     for (const item of CONNECTOR_STOREFRONT) {
       const brand = item.id === 'chrome-devtools' ? 'chrome' : item.iconKey;
       expectBrandMark(

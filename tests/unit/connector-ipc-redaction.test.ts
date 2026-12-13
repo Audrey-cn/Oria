@@ -146,6 +146,28 @@ describe('connector snapshot IPC boundary', () => {
       await expect(
         harness.handlers.get('connector:load-registry-sources')!(event, [])
       ).rejects.toThrow('Main window access required.');
+      await expect(
+        harness.handlers.get('connector:discover-local-sources')!(event, ['codex'])
+      ).rejects.toThrow('Main window access required.');
+      await expect(harness.handlers.get('connector:check-codex-apps')!(event)).rejects.toThrow(
+        'Main window access required.'
+      );
+    }
+  });
+
+  it('rejects discovery paths and unknown sources before opening application files', async () => {
+    const { registerConnectorIpc } = await import('@electron/modules/connectors/ipc');
+    registerConnectorIpc({ getSnapshot: () => undefined, subscribe: () => () => undefined });
+    for (const input of [
+      [],
+      ['../private'],
+      ['codex', 'external'],
+      { path: '/etc' },
+      Array(8).fill('codex'),
+    ]) {
+      await expect(
+        harness.handlers.get('connector:discover-local-sources')!(mainEvent, input)
+      ).rejects.toThrow('Invalid connector source selection.');
     }
   });
 
@@ -476,6 +498,8 @@ describe('connector snapshot IPC boundary', () => {
 
     expect(Object.keys(api).sort()).toEqual([
       'cancelMcpOAuthFlow',
+      'checkCodexApps',
+      'discoverLocalSources',
       'getDisabledTools',
       'getHookAudit',
       'getSnapshot',

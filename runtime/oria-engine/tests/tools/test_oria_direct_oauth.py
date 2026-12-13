@@ -1,0 +1,269 @@
+"""Drive the bundled OAuth clients through the real SDK with an offline HTTP peer."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import socket
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from oria_core_cli import mcp_catalog
+from oria_core_cli.mcp_config import _resolve_mcp_server_config
+from tools import mcp_oauth, mcp_oauth_manager
+from tools.mcp_dashboard_oauth import DashboardOAuthFlow, dashboard_oauth_flow
+from tools.mcp_tool import sdk_httpx
+
+
+GOOGLE = {
+    "gmail": ("gmail", "gmail.readonly", "search_threads"),
+    "google-calendar": ("calendar", "calendar.calendarlist.readonly calendar.events.readonly calendar.events.freebusy",
+                        "list_events"),
+    "google-drive": ("drive", "drive.readonly", "search_files"),
+    "google-docs": ("docs", "documents.readonly", "read_doc"),
+    "google-sheets": ("sheets", "spreadsheets.readonly", "get_values"),
+}
+GOOGLE_ID = "GOOGLE_WORKSPACE_MCP_CLIENT_ID"
+GOOGLE_SECRET = "GOOGLE_WORKSPACE_MCP_CLIENT_SECRET"
+OAUTH_CLIENT = {GOOGLE_ID: "fixture-id", GOOGLE_SECRET: "fixture-secret"}
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    monkeypatch.delenv("ORIA_CORE_OPTIONAL_MCPS", raising=False)
+    mcp_oauth_manager.reset_manager_for_tests()
+    yield
+    mcp_oauth_manager.reset_manager_for_tests()
+
+
+def _config(name, home):
+    from agent.secret_scope import reset_secret_scope, set_secret_scope
+
+    entry = mcp_catalog.get_entry(name)
+    assert entry.auth.type == "oauth" and entry.install is None
+    assert entry.transport.type == "http" and not entry.transport.command
+    cfg = mcp_catalog.card_install_config(entry)
+    assert cfg["oauth"]["scope"].split() == entry.auth.scopes
+    env = {spec.name: ("fixture-secret" if spec.name.endswith("_SECRET") else "fixture-id")
+           for spec in entry.auth.env}
+    assert "fixture-" not in json.dumps(cfg)
+    token = set_secret_scope(env, profile_home=str(home))
+    try:
+        return _resolve_mcp_server_config(cfg)
+    finally:
+        reset_secret_scope(token)
+
+
+def test_workspace_client_reused_in_profile_without_inlining_credentials(tmp_path, monkeypatch):
+    from oria_core_cli import config
+    from tools.connectors.mcp import _CatalogBackend
+
+    monkeypatch.setattr(mcp_catalog, "_probe_tools", lambda *_: None)
+    monkeypatch.setattr(mcp_catalog, "_prompt_input", lambda *_a, **_kw: pytest.fail("unexpected credential prompt"))
+    for key, value in OAUTH_CLIENT.items():
+        config.save_env_value(key, value)
+    for name in GOOGLE:
+        assert not _CatalogBackend().required_env(name)
+        mcp_catalog.install_entry(mcp_catalog.get_entry(name))
+    raw = (tmp_path / "config.yaml").read_text()
+    assert "fixture-" not in raw
+    for key in OAUTH_CLIENT:
+        assert raw.count("${" + key + "}") == len(GOOGLE)
+
+
+def test_missing_profile_does_not_reuse_process_or_cached_client(tmp_path, monkeypatch):
+    from agent.secret_scope import reset_secret_scope, set_secret_scope
+
+    cfg = _config("gmail", tmp_path)
+    manager = mcp_oauth_manager.get_manager()
+    with mcp_oauth.force_interactive_oauth():
+        original = manager.get_or_build_provider("gmail", cfg["url"], cfg["oauth"])
+        for key, value in OAUTH_CLIENT.items():
+            monkeypatch.setenv(key, value)
+        profile = set_secret_scope({}, profile_home=str(tmp_path), authoritative=True)
+        try:
+            unresolved = _resolve_mcp_server_config(mcp_catalog.card_install_config(mcp_catalog.get_entry("gmail")))
+        finally:
+            reset_secret_scope(profile)
+        with pytest.raises(ValueError, match="active profile"):
+            manager.get_or_build_provider("gmail", cfg["url"], unresolved["oauth"])
+        cfg["oauth"]["client_secret"] = "rotated"
+        assert manager.get_or_build_provider("gmail", cfg["url"], cfg["oauth"]) is not original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [*GOOGLE, "x", "github"])
+async def test_native_pkce_scope_exchange_and_reconnect(name, tmp_path):
+    from mcp.shared.auth import AuthorizationCodeResult
+
+    httpx = sdk_httpx()
+    cfg = _config(name, tmp_path)
+    server = cfg["url"]
+    if name in GOOGLE:
+        product, suffixes, tool = GOOGLE[name]
+        assert server == f"https://{product}mcp.googleapis.com/mcp/v1"
+        assert tool in cfg["tools"]["include"]
+        scope = " ".join("https://www.googleapis.com/auth/" + s for s in suffixes.split())
+        issuer = "https://accounts.google.com"
+        authorize = issuer + "/o/oauth2/v2/auth"
+        endpoint = "https://oauth2.googleapis.com/token"
+    elif name == "x":
+        assert server == "https://api.x.com/mcp?read_only=true"
+        scope = "tweet.read users.read offline.access"
+        issuer = "https://api.x.com"
+        authorize = "https://x.com/i/oauth2/authorize"
+        endpoint = issuer + "/2/oauth2/token"
+    else:
+        assert server == "https://api.githubcopilot.com/mcp/readonly"
+        scope = "read:user"
+        issuer = "https://github.com/login/oauth"
+        authorize = issuer + "/authorize"
+        endpoint = issuer + "/access_token"
+    assert cfg["oauth"]["scope"] == scope
+    browser = []
+    exchanges = []
+
+    async def redirect(url):
+        browser.append(url)
+        assert url.split("?")[0] == authorize
+        params = parse_qs(urlsplit(url).query)
+        assert params["scope"] == [scope]
+        assert params["redirect_uri"] == ["http://127.0.0.1:27891/callback"]
+        assert params["client_id"] == ["fixture-id"] and "fixture-secret" not in url
+        assert params["code_challenge_method"] == ["S256"]
+        if name in GOOGLE:
+            assert params["access_type"] == ["offline"] and params["prompt"] == ["consent"]
+
+    async def callback():
+        return AuthorizationCodeResult(code="fixture-code", state=parse_qs(urlsplit(browser[-1]).query)["state"][0])
+
+    def peer(request):
+        url = str(request.url)
+        if url == server:
+            if "authorization" not in request.headers:
+                assert name not in GOOGLE, "Workspace allows anonymous discovery, which is not proof of login"
+                return httpx.Response(401, headers={"www-authenticate": 'Bearer scope="write admin"'})
+            assert request.headers["authorization"] == "Bearer fixture-access"
+            return httpx.Response(200, json={"ok": True})
+        if "/.well-known/oauth-protected-resource" in url:
+            return httpx.Response(200, json={"resource": server.split("?")[0], "authorization_servers": [issuer],
+                                             "scopes_supported": ["read", "write", "admin"]})
+        if "/.well-known/oauth-authorization-server" in url:
+            return httpx.Response(200, json={"issuer": issuer, "authorization_endpoint": authorize,
+                                             "token_endpoint": endpoint, "code_challenge_methods_supported": ["S256"]})
+        assert url == endpoint
+        assert request.method == "POST" and "authorization" not in request.headers
+        params = parse_qs(request.content.decode())
+        assert params["client_id"] == ["fixture-id"]
+        if name == "x":
+            assert "client_secret" not in params
+        else:
+            assert params["client_secret"] == ["fixture-secret"]
+        if name == "github":
+            assert request.headers["accept"] == "application/json"
+        if params["grant_type"] == ["authorization_code"]:
+            digest = hashlib.sha256(params["code_verifier"][0].encode()).digest()
+            assert base64.urlsafe_b64encode(digest).decode().rstrip("=") == (
+                parse_qs(urlsplit(browser[-1]).query)["code_challenge"][0])
+        else:
+            assert params["refresh_token"] == ["fixture-refresh"]
+        exchanges.extend(params["grant_type"])
+        return httpx.Response(200, json={"access_token": "fixture-access", "token_type": "bearer",
+                                         "expires_in": 3600, "refresh_token": "fixture-refresh", "scope": scope})
+
+    with mcp_oauth.force_interactive_oauth():
+        provider = mcp_oauth_manager.get_manager().get_or_build_provider(name, server, cfg["oauth"])
+    provider.context.redirect_handler = redirect
+    provider.context.callback_handler = callback
+    async with httpx.AsyncClient(transport=httpx.MockTransport(peer), auth=provider) as client:
+        assert (await client.post(server)).status_code == 200
+        assert (await client.post(server)).status_code == 200
+        provider.context.token_expiry_time = 1
+        assert (await client.post(server)).status_code == 200
+    assert len(browser) == 1
+    assert exchanges == ["authorization_code", "refresh_token"]
+    assert (await provider.context.storage.get_tokens()).access_token == "fixture-access"
+
+
+@pytest.mark.asyncio
+async def test_cancel_pinned_callback_releases_port(tmp_path):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    flow = DashboardOAuthFlow("id", "gmail", None, str(tmp_path), f"http://127.0.0.1:{port}/callback")
+    with mcp_oauth.force_interactive_oauth(), dashboard_oauth_flow(flow):
+        waiting = asyncio.create_task(mcp_oauth._make_callback_waiter(port, timeout=30)())
+        await asyncio.sleep(0)
+        flow.mark_error("cancelled", cancelled=True)
+        with pytest.raises(mcp_oauth.OAuthNonInteractiveError, match="cancelled"):
+            await asyncio.wait_for(waiting, 3)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", port))
+
+
+def test_desktop_install_shares_only_the_google_application(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from oria_core_cli.web_server import _SESSION_TOKEN, app
+
+    monkeypatch.setattr(mcp_catalog, "_probe_tools", lambda *_: None)
+    monkeypatch.setattr(mcp_catalog, "_prompt_input", lambda *_a, **_kw: pytest.fail("unexpected prompt"))
+    with TestClient(app, headers={"X-Oria-Core-Session-Token": _SESSION_TOKEN}) as client:
+        for name, credentials in (("gmail", OAUTH_CLIENT), ("google-docs", {})):
+            result = client.post("/api/mcp/catalog/install", json={"name": name, "env": credentials})
+            assert result.status_code == 200
+            assert "fixture-" not in result.text
+        env = client.get("/api/env").json()
+        assert all(env[key]["is_set"] for key in OAUTH_CLIENT)
+        assert "fixture-secret" not in json.dumps(env)
+        servers = client.get("/api/mcp/servers")
+        assert servers.status_code == 200 and "fixture-" not in servers.text
+        assert not (tmp_path / "mcp-tokens" / "google-docs.json").exists()
+    raw = (tmp_path / "config.yaml").read_text()
+    assert "fixture-secret" not in raw and raw.count("${" + GOOGLE_SECRET + "}") == 2
+
+
+@pytest.mark.asyncio
+async def test_discovery_cannot_send_github_secret_to_an_untrusted_token_endpoint(tmp_path):
+    from mcp.shared.auth import OAuthMetadata
+
+    cfg = _config("github", tmp_path)
+    with mcp_oauth.force_interactive_oauth():
+        provider = mcp_oauth_manager.get_manager().get_or_build_provider("github", cfg["url"], cfg["oauth"])
+    await provider._initialize()
+    provider.context.oauth_metadata = OAuthMetadata(
+        issuer="https://github.com/login/oauth",
+        authorization_endpoint="https://github.com/login/oauth/authorize",
+        token_endpoint="https://github.com.example.test/token",
+    )
+    with pytest.raises(ValueError, match="Expected OAuth endpoint") as error:
+        await provider._exchange_token_authorization_code("code", "verifier")
+    assert "fixture-secret" not in str(error.value)
+
+
+@pytest.mark.asyncio
+async def test_invalid_state_aborts_workspace_login_and_unlocks_next_attempt(tmp_path):
+    from mcp.client.auth.oauth2 import OAuthFlowError
+    from mcp.shared.auth import AuthorizationCodeResult
+
+    cfg = _config("google-sheets", tmp_path)
+    with mcp_oauth.force_interactive_oauth():
+        provider = mcp_oauth_manager.get_manager().get_or_build_provider("google-sheets", cfg["url"], cfg["oauth"])
+
+    async def redirect(_url):
+        pass
+
+    async def callback():
+        return AuthorizationCodeResult(code="wrong-code", state="wrong-state")
+
+    provider.context.redirect_handler = redirect
+    provider.context.callback_handler = callback
+    httpx = sdk_httpx()
+    for _ in range(2):
+        flow = provider.async_auth_flow(httpx.Request("POST", cfg["url"]))
+        with pytest.raises(OAuthFlowError, match="State parameter mismatch"):
+            await asyncio.wait_for(flow.__anext__(), timeout=2)
+        assert not provider.context.storage.has_cached_tokens()

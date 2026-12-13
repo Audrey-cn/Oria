@@ -21,6 +21,7 @@
     "electron/shared/oria-output-guidance.ts",
     "electron/shared/cli-routing.ts",
     "electron/shared/connector-snapshot.ts",
+    "electron/shared/local-connectors.ts",
     "electron/shared/bot-task-ledger.ts",
     "electron/shared/bot-goals.ts",
     "electron/shared/secret-vault.ts",

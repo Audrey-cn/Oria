@@ -912,6 +912,10 @@ def _make_callback_waiter(port: int, cimd_url: str | None = None, timeout: float
         elapsed = 0.0
         try:
             while elapsed < timeout and not _result_taken(result):
+                # A pinned callback listens here instead of in the dashboard
+                # bridge. Its cancellation must also release the shared port.
+                if dashboard_flow is not None and dashboard_flow.cancelled:
+                    raise OAuthNonInteractiveError("OAuth authorization cancelled")
                 await asyncio.sleep(0.5)
                 elapsed += 0.5
         finally:

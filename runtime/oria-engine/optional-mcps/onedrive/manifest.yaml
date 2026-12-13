@@ -1,0 +1,21 @@
+manifest_version: 1
+name: onedrive
+description: "List drive root entries with Microsoft Graph Files.Read delegated permission."
+source: https://learn.microsoft.com/graph/api/driveitem-list-children
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "onedrive"]
+  env:
+    ONEDRIVE_GRAPH_ACCESS_TOKEN: "${ONEDRIVE_GRAPH_ACCESS_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: ONEDRIVE_GRAPH_ACCESS_TOKEN
+      prompt: "ONEDRIVE GRAPH ACCESS TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["onedrive", "微软", "网盘"]

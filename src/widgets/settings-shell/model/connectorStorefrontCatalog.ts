@@ -254,6 +254,7 @@ export interface ConnectorStorefrontItem {
   mcpCatalogId?: string;
   managedBy?: 'rpe-workflow';
   template?: ConnectorTemplate;
+  confirmSetup?: boolean;
 }
 
 export const CONNECTOR_STOREFRONT_SHELVES = {
@@ -547,6 +548,54 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   },
 
   // Shelf 4: Design & Ideation
+  {
+    id: 'blender',
+    mcpCatalogId: 'blender-mcp',
+    name: 'Blender',
+    zhDescription: '通过 Blender Lab 插件连接本机场景，需 Blender 5.1 或更新版本。',
+    enDescription: 'Connect a local scene using the Blender Lab add-on for Blender 5.1 or later.',
+    shelf: 4,
+    tier: 'mcp',
+    source: 'oria-core-mcp',
+    brandColor: '#EA7600',
+    iconKey: 'blender',
+    confirmSetup: true,
+    template: stdio(
+      'uv',
+      [
+        'tool',
+        'run',
+        '--from',
+        'git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp',
+        'blender-mcp',
+        '--transport',
+        'stdio',
+      ],
+      'https://www.blender.org/lab/mcp-server/',
+      '先安装 Git、uv 和 Blender Lab MCP 插件。在 Blender 中启用插件并启动本机服务（127.0.0.1 端口 9876）。首次启动会下载固定版本的服务器及依赖。插件允许以你的权限运行任意 Python，本机端口无密码。仅在信任当前环境时开启，用完请关闭。工具发现成功后仍需检查场景连接。',
+      'Install Git, uv and the Blender Lab MCP add-on. Enable its local server on 127.0.0.1 port 9876. First launch downloads a pinned server and dependencies. It can execute arbitrary Python with your privileges. The local port has no password. Only use in trusted sessions and stop it afterwards. Tool discovery does not verify scene access.'
+    ),
+  },
+  {
+    id: 'adobe-express',
+    mcpCatalogId: 'adobe-express-mcp',
+    name: 'Adobe Express',
+    zhDescription: '查询 Express 加载项开发文档及 SDK 示例，不控制 Photoshop。',
+    enDescription: 'Look up Express add-on SDK examples and documentation. No Photoshop control.',
+    shelf: 4,
+    tier: 'mcp',
+    source: 'oria-core-mcp',
+    brandColor: '#ED2224',
+    iconKey: 'adobe-express',
+    confirmSetup: true,
+    template: stdio(
+      'npx',
+      ['-y', '@adobe/express-developer-mcp@1.0.0'],
+      'https://developer.adobe.com/express/add-ons/docs/guides/getting-started/local-development/mcp-server',
+      '需 Node.js 和 npm。首次启动会下载并运行 Adobe Express 开发工具。',
+      'Requires Node.js and npm. First launch downloads and runs the Adobe Express developer server.'
+    ),
+  },
   {
     id: 'figma',
     name: 'Figma',

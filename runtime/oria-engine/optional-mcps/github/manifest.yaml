@@ -1,0 +1,35 @@
+manifest_version: 1
+name: github
+description: Read public repositories, issues, pull requests and your GitHub profile.
+source: https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md
+
+transport:
+  type: http
+  url: https://api.githubcopilot.com/mcp/readonly
+
+auth:
+  type: oauth
+  env:
+    - name: GITHUB_MCP_CLIENT_ID
+      prompt: GitHub OAuth App client ID
+      secret: false
+    - name: GITHUB_MCP_CLIENT_SECRET
+      prompt: GitHub OAuth App client secret
+  scopes: ["read:user"]
+  oauth:
+    client_id: "${GITHUB_MCP_CLIENT_ID}"
+    client_secret: "${GITHUB_MCP_CLIENT_SECRET}"
+    redirect_host: 127.0.0.1
+    redirect_port: 27891
+    scope: "read:user"
+
+suggest:
+  keywords: [github, "pull request"]
+  hosts: [github.com]
+
+post_install: |
+  Register a dedicated GitHub OAuth App with callback URL
+  http://127.0.0.1:27891/callback and authorize it on this computer.
+  The hosted server is in read-only mode. The requested scope covers
+  your profile and public data. For private repositories, configure a
+  separate connection with an appropriately scoped token.

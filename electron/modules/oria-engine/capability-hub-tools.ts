@@ -324,6 +324,8 @@ export interface OriaCoreToolsetConfig {
   hasCategory: boolean;
   providers: OriaCoreToolsetProvider[];
   activeProvider: string | null;
+  searchPinned?: boolean;
+  extractPinned?: boolean;
   activeSearchBackend: string | null;
   activeExtractBackend: string | null;
 }
@@ -540,6 +542,8 @@ export function parseOriaCoreToolsetConfigPayload(
     hasCategory: optionalBoolean(row.has_category, 'toolset config has_category', false),
     providers,
     activeProvider: nullableString(row.active_provider, 'toolset config active_provider'),
+    ...(typeof row.search_pinned === 'boolean' ? { searchPinned: row.search_pinned } : {}),
+    ...(typeof row.extract_pinned === 'boolean' ? { extractPinned: row.extract_pinned } : {}),
     activeSearchBackend: nullableString(
       row.active_search_backend,
       'toolset config active_search_backend'

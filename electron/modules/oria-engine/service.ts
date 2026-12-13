@@ -3,6 +3,7 @@ import { readOriaEnv } from '../../shared/oria-env';
 import { pathsReferToSameLocation } from '../../shared/path-identity';
 import { app } from 'electron';
 import type { SecretVaultService } from '../secret-vault/service';
+import { retainRpeRuntime } from '../rpe-workflow/component-activity';
 import { beginDreamSensitiveTurn } from '../memory/dream-scheduler';
 import type { VaultInjectionTurn } from '../memory/vault';
 import { createOriaCoreIpcDeltaBuffer } from './ipc-delta-buffer';
@@ -204,6 +205,8 @@ export function createOriaCoreRuntimeService(
   const promptOutbox = createPromptOutbox(supervisor);
   const sessionInterrupted = createSessionLifecycleHook();
   const sessionClosed = createSessionLifecycleHook();
+  type CapabilityEvent = 'mcp.changed' | 'config.changed';
+  const capabilityListeners = new Set<(type: CapabilityEvent) => void>();
   const profilesChangedListeners = new Set<(event: OriaCoreProfilesChangedEvent) => void>();
   let shuttingDown = false;
   const emitProfilesChanged = (event: OriaCoreProfilesChangedEvent) => {
@@ -1118,6 +1121,7 @@ export function createOriaCoreRuntimeService(
     async submitPrompt(ownerId, input) {
       requireOwner(ownerId, input.sessionId);
       const endSubmission = beginDreamSensitiveTurn();
+      const endRuntimeUse = retainRpeRuntime();
       try {
         const session = capturePromptSession(ownerId, input.sessionId);
         const { sessionId } = session;
@@ -1236,6 +1240,7 @@ export function createOriaCoreRuntimeService(
           ...('receipt' in response ? { receipt: response.receipt } : {}),
         };
       } finally {
+        endRuntimeUse();
         endSubmission();
       }
     },
@@ -1498,6 +1503,9 @@ export function createOriaCoreRuntimeService(
     }),
     ...profileHandoff.methods,
     ...createOriaCoreCapabilityHubService({
+      onCapabilityChanged(type) {
+        if (!shuttingDown) for (const notify of capabilityListeners) notify(type);
+      },
       supervisor,
       hubRest,
       opsRunner,
@@ -1558,6 +1566,7 @@ export function createOriaCoreRuntimeService(
       promptOutbox.dispose();
       profilesWatcher?.dispose();
       profilesChangedListeners.clear();
+      capabilityListeners.clear();
       sessionInterrupted.clear();
       sessionClosed.clear();
       await stopForMaintenance();
@@ -1573,10 +1582,19 @@ export function createOriaCoreRuntimeService(
         if (shuttingDown) send(event);
         else buffer.push(event);
       };
+      const invalidateCapabilities = (type: CapabilityEvent) => {
+        try {
+          receive({ ownerId, type, payload: null, receivedAt: Date.now() });
+        } catch {
+          // A closed renderer must never reject a committed configuration change.
+        }
+      };
+      capabilityListeners.add(invalidateCapabilities);
       listeners.set(receive, buffer.flush);
       return {
         flush: buffer.flush,
         dispose() {
+          capabilityListeners.delete(invalidateCapabilities);
           listeners.delete(receive);
           buffer.flush();
         },

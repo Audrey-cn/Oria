@@ -14,7 +14,13 @@ afterEach(() => {
 function setup() {
   const api = {
     listHubSkills: vi.fn(async () => []),
-    getHubMcpCatalog: vi.fn(async () => ({ servers: [] })),
+    getHubMcpCatalog: vi.fn(async (): Promise<{ servers: { name: string }[] }> => ({
+      servers: [],
+    })),
+    addHubMcpServer: vi.fn(async () => undefined),
+    removeHubMcpServer: vi.fn(async () => ({ ok: true })),
+    authMcpServer: vi.fn(async () => ({ status: 'approved' })),
+    testMcpServer: vi.fn(async () => ({ ok: true })),
     getHubMemoryStatus: vi.fn(async () => ({ providers: [] })),
     getCuratorStatus: vi.fn(async () => ({})),
     listHubCronJobs: vi.fn(async () => []),
@@ -176,6 +182,131 @@ describe('capability hub live inventory', () => {
     expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(2);
     await act(async () => result.current.activateHub('mcp'));
     expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares one fresh catalog across visible consumers and drops pre-change reads immediately', async () => {
+    const api = setup();
+    const old = Promise.withResolvers<{ servers: { name: string }[] }>();
+    const fresh = { servers: [{ name: 'fresh' }] };
+    api.getHubMcpCatalog.mockReturnValueOnce(old.promise).mockResolvedValueOnce(fresh);
+    const panel = renderHook(() => useOriaCoreCapabilityHubs());
+    const mentions = renderHook(() => useOriaCoreCapabilityHubs({ warmMentions: true }));
+    await act(async () => panel.result.current.activateHub('mcp'));
+    expect(api.getHubMcpCatalog).toHaveBeenCalledOnce();
+    act(() => {
+      window.dispatchEvent(new CustomEvent('oria-core:invalidate', { detail: ['mcp', 'config'] }));
+      oriaCoreInvalidationBus.emit(['mcp']);
+    });
+    await act(async () => old.resolve({ servers: [{ name: 'obsolete' }] }));
+    expect(panel.result.current.lists.mcp).toBeNull();
+    expect(mentions.result.current.lists.mcp).toBeNull();
+    await flush();
+    expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(2);
+    expect(panel.result.current.lists.mcp).toEqual(fresh);
+    expect(mentions.result.current.lists.mcp).toEqual(fresh);
+  });
+
+  it('never revives cached or pending catalogs across a profile round trip and retries after failure', async () => {
+    const api = setup();
+    const old = Promise.withResolvers<{ servers: { name: string }[] }>();
+    const test = Promise.withResolvers<{ ok: boolean }>();
+    api.testMcpServer.mockReturnValueOnce(test.promise);
+    const fresh = { servers: [{ name: 'today' }] };
+    api.getHubMcpCatalog
+      .mockResolvedValueOnce({ servers: [{ name: 'yesterday' }] })
+      .mockReturnValueOnce(old.promise)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(fresh);
+    const { result, rerender } = renderHook(
+      (profile: string) => useOriaCoreCapabilityHubs({ mcpProfile: profile, warmMentions: true }),
+      { initialProps: 'alice' }
+    );
+    await act(async () => result.current.activateHub('mcp'));
+    expect(result.current.lists.mcp?.servers[0].name).toBe('yesterday');
+    await act(async () => {
+      result.current.testMcpServer('example');
+      result.current.refresh();
+    });
+    expect(api.testMcpServer).toHaveBeenCalledWith({ profile: 'alice', name: 'example' });
+    await act(async () => rerender('bob'));
+    expect(api.getHubMcpCatalog).toHaveBeenLastCalledWith({ profile: 'bob' });
+    expect(result.current.lists.mcp).toBeNull();
+    expect(result.current.error).toBe('offline');
+    await act(async () => rerender('alice'));
+    expect(api.getHubMcpCatalog).toHaveBeenLastCalledWith({ profile: 'alice' });
+    await act(async () => {
+      old.resolve({ servers: [{ name: 'late' }] });
+      test.resolve({ ok: true });
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.mcpMutation.tests).toEqual({});
+    expect(result.current.lists.mcp).toEqual(fresh);
+    expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(4);
+  });
+
+  it('replaces idle mentions on a profile change while preserving an unrelated panel', async () => {
+    const api = setup();
+    api.getHubMcpCatalog
+      .mockResolvedValueOnce({ servers: [{ name: 'default' }] })
+      .mockResolvedValueOnce({ servers: [{ name: 'research' }] });
+    const { result, rerender } = renderHook(
+      (profile: string | null) =>
+        useOriaCoreCapabilityHubs({ mcpProfile: profile, warmMentions: true }),
+      { initialProps: null as string | null }
+    );
+    await act(async () => result.current.activateHub('skills'));
+    await act(async () => rerender('research'));
+    expect(result.current.lists.mcp?.servers[0].name).toBe('research');
+    expect(result.current.hub).toBe('skills');
+    expect(result.current.lists.skills).toEqual([]);
+    expect(api.listHubSkills).toHaveBeenCalledOnce();
+    await act(async () => {
+      await result.current.addMcpServer({ name: 'example', url: 'https://example.test' });
+      result.current.toggleMcpServer('example', true);
+      result.current.startMcpOAuth('example');
+      result.current.installMcpEntry('example', {});
+      await result.current.removeMcpServer('example');
+    });
+    for (const request of [
+      api.addHubMcpServer,
+      api.setMcpServerEnabled,
+      api.authMcpServer,
+      api.installHubMcpEntry,
+      api.getHubActionStatus,
+      api.removeHubMcpServer,
+    ]) {
+      expect(request).toHaveBeenCalledWith(expect.objectContaining({ profile: 'research' }));
+    }
+    expect(result.current.mcpMutation.oauth.example.flow?.status).toBe('approved');
+    await flush();
+    expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(3);
+    expect(api.listHubSkills).toHaveBeenCalledOnce();
+  });
+
+  it('does not reuse invalidated data on remount during a pending debounce', async () => {
+    const api = setup();
+    const first = renderHook(() => useOriaCoreCapabilityHubs({ warmMentions: true }));
+    await flush();
+    act(() => oriaCoreInvalidationBus.emit(['mcp']));
+    first.unmount();
+    const second = renderHook(() => useOriaCoreCapabilityHubs({ warmMentions: true }));
+    expect(second.result.current.lists.mcp).toBeNull();
+    await flush();
+    expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains the last catalog after a failed manual refresh and retries immediately on reopen', async () => {
+    const api = setup();
+    const { result } = renderHook(() => useOriaCoreCapabilityHubs());
+    await act(async () => result.current.activateHub('mcp'));
+    api.getHubMcpCatalog.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => result.current.refresh());
+    expect(result.current.error).toBe('offline');
+    expect(result.current.lists.mcp).toEqual({ servers: [] });
+    act(() => result.current.close());
+    await act(async () => result.current.activateHub('mcp'));
+    expect(api.getHubMcpCatalog).toHaveBeenCalledTimes(3);
+    expect(result.current.error).toBeNull();
   });
 
   it('refreshes the active hub once per burst and expires inactive caches without eager reads', async () => {

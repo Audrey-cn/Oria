@@ -1,0 +1,32 @@
+manifest_version: 1
+name: x
+description: Search posts and read profiles on X in read-only mode.
+source: https://docs.x.com/tools/mcp
+
+transport:
+  type: http
+  url: https://api.x.com/mcp?read_only=true
+
+auth:
+  type: oauth
+  env:
+    - name: X_MCP_CLIENT_ID
+      prompt: "X Native App OAuth 2.0 Client ID"
+      secret: false
+  scopes: [tweet.read, users.read, offline.access]
+  oauth:
+    client_id: "${X_MCP_CLIENT_ID}"
+    redirect_host: 127.0.0.1
+    redirect_port: 27891
+    scope: tweet.read users.read offline.access
+
+suggest:
+  keywords: [twitter, tweet, "x post"]
+  hosts: [x.com, twitter.com]
+
+post_install: |
+  In the X Developer Console, use a dedicated OAuth 2.0 Native App in
+  Production with API billing enabled. Requests may incur charges.
+  Register http://127.0.0.1:27891/callback exactly. Authorize X in your
+  browser on this computer. Reusing the same X app and user elsewhere
+  can revoke this connection.

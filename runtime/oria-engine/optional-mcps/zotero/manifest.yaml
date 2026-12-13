@@ -1,0 +1,15 @@
+manifest_version: 1
+name: zotero
+description: "Search library metadata. Enable local application access in Zotero advanced settings."
+source: https://www.zotero.org/support/dev/web_api/v3/local_api
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "zotero"]
+
+auth:
+  type: none
+
+suggest:
+  keywords: ["zotero", "文献", "引用"]

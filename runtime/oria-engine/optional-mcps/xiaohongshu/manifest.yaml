@@ -1,0 +1,15 @@
+manifest_version: 1
+name: xiaohongshu
+description: "Organize shared links, text and hashtags locally. Review drafts and publish yourself."
+source: https://www.xiaohongshu.com
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "xiaohongshu"]
+
+auth:
+  type: none
+
+suggest:
+  keywords: ["xiaohongshu", "红薯", "xhs", "rednote", "小红书"]

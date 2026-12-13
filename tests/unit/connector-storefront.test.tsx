@@ -1,3 +1,5 @@
+import { McpProfileContext } from '../../src/shared/lib/mcpProfile';
+import { localSourceSelectionKey } from '../../src/widgets/settings-shell/model/local-connector-sources';
 import { readFileSync } from 'node:fs';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -12,6 +14,10 @@ import {
 import { ConnectorStorefrontSection } from '../../src/widgets/settings-shell/ui/ConnectorStorefrontSection';
 import { ComputerUseSettingsSection } from '../../src/widgets/settings-shell/ui/ComputerUseSettingsSection';
 import { notifyCapabilitiesChanged } from '../../src/shared/lib/capabilityLifecycle';
+import {
+  getReducedMotionPreference,
+  setReducedMotionPreference,
+} from '../../src/shared/motion/useReducedMotion';
 
 afterEach(() => {
   cleanup();
@@ -246,6 +252,88 @@ function storefront(language: 'zh' | 'en' = 'en') {
   return <ConnectorStorefrontSection language={language} labels={{}} />;
 }
 
+describe('Featured connectors', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function renderSpotlight() {
+    vi.useFakeTimers();
+    const { container } = render(storefront());
+    const banner = container.querySelector<HTMLElement>('[data-featured-spotlight]')!;
+    const spotlight = within(banner);
+    const details = spotlight.getByRole('button', { name: 'Details' });
+    const title = spotlight.getByRole('heading');
+    const github = spotlight.getByRole('tab', { name: 'GitHub' });
+    return { banner, details, title, github };
+  }
+
+  function advance(ms: number) {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  it('opens the original connector after keyboard focus rests on Details', () => {
+    const { details } = renderSpotlight();
+    act(() => details.focus());
+    advance(6000);
+    expect(details).toHaveFocus();
+    fireEvent.click(details);
+    expect(screen.getByRole('dialog', { name: 'RPE-Harness' })).toBeInTheDocument();
+  });
+
+  it('holds the Details target across pointer exit and internal focus changes', () => {
+    const { banner, details, title, github } = renderSpotlight();
+    fireEvent.mouseEnter(banner);
+    act(() => details.focus());
+    fireEvent.mouseLeave(banner);
+    advance(6000);
+    expect(title).toHaveTextContent('RPE-Harness');
+
+    act(() => github.focus());
+    fireEvent.click(github);
+    advance(6000);
+    expect(title).toHaveTextContent('GitHub');
+
+    act(() => github.blur());
+    advance(5999);
+    expect(title).toHaveTextContent('GitHub');
+    advance(1);
+    expect(title).toHaveTextContent('Notion');
+  });
+
+  it('stays paused after focus leaves while the pointer remains over the banner', () => {
+    const { banner, details, title } = renderSpotlight();
+    act(() => details.focus());
+    fireEvent.mouseEnter(banner);
+    act(() => details.blur());
+    advance(6000);
+    expect(title).toHaveTextContent('RPE-Harness');
+    fireEvent.mouseLeave(banner);
+    advance(6000);
+    expect(title).toHaveTextContent('GitHub');
+  });
+
+  it('disables automatic rotation under reduced motion and keeps manual selection', () => {
+    const previous = getReducedMotionPreference();
+    const { github, title } = renderSpotlight();
+    try {
+      act(() => setReducedMotionPreference(true));
+      advance(6000);
+      expect(title).toHaveTextContent('RPE-Harness');
+      fireEvent.click(github);
+      advance(6000);
+      expect(title).toHaveTextContent('GitHub');
+      act(() => setReducedMotionPreference(false));
+      advance(6000);
+      expect(title).toHaveTextContent('Notion');
+    } finally {
+      act(() => setReducedMotionPreference(previous));
+    }
+  });
+});
+
 describe('Connector Storefront lifecycle', () => {
   it('counts the bundled capabilities on a clean installation', () => {
     render(storefront('zh'));
@@ -320,7 +408,7 @@ describe('Connector Storefront lifecycle', () => {
 
   it.each(CONNECTOR_STOREFRONT.filter(({ template }) => template))(
     'installs the $name template through the real add-server contract and refreshes',
-    async ({ id, name, template }) => {
+    async ({ id, name, template, confirmSetup }) => {
       const api = setup();
       render(storefront());
       const card = within(document.querySelector<HTMLElement>(`[data-connector-card="${id}"]`)!);
@@ -328,7 +416,14 @@ describe('Connector Storefront lifecycle', () => {
       const values = Object.fromEntries(
         template!.requiredEnv.map(({ name }) => [name, `test-${name}`])
       );
-      if (template!.requiredEnv.length) {
+      if (confirmSetup) {
+        const drawer = within(screen.getByRole('dialog', { name }));
+        expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+        const install = drawer.getByRole('button', { name: 'Install' });
+        expect(install).toBeDisabled();
+        fireEvent.click(drawer.getByRole('checkbox'));
+        fireEvent.click(install);
+      } else if (template!.requiredEnv.length) {
         const drawer = within(screen.getByRole('dialog', { name }));
         fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
         expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
@@ -455,5 +550,332 @@ describe('Connector Storefront lifecycle', () => {
     expect(screen.queryByText('Hermes runtime unavailable')).not.toBeInTheDocument();
     expect(screen.getByText('Installed (3)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Install external-mcp' })).toBeEnabled();
+  });
+});
+
+describe('local connections and profile-scoped capability sync', () => {
+  afterEach(() => {
+    for (const profile of ['work', 'private', null]) {
+      window.localStorage.removeItem(localSourceSelectionKey(profile));
+    }
+  });
+  function localSetup() {
+    const base = setup({ entries: [entry('notion', { authType: 'oauth' })] });
+    const connectors = {
+      discoverLocalSources: vi.fn().mockResolvedValue([
+        {
+          source: 'claude-code',
+          status: 'ok',
+          items: [{ service: 'notion', kind: 'mcp', disabled: true }],
+          skipped: 1,
+        },
+        {
+          source: 'codex',
+          status: 'ok',
+          items: [
+            { service: 'notion', kind: 'mcp', disabled: false },
+            { service: 'gmail', kind: 'host', disabled: false },
+          ],
+          skipped: 0,
+        },
+        { source: 'cursor', status: 'invalid', items: [], skipped: 0 },
+      ]),
+      checkCodexApps: vi.fn().mockResolvedValue({
+        status: 'ok',
+        apps: [
+          { service: 'gmail', enabled: true, callable: true },
+          { service: 'github', enabled: false, callable: false },
+        ],
+      }),
+      cancelMcpOAuthFlow: vi.fn(async () => {}),
+    };
+    const api = { ...base, connectors };
+    vi.stubGlobal('electronAPI', api);
+    return api;
+  }
+  function scoped(profile: string | null) {
+    return (
+      <McpProfileContext.Provider value={profile}>{storefront('zh')}</McpProfileContext.Provider>
+    );
+  }
+  it('checks only chosen sources, deduplicates and installs the reviewed entry with independent scope and authorization', async () => {
+    const { connectors, oriaCore } = localSetup();
+    render(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    expect(connectors.discoverLocalSources).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('switch', { name: 'Claude Desktop' }));
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    expect(connectors.discoverLocalSources).toHaveBeenCalledExactlyOnceWith([
+      'codex',
+      'claude-code',
+      'antigravity',
+      'cursor',
+      'hermes',
+    ]);
+    expect(await screen.findByText('匹配的服务 (2)')).toBeInTheDocument();
+    expect(screen.getByText('读取失败，请检查配置')).toBeInTheDocument();
+    expect(screen.getByText(/Claude Code · MCP · 来源已停用/)).toBeInTheDocument();
+    expect(connectors.checkCodexApps).not.toHaveBeenCalled();
+    expect(oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '在 Oria 设置 Notion' }));
+    expect(oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    const modal = within(screen.getByRole('dialog', { name: 'Notion' }));
+    const invalidate = vi.fn();
+    window.addEventListener('oria-core:invalidate', invalidate);
+    try {
+      fireEvent.click(modal.getByRole('button', { name: '安装' }));
+      await modal.findByRole('button', { name: '授权' });
+      expect(oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+        profile: 'work',
+        name: 'notion',
+        env: {},
+      });
+      expect(oriaCore.authMcpServer).not.toHaveBeenCalled();
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ detail: ['mcp', 'config'] })
+      );
+      expect(await screen.findByText('Oria 已启用')).toBeInTheDocument();
+      fireEvent.click(modal.getByRole('button', { name: '授权' }));
+      await modal.findByText('已授权。');
+      expect(oriaCore.authMcpServer).toHaveBeenCalledWith({ profile: 'work', name: 'notion' });
+      fireEvent.click(modal.getByRole('button', { name: '停用' }));
+      expect(await screen.findByText('Oria 已停用')).toBeInTheDocument();
+      expect(oriaCore.setMcpServerEnabled).toHaveBeenCalledWith({
+        profile: 'work',
+        name: 'notion',
+        enabled: false,
+      });
+      fireEvent.click(modal.getByRole('button', { name: '移除' }));
+      await modal.findByRole('button', { name: '安装' });
+      expect(oriaCore.removeHubMcpServer).toHaveBeenCalledWith({ profile: 'work', name: 'notion' });
+    } finally {
+      window.removeEventListener('oria-core:invalidate', invalidate);
+    }
+  });
+  it('preserves selected sources across tabs and only discards the deselected source', async () => {
+    const { connectors } = localSetup();
+    render(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    await screen.findByText('匹配的服务 (2)');
+    fireEvent.click(screen.getByText('启动并检查 Codex'));
+    await screen.findByText('Codex 上次检查 · 有可调用工具');
+    fireEvent.click(screen.getByRole('switch', { name: 'Claude Code' }));
+    expect(screen.queryByText(/Claude Code · MCP/)).toBeNull();
+    fireEvent.click(screen.getByText('发现'));
+    expect(screen.queryByText('扫描所选来源')).toBeNull();
+    fireEvent.click(screen.getByText('本机连接'));
+    expect(screen.getByRole('switch', { name: 'Claude Code' })).not.toBeChecked();
+    expect(screen.getByText('Codex 上次检查 · 有可调用工具')).toBeInTheDocument();
+    expect(screen.getByText('Codex · MCP')).toBeInTheDocument();
+    expect(connectors.discoverLocalSources).toHaveBeenCalledTimes(1);
+    expect(connectors.checkCodexApps).toHaveBeenCalledTimes(1);
+  });
+  it('remembers only the selected IDs per profile without rescanning or persisting results', async () => {
+    const { connectors } = localSetup();
+    const view = render(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Claude Desktop' }));
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    await screen.findByText('匹配的服务 (2)');
+    expect(JSON.parse(window.localStorage.getItem(localSourceSelectionKey('work'))!)).toEqual([
+      'codex',
+      'claude-code',
+      'antigravity',
+      'cursor',
+      'hermes',
+    ]);
+    view.rerender(scoped('private'));
+    fireEvent.click(screen.getByText('本机连接'));
+    expect(screen.getByRole('switch', { name: 'Claude Desktop' })).toBeChecked();
+    view.rerender(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    expect(screen.getByRole('switch', { name: 'Claude Desktop' })).not.toBeChecked();
+    expect(screen.queryByText('匹配的服务 (2)')).toBeNull();
+    expect(connectors.discoverLocalSources).toHaveBeenCalledTimes(1);
+  });
+  it('applies source changes from another window and drops late host checks', async () => {
+    const { connectors } = localSetup();
+    const key = localSourceSelectionKey('work');
+    let resolve!: (value: unknown) => void;
+    const pending = new Promise((done) => {
+      resolve = done;
+    });
+    connectors.checkCodexApps.mockReturnValueOnce(pending);
+    render(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    fireEvent.click(screen.getByText('启动并检查 Codex'));
+    window.localStorage.setItem(key, JSON.stringify(['cursor', 'untrusted', 'cursor']));
+    fireEvent(window, new StorageEvent('storage', { key }));
+    await act(async () => {
+      resolve({ status: 'ok', apps: [{ service: 'gmail', enabled: true, callable: true }] });
+      await pending;
+    });
+    expect(screen.queryByText(/上次检查|Gmail/)).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Codex' })).not.toBeChecked();
+    connectors.discoverLocalSources.mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    expect(connectors.discoverLocalSources).toHaveBeenCalledExactlyOnceWith(['cursor']);
+    await screen.findByText('匹配的服务 (0)');
+  });
+  it('does not silently include all sources on corrupt storage and permits a one-time choice', async () => {
+    const { connectors } = localSetup();
+    window.localStorage.setItem(localSourceSelectionKey('work'), 'bad JSON');
+    render(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    expect(screen.getByRole('button', { name: '扫描所选来源' })).toBeDisabled();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'Codex' }));
+    expect(screen.getByText(/无法保存来源选择/)).toBeInTheDocument();
+    connectors.discoverLocalSources.mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    expect(connectors.discoverLocalSources).toHaveBeenCalledExactlyOnceWith(['codex']);
+    await screen.findByText('匹配的服务 (0)');
+  });
+  it('separates last known host state from Oria installation, and clears stale checks on rescan, error, and deselection', async () => {
+    const { connectors, oriaCore } = localSetup();
+    render(scoped(null));
+    fireEvent.click(screen.getByText('本机连接'));
+    fireEvent.click(screen.getByText('启动并检查 Codex'));
+    expect(await screen.findByText('Codex 上次检查 · 有可调用工具')).toBeInTheDocument();
+    expect(screen.getByText('Codex 上次检查 · 未启用')).toBeInTheDocument();
+    expect(screen.queryByText('Oria 已启用')).toBeNull();
+    expect(oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    expect(connectors.discoverLocalSources).not.toHaveBeenCalled();
+    connectors.checkCodexApps.mockRejectedValueOnce(new Error('sensitive host path'));
+    fireEvent.click(screen.getByText('启动并检查 Codex'));
+    await screen.findByText(/无法检查 Codex/);
+    expect(screen.queryByText(/有可调用工具|sensitive host path/)).toBeNull();
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    await screen.findByText('匹配的服务 (2)');
+    connectors.discoverLocalSources.mockRejectedValueOnce(new Error('secret'));
+    fireEvent.click(screen.getByText('重新扫描'));
+    await screen.findByText(/扫描失败/);
+    expect(screen.queryByText(/匹配的服务|secret/)).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Codex' }));
+    expect(screen.queryByText('启动并检查 Codex')).toBeNull();
+  });
+  it('does not publish discoveries or catalog replies from the previous profile', async () => {
+    const { connectors, oriaCore } = localSetup();
+    let resolve!: (value: unknown) => void;
+    const wait = new Promise((res) => {
+      resolve = res;
+    });
+    connectors.discoverLocalSources.mockReturnValueOnce(wait);
+    const view = render(scoped('work'));
+    fireEvent.click(screen.getByText('本机连接'));
+    fireEvent.click(screen.getByText('扫描所选来源'));
+    view.rerender(scoped('private'));
+    fireEvent.click(screen.getByText('本机连接'));
+    await act(async () => {
+      resolve([
+        {
+          source: 'codex',
+          status: 'ok',
+          items: [{ service: 'gmail', kind: 'host', disabled: false }],
+          skipped: 0,
+        },
+      ]);
+      await wait;
+    });
+    expect(screen.queryByText('Gmail')).toBeNull();
+    expect(oriaCore.getHubMcpCatalog).toHaveBeenLastCalledWith({ profile: 'private' });
+    expect(screen.getByText('当前伙伴 · private')).toBeInTheDocument();
+  });
+});
+
+describe('Independent connector setup', () => {
+  const google = () =>
+    entry('gmail', {
+      authType: 'oauth',
+      requiredEnv: ['GOOGLE_WORKSPACE_MCP_CLIENT_ID', 'GOOGLE_WORKSPACE_MCP_CLIENT_SECRET'].map(
+        (name) => ({ name, required: true })
+      ),
+    });
+  it('reuses the saved application only in the chosen profile without reusing a grant', async () => {
+    const api = setup({ entries: [google()] });
+    const listEnvVars = vi.fn(async () => ({
+      GOOGLE_WORKSPACE_MCP_CLIENT_ID: { isSet: true },
+      GOOGLE_WORKSPACE_MCP_CLIENT_SECRET: { isSet: true },
+    }));
+    Object.assign(api.oriaCore, { listEnvVars });
+    render(<McpProfileContext.Provider value="work">{storefront()}</McpProfileContext.Provider>);
+    await waitFor(() => expect(api.oriaCore.getHubMcpCatalog).toHaveBeenCalled());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Install Gmail' })[0]);
+    const drawer = within(screen.getByRole('dialog', { name: 'Gmail' }));
+    await drawer.findByText(/Reusing this profile/);
+    expect(listEnvVars).toHaveBeenCalledWith({ profile: 'work' });
+    expect(drawer.getByText('http://127.0.0.1:27891/callback')).toBeInTheDocument();
+    expect(drawer.queryByRole('textbox')).toBeNull();
+    fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledWith({
+      profile: 'work',
+      name: 'gmail',
+      env: {},
+    });
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+    await drawer.findByRole('button', { name: 'Authorize' });
+  });
+  it('protects saved credentials on lookup failure and allows recovery or the local route', async () => {
+    const api = setup({ entries: [google()] });
+    const listEnvVars = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
+    Object.assign(api.oriaCore, { listEnvVars });
+    render(storefront());
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Install Gmail' }));
+    const drawer = within(screen.getByRole('dialog', { name: 'Gmail' }));
+    await drawer.findByText(/Could not check the saved client/);
+    expect(drawer.getByRole('button', { name: 'Install' })).toBeDisabled();
+    fireEvent.click(drawer.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(drawer.getByRole('button', { name: 'Install' })).toBeEnabled());
+    const field = drawer.getByLabelText(/GOOGLE_WORKSPACE_MCP_CLIENT_ID/);
+    fireEvent.change(field, { target: { value: 'test-native' } });
+    fireEvent.click(drawer.getByText('Local Workspace MCP'));
+    expect(drawer.getByLabelText(/Google OAuth client ID/)).toHaveValue('');
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+  });
+  it('filters social services by their familiar names and differentiates no tools from a grant', async () => {
+    const api = setup({
+      entries: [entry('xiaohongshu', { transport: 'stdio' }), entry('x'), entry('atlassian')],
+      servers: [server('xiaohongshu')],
+    });
+    api.oriaCore.testMcpServer.mockResolvedValue({ ok: true, tools: [] });
+    render(storefront('zh'));
+    await screen.findByText('小红书');
+    fireEvent.click(screen.getByRole('button', { name: '社交与订阅' }));
+    expect(screen.queryByText('Jira / Confluence')).toBeNull();
+    const box = screen.getByRole('searchbox');
+    fireEvent.change(box, { target: { value: '推特' } });
+    expect(screen.getByText('X (Twitter)')).toBeInTheDocument();
+    expect(screen.queryByText('小红书')).toBeNull();
+    fireEvent.change(box, { target: { value: 'rednote' } });
+    fireEvent.click(screen.getByRole('button', { name: '管理 小红书' }));
+    const drawer = within(screen.getByRole('dialog', { name: '小红书' }));
+    expect(drawer.queryByText('授权')).toBeNull();
+    fireEvent.click(drawer.getByText('测试连接'));
+    await drawer.findByText('服务已响应，但没有可用工具。');
+    act(() => notifyCapabilitiesChanged());
+    await waitFor(() => expect(drawer.queryByText('服务已响应，但没有可用工具。')).toBeNull());
+    expect(drawer.getByText(/本次尚未测试/)).toBeInTheDocument();
+  });
+  it('opens the same scoped local library from Obsidian with no installation or picker on entry', async () => {
+    const api = setup();
+    const knowledgeSources = {
+      list: vi.fn(async () => []),
+      onChanged: () => () => {},
+      preview: vi.fn(),
+    };
+    Object.assign(api, { knowledgeSources });
+    render(
+      <McpProfileContext.Provider value="author">{storefront('zh')}</McpProfileContext.Provider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '安装 Obsidian' }));
+    fireEvent.click(screen.getByText('连接本地资料库'));
+    expect(await screen.findByRole('region', { name: '外部知识库' })).toBeInTheDocument();
+    expect(knowledgeSources.list).toHaveBeenCalledWith('author');
+    expect(knowledgeSources.preview).not.toHaveBeenCalled();
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
   });
 });

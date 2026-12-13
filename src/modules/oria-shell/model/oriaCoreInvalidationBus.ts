@@ -13,8 +13,10 @@ type Listener = (domains: readonly OriaCoreInvalidationDomain[]) => void;
 interface InvalidationSource {
   oriaCore?: {
     onEvent?: (listener: (event: RuntimeEvent) => void) => (() => void) | undefined;
+    onStatus?: (listener: (status: { state: string }) => void) => (() => void) | undefined;
     onProfilesChanged?: (listener: () => void) => (() => void) | undefined;
   };
+  document?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
   focusTarget?: Partial<
     Pick<EventTarget, 'addEventListener' | 'removeEventListener' | 'dispatchEvent'>
   >;
@@ -60,18 +62,23 @@ export function createOriaCoreInvalidationBus(
   getSource: () => InvalidationSource | undefined = () =>
     typeof window === 'undefined'
       ? undefined
-      : { oriaCore: window.electronAPI?.oriaCore, focusTarget: window }
+      : { oriaCore: window.electronAPI?.oriaCore, focusTarget: window, document: window.document }
 ) {
   const subscribers = new Set<{
     domains: readonly OriaCoreInvalidationDomain[];
     listener: Listener;
   }>();
+  // Reads started before an invalidation must not publish during the debounce
+  // window. Revisions also let multiple subscribers share the next request.
+  const revisions = new Map<OriaCoreInvalidationDomain, number>();
+  const revision = (domain: OriaCoreInvalidationDomain) => revisions.get(domain) ?? 0;
   const pending = new Set<OriaCoreInvalidationDomain>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let detach: (() => void) | undefined;
   let target: InvalidationSource['focusTarget'];
 
   const emit = (domains: readonly OriaCoreInvalidationDomain[]) => {
+    for (const domain of domains) revisions.set(domain, revision(domain) + 1);
     if (!subscribers.size || !domains.length) return;
     domains.forEach((domain) => pending.add(domain));
     clearTimeout(timer);
@@ -102,12 +109,20 @@ export function createOriaCoreInvalidationBus(
     target = source?.focusTarget;
     const stopEvents = source?.oriaCore?.onEvent?.((event) => emit(eventDomains(event)));
     const stopProfiles = source?.oriaCore?.onProfilesChanged?.(() => emit(['profiles']));
+    let ready = false;
+    const stopStatus = source?.oriaCore?.onStatus?.(({ state }) => {
+      if (state === 'ready' && !ready) emit(['mcp', 'config']);
+      ready = state === 'ready';
+    });
     let lastFocusEmitAt = 0;
     const onFocus = () => {
       const now = Date.now();
       if (lastFocusEmitAt > 0 && now - lastFocusEmitAt < 15_000) return;
       lastFocusEmitAt = now;
       emit(allDomains);
+    };
+    const onVisibility = () => {
+      if (source?.document?.visibilityState === 'visible') onFocus();
     };
     const onInvalidate = (event: Event) => {
       const detail: unknown = (event as CustomEvent).detail;
@@ -118,11 +133,14 @@ export function createOriaCoreInvalidationBus(
           )
         );
     };
+    source?.document?.addEventListener('visibilitychange', onVisibility);
     source?.focusTarget?.addEventListener?.('focus', onFocus);
     source?.focusTarget?.addEventListener?.('oria-core:invalidate', onInvalidate);
     detach = () => {
       stopEvents?.();
       stopProfiles?.();
+      stopStatus?.();
+      source?.document?.removeEventListener('visibilitychange', onVisibility);
       source?.focusTarget?.removeEventListener?.('focus', onFocus);
       source?.focusTarget?.removeEventListener?.('oria-core:invalidate', onInvalidate);
     };
@@ -137,6 +155,7 @@ export function createOriaCoreInvalidationBus(
       };
     },
     emit,
+    revision,
     resetForTests() {
       subscribers.clear();
       cleanup();

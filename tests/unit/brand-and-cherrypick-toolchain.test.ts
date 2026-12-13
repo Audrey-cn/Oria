@@ -279,6 +279,14 @@ describe('upstream path mapping and pure brand helpers', () => {
 });
 
 describe('brand hygiene fixture audit', () => {
+  it('permits exact external application names only in the local source catalog', () => {
+    const filePath = 'src/widgets/settings-shell/model/local-connector-sources.ts';
+    const labels = "export const labels = { codex: 'Codex', hermes: 'Hermes' };";
+    expect(scanUserFacingBrandLeaks(labels, filePath)).toEqual([]);
+    expect(scanUserFacingBrandLeaks(labels, 'src/View.ts')).toHaveLength(2);
+    expect(scanUserFacingBrandLeaks("const title = 'Hermes Desktop';", filePath)).toHaveLength(1);
+  });
+
   it('preserves only exact gateway error inputs in their matching positions', () => {
     const filePath = 'src/shared/lib/oria-core/gatewayTurnErrors.ts';
     const prefix = 'Hermes could not start the assistant for this session. Details: ';

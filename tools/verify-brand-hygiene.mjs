@@ -37,6 +37,7 @@ export const PROVIDER_CATALOG_PATH_PATTERNS = Object.freeze([
 // Exact external-tool labels, scoped to the surfaces that select/import them.
 // Other copy in these same files is still audited as product branding.
 const EXTERNAL_TOOL_COPY = Object.freeze({
+  'src/widgets/settings-shell/model/local-connector-sources.ts': /^(?:Codex|Hermes)$/,
   'src/widgets/onboarding/onboardingCopy.ts':
     /^(?:Oria 可自动路由本机已有的 Codex、Claude Code 等 CLI 进行任务分工，适合复杂工程、日常编码和快速文本等场景。|Oria automatically routes tasks across your local Codex, Claude Code, and other CLIs for complex engineering, daily coding, and quick text work\.)$/,
   'src/widgets/onboarding/migrationImporters.ts':

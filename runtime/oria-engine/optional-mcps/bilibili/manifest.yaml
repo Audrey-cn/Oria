@@ -1,0 +1,15 @@
+manifest_version: 1
+name: bilibili
+description: "Read public video metadata when provided on the linked page."
+source: https://www.bilibili.com
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "bilibili"]
+
+auth:
+  type: none
+
+suggest:
+  keywords: ["bilibili", "B站", "哔哩哔哩", "BV"]

@@ -1,0 +1,21 @@
+manifest_version: 1
+name: siyuan
+description: "Search notebooks and blocks on the local SiYuan kernel at port 6806."
+source: https://github.com/siyuan-note/siyuan/blob/master/API.md
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "siyuan"]
+  env:
+    SIYUAN_TOKEN: "${SIYUAN_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: SIYUAN_TOKEN
+      prompt: "SIYUAN TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["siyuan", "思源笔记"]

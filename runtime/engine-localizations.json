@@ -24,7 +24,8 @@
     "upstream-v1.0.0-cherry-pick": "Selected Hermes v1.0.0 changes ported onto the pinned engine baseline: deferred text_to_speech/manage_connections, compression language and replayed-reasoning accounting, archived pruned tool results, unattended remote-VCS write guard.",
     "oria-local-skill-recall": "Profile and workspace scoped recall of previously used local skills and inert archived skill metadata.",
     "oria-tool-effect-receipts": "Scoped tool effect intent, result evidence, duplicate suppression and crash recovery.",
-    "oria-cron-redelivery": "Oria scheduled delivery recovery, bounded retries and tests for isolated profiles."
+    "oria-cron-redelivery": "Oria scheduled delivery recovery, bounded retries and tests for isolated profiles.",
+    "oria-connector-ecosystem": "Profile-scoped connector catalog entries, bundled tools and direct OAuth support."
   },
   "modified": [
     {
@@ -34926,19 +34927,19 @@
     {
       "path": "tools/mcp_oauth_manager.py",
       "upstreamSha256": "5574bca545ba6507e3b30ead7c89a37962a1e87adaf04040d141eeb592ec1bea",
-      "currentSha256": "8ce6b97f1ed6323bc721f2dbd3b3339d31d1404d2fd361cfe85742008038105d",
+      "currentSha256": "9ed63e9e3be86c1b5fc49889a8dc7a7638d497655e99654dfdb355200763ec51",
       "reason": "oria-core-runtime-names"
     },
     {
       "path": "tools/mcp_oauth_provider.py",
       "upstreamSha256": "d502124bb36ad9ed09429b5abf86bdf2878373b8c3700ab82a69d22a568c9ffa",
-      "currentSha256": "9beecd0c2ed7111ae8e6e403cb1c3efc168fab6c6aab56b131b6ed84390f69b2",
+      "currentSha256": "243a9a2f18ffd0ad061dddf948cca4edf216fcee775051bcf8c48452e9a0131e",
       "reason": "oria-core-runtime-names"
     },
     {
       "path": "tools/mcp_oauth.py",
       "upstreamSha256": "b25655d6a2ca717b3697f2fe98b5f817da5605c203ebdce8823da55398a8b99f",
-      "currentSha256": "baedc84b62a05f5828f69f2dc70f40f1b07af688c53951966569e2aba08a6e86",
+      "currentSha256": "703733e1037fd86fb9d4c190bf6c1440c7a19f397129ccc07a5a793863fcdd37",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -34956,7 +34957,7 @@
     {
       "path": "tools/mcp_tool_config.py",
       "upstreamSha256": "529a1e0e89135d0edbd1024c20655586e52a7915c6dc83bd49e7573614d7aa8f",
-      "currentSha256": "7e98c0098f4afdbd3b3eba60ab9b69db042464229ef6cf5f7e83131ea4d18cc5",
+      "currentSha256": "a58ee13bf7cbbbd3c7396ebcc68af40761fbf1124753169333915492b966ce46",
       "reason": "newcc-instance-isolation"
     },
     {
@@ -41394,6 +41395,138 @@
       "reason": "oria-core-runtime-names"
     },
     {
+      "path": "optional-mcps/apple-notes/manifest.yaml",
+      "currentSha256": "637eca944a618125d55de9cda141be0acd487cee406edd837764bb70a753e8db",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/bilibili/manifest.yaml",
+      "currentSha256": "7583275c10724ae2ad6711480dec2a358168ce26963f01f9f5f5823851a32f81",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/dingtalk/manifest.yaml",
+      "currentSha256": "1f231cba8847c4ff508c3cb0dfa885d4fd9a32feacc7aede57f8811d69aaaa17",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/discord/manifest.yaml",
+      "currentSha256": "99de27b562425c9c0ffa1a0526faf2a9d51a337005a222f4da0ecf6d0d546354",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/github/manifest.yaml",
+      "currentSha256": "a2250595324851acdeea419860913c1d823e77cf4210a547c693b4038a35924c",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/gmail/manifest.yaml",
+      "currentSha256": "7447f509147dd541cc75e27a766c651691e3466f393bb04ef1b9b8fe60aa7a9d",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/google-calendar/manifest.yaml",
+      "currentSha256": "487a05bde617bd1f7b37745669a765dded4e18bfd020d1b7551a09aa0073fd62",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/google-docs/manifest.yaml",
+      "currentSha256": "6f4ba79b9d55b7658afdad4375f4e8093c17d1c7a3fd1e18fb3e561500524ba4",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/google-drive/manifest.yaml",
+      "currentSha256": "269badeb62f7349b4feac2934ff96ffd3e62c37bd45b02ce8969fa51774d1a72",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/google-sheets/manifest.yaml",
+      "currentSha256": "a90c13ca9f94ac175645f31a17470eab3c41ae5f2f28c5125152634c7471ea99",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/microsoft-365/manifest.yaml",
+      "currentSha256": "3b2daafcc3a45cfbeec4f0a77e231ba80cee9225ce86f4b9f26fdce04ee74969",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/onedrive/manifest.yaml",
+      "currentSha256": "7ad1712b005fde80d9cc30a100aa966291659ca4329cc050a6816fe187fa1bf5",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/reddit/manifest.yaml",
+      "currentSha256": "105517eed9624bff46259ac18d0cc3646173bf52710248776d0c849643f29142",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/rss/manifest.yaml",
+      "currentSha256": "4e897c820af310f490b575afdbc8dd18b7a8d74e31c3230c2601682bbb34162a",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/siyuan/manifest.yaml",
+      "currentSha256": "04f85c336dd03d769bddba7f5b195e1aac0a1ead758f7e09eb6501230bd42413",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/webdav/manifest.yaml",
+      "currentSha256": "eb407697249a8c1689efa11d6b5ebb8b29bbee80feef36e3d4a0400302cfb186",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/wecom/manifest.yaml",
+      "currentSha256": "390055b3d436093591ecadaaf79c86a3cbc0e4b14e19df35cf59404a96a4d70a",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/weibo/manifest.yaml",
+      "currentSha256": "ab0b9132eee07735dee24e959e12b97c04f9d3de3dfb1af24fa35eea0ea18a8f",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/x/manifest.yaml",
+      "currentSha256": "d80316bb3687ba2bc3fea927e20144040b9eedcae3512aac41c30f8af96ff765",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/xiaohongshu/manifest.yaml",
+      "currentSha256": "bc5f918437f7eade63ff1d07c733e40b1a37c72755a34f95ee3e6381bbd7ea11",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/youtube/manifest.yaml",
+      "currentSha256": "a1e658694f8234c1bdb2b8392f1fe080c83430679c26d923f88bb30a2fdd7976",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "optional-mcps/zotero/manifest.yaml",
+      "currentSha256": "f00af813739b5d639f00bb63306074d93feaf4c3ff1006e50b67d452c1234191",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
       "path": "optional-skills/devops/core-s6-container-supervision/SKILL.md",
       "currentSha256": "9e429dc2b19558b63597c83206ba42322667381d09a927dc1978604d9720b588",
       "executable": false,
@@ -41410,6 +41543,42 @@
       "currentSha256": "0598bbc0d207006451d035ddeb7d92bc8d025a79ae08886fee2fc1d814562e8f",
       "executable": false,
       "reason": "oria-core-runtime-names"
+    },
+    {
+      "path": "oria_connectors/__init__.py",
+      "currentSha256": "3918670f7a1a4f65841cccebae25de63405ecf28c31b7251244301fb3514f639",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "oria_connectors/desktop.py",
+      "currentSha256": "98fa1d30757f7c4a3afb50ed64ecad20a6846b2f77c56871dfebe5195508f131",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "oria_connectors/media.py",
+      "currentSha256": "597f908b2679271dd04845f91ed3300b4e63d723f6a03339de1259c58377ae7e",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "oria_connectors/server.py",
+      "currentSha256": "fb886e51456890c9e62931b98dad19655e7b42e0df249a0ec41bdec172224d2c",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "oria_connectors/services.py",
+      "currentSha256": "81f4fa7ee83888d02a0ebf9314125c7ba7407e38154b62d466eb60234e5dbd8b",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
+      "path": "oria_connectors/transport.py",
+      "currentSha256": "4695af73fc02249b55b2ede1745728a09439b4eadbb3e292f85c5c36192c694c",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
     },
     {
       "path": "oria-core",
@@ -46051,7 +46220,7 @@
     },
     {
       "path": "oria_core_cli/web_routers/tools.py",
-      "currentSha256": "c3a8e3adfaec453d56f184a9ed4dc710d71334bbd1e75db2d618276ffff0317f",
+      "currentSha256": "34f5bc8101356ca4a2980ef55b9adbfe310620efc49e8116db77387223ea74e5",
       "executable": false,
       "reason": "newcc-windows-compatibility"
     },
@@ -61512,6 +61681,12 @@
       "reason": "newcc-project-workspace"
     },
     {
+      "path": "tests/tools/test_oria_direct_oauth.py",
+      "currentSha256": "e2653edb5cc50652d79128e1eac278f629dd7522dceeeba8a12d6caea5ad5412",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
+    },
+    {
       "path": "tests/tools/test_unattended_remote_vcs.py",
       "currentSha256": "244d7aa9fa2bb1ec18a455cde072820ebeed59af5dcd47b826c49904bbe472e1",
       "executable": false,
@@ -61762,6 +61937,12 @@
       "currentSha256": "c0bbababc80310804147b399874d76afa591464ca728a8161c86bd81befaf84c",
       "executable": false,
       "reason": "oria-ssh-target"
+    },
+    {
+      "path": "tools/oria_direct_oauth.py",
+      "currentSha256": "da47e5117f902f6909e469e256bed59b4b5e4d76e0f07673a166b16a152df0f9",
+      "executable": false,
+      "reason": "oria-connector-ecosystem"
     },
     {
       "path": "tools/oria_settings.py",

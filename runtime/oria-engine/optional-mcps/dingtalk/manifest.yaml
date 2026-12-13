@@ -1,0 +1,21 @@
+manifest_version: 1
+name: dingtalk
+description: "Read a week of primary calendar events with a user token for profile and calendar access."
+source: https://open.dingtalk.com/
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "dingtalk"]
+  env:
+    DINGTALK_USER_ACCESS_TOKEN: "${DINGTALK_USER_ACCESS_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: DINGTALK_USER_ACCESS_TOKEN
+      prompt: "DINGTALK USER ACCESS TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["dingtalk", "钉钉", "日程"]

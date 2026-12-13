@@ -13,6 +13,8 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from tools import oria_direct_oauth
+
 if TYPE_CHECKING:
     from tools.mcp_oauth import OriaCoreTokenStorage
 logger = logging.getLogger(__name__)
@@ -90,6 +92,7 @@ class OriaCoreProviderMixin:
     def __init__(self, *args: Any, token_user_agent: str | None = None, oauth_flow: str = "browser", **kwargs: Any):
         super().__init__(*args, **kwargs)
         self._oria_core_oauth_flow = oauth_flow
+        self._oria_requested_scope = self.context.client_metadata.scope
         # oauth.user_agent — stamped onto token-endpoint requests only; some authorization servers/WAFs
         # reject httpx's default (#75576).
         self._oria_core_token_user_agent = token_user_agent
@@ -103,6 +106,8 @@ class OriaCoreProviderMixin:
             raise OAuthNonInteractiveError(
                 "MCP device authorization requires `hermes mcp login <server> --flow device`; "
                 "background reconnects cannot start a device login")
+        if getattr(self, "_oria_requested_scope", None):
+            oria_direct_oauth.prepare_authorization(self.context, self._oria_requested_scope)
         self._tolerate_missing_iss_for_known_server()
         self._request_google_offline_access()
         return await super()._perform_authorization()
@@ -197,6 +202,8 @@ class OriaCoreProviderMixin:
         — and travel through ``client.send()``, which never merges the client's default headers, so
         without a stamp the POST leaves with NO ``User-Agent`` at all and a WAF-fronted authorization
         server answers 403 (#115329)."""
+        if getattr(self, "_oria_requested_scope", None):
+            oria_direct_oauth.prepare_token_request(self.context, request)
         ua = getattr(self, "_oria_core_token_user_agent", None)  # tests build via __new__
         if ua:
             request.headers["User-Agent"] = ua
@@ -263,6 +270,21 @@ class OriaCoreProviderMixin:
                         raise
                     if out is not request:
                         stamp_default_user_agent(out)
+                    elif (getattr(self, "_oria_requested_scope", None)
+                          and oria_direct_oauth.is_workspace(self.context)
+                          and not self.context.is_token_valid()):
+                        # Google's public discovery would succeed without a grant.
+                        # At this point the SDK holds its lock and has already
+                        # tried a refresh, so drive its PKCE exchange before
+                        # the first anonymous request can leave the client.
+                        try:
+                            exchange = await self._perform_authorization()
+                            response = yield exchange
+                            await self._handle_token_response(response)
+                            self._add_auth_header(request)
+                        except BaseException:
+                            await inner.aclose()
+                            raise
                     # Full bidirectional delegation: the SDK drives this flow with
                     # asend(response), so `async for` would swallow the response and
                     # feed the inner generator None. Async generators have no
@@ -404,7 +426,9 @@ class OriaCoreProviderMixin:
         await super()._initialize()
         storage = self.context.storage
         from tools.mcp_oauth import OriaCoreTokenStorage
-        if isinstance(storage, OriaCoreTokenStorage) and self.context.oauth_metadata is None:
+        if getattr(self, "_oria_requested_scope", None) and oria_direct_oauth.is_workspace(self.context):
+            oria_direct_oauth.bind_workspace_issuer(self.context)
+        elif isinstance(storage, OriaCoreTokenStorage) and self.context.oauth_metadata is None:
             meta = storage.load_oauth_metadata()
             if meta is not None:
                 self.context.oauth_metadata = meta
@@ -609,6 +633,7 @@ def prepare_oauth_config(server_name: str, server_url: str, oauth_config: dict |
     never leak back into the caller's config."""
     from tools import mcp_oauth as mo
     cfg = dict(oauth_config or {})
+    oria_direct_oauth.validate_credentials(server_url, cfg)
     mo.apply_oauth_provider_defaults(cfg, server_name=server_name, server_url=server_url)
     return cfg, mo.OriaCoreTokenStorage(server_name)
 

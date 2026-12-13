@@ -1508,6 +1508,8 @@ interface PublicOriaCoreToolsetConfig {
   hasCategory: boolean;
   providers: PublicOriaCoreToolsetProvider[];
   activeProvider: string | null;
+  searchPinned?: boolean;
+  extractPinned?: boolean;
   activeSearchBackend: string | null;
   activeExtractBackend: string | null;
 }

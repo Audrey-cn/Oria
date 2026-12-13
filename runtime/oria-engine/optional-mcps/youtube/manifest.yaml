@@ -1,0 +1,21 @@
+manifest_version: 1
+name: youtube
+description: "Search public videos and details using your YouTube Data API v3 quota."
+source: https://developers.google.com/youtube/v3
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "youtube"]
+  env:
+    YOUTUBE_API_KEY: "${YOUTUBE_API_KEY}"
+
+auth:
+  type: api_key
+  env:
+    - name: YOUTUBE_API_KEY
+      prompt: "YOUTUBE API KEY"
+      secret: true
+
+suggest:
+  keywords: ["youtube", "视频", "油管"]

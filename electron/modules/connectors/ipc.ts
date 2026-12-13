@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { LOCAL_CONNECTOR_SOURCES } from '../../shared/local-connectors';
+import { discoverLocalSources } from './local-sources';
+import { checkCodexApps } from './codex-app-status';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as electron from 'electron';
@@ -20,7 +23,7 @@ import {
   reloadActiveOriaCoreMcp,
 } from '../oria-engine/service-capability-hubs';
 import type { OriaCoreHostEvent } from '../oria-engine/service-types';
-import { resolveActiveOriaCoreProfileHome } from '../skill-marketplace/service';
+import { resolveOriaCoreProfileLocation } from '../skill-marketplace/service';
 import { handleMainWindowIpc, isMainWindowSender, windowRegistryService } from '../window-registry';
 import {
   buildConnectorInstallPreview,
@@ -240,26 +243,51 @@ function syncEngineToolPruning(
   return true;
 }
 
+const profileName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/u);
+const targetId = z
+  .string()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u)
+  .refine((id) => !/^profile:[a-f0-9]{64}$/u.test(id));
+async function pruningTarget(input: unknown, action: 'read' | 'write') {
+  const { connectorId, profile } =
+    typeof input === 'string'
+      ? { connectorId: targetId.parse(input), profile: undefined }
+      : z.object({ connectorId: targetId, profile: profileName.nullable() }).strict().parse(input);
+  const location =
+    (action === 'write' || profile === undefined) && 'app' in electron
+      ? await resolveOriaCoreProfileLocation(electron.app.getPath('userData'), profile)
+      : null;
+  if (action === 'write' && profile !== undefined && !location)
+    throw new Error('Connector profile unavailable.');
+  const scope = location?.profile ?? profile ?? 'default';
+  const key =
+    scope === 'default'
+      ? connectorId
+      : 'profile:' +
+        createHash('sha256')
+          .update(JSON.stringify([scope, connectorId]))
+          .digest('hex');
+  return { connectorId, profile, key, home: location?.home };
+}
+
 async function saveConnectorPruning(
-  connectorId: string,
+  input: unknown,
   disabledTools: readonly string[]
 ): Promise<readonly string[]> {
-  const home =
-    'app' in electron
-      ? await resolveActiveOriaCoreProfileHome(electron.app.getPath('userData'))
-      : null;
-  const previous = getConnectorDisabledTools(connectorId);
-  const saved = setConnectorDisabledTools(connectorId, disabledTools);
+  const { connectorId, profile, key, home } = await pruningTarget(input, 'write');
+  const previous = getConnectorDisabledTools(key);
+  const saved = setConnectorDisabledTools(key, disabledTools);
   let matched: boolean;
   try {
-    matched = home !== null && syncEngineToolPruning(home, connectorId, saved);
+    matched = !!home && syncEngineToolPruning(home, connectorId, saved);
+    if (profile !== undefined && !matched) throw new Error('Connector is no longer installed.');
   } catch (cause) {
-    setConnectorDisabledTools(connectorId, previous);
+    setConnectorDisabledTools(key, previous);
     if (cause instanceof Error && !(cause as NodeJS.ErrnoException).code) throw cause;
     throw new Error('Unable to update engine MCP tool pruning.');
   }
-  if (matched) {
-    reloadActiveOriaCoreMcp();
+  // The active runtime already notifies every live subscriber, including other windows.
+  if (matched && !reloadActiveOriaCoreMcp()) {
     broadcast('oria-engine:event', (ownerId: number): OriaCoreHostEvent => ({
       ownerId,
       receivedAt: Date.now(),
@@ -391,19 +419,45 @@ export function registerConnectorIpc(source: ConnectorIpcSource = defaultSource)
         }
         return buildConnectorInstallPreview(manifest);
       });
-      registerAuthorized('connector:get-disabled-tools', (connectorId: string) => {
-        if (typeof connectorId !== 'string') throw new TypeError('Connector id is invalid.');
-        return getConnectorDisabledTools(connectorId);
-      });
+      registerAuthorized('connector:get-disabled-tools', async (input: unknown) =>
+        getConnectorDisabledTools((await pruningTarget(input, 'read')).key)
+      );
+      registerAuthorized(
+        'connector:discover-local-sources',
+        async (input: unknown) => {
+          const selected = z
+            .array(z.enum(LOCAL_CONNECTOR_SOURCES))
+            .min(1)
+            .max(LOCAL_CONNECTOR_SOURCES.length)
+            .safeParse(input);
+          if (!selected.success) throw new TypeError('Invalid connector source selection.');
+          return discoverLocalSources({
+            home: electron.app.getPath('home'),
+            appData: electron.app.getPath('appData'),
+            sources: [...new Set(selected.data)],
+          });
+        },
+        'sensitive'
+      );
+      let checking: ReturnType<typeof checkCodexApps> | undefined;
+      registerAuthorized(
+        'connector:check-codex-apps',
+        () => {
+          checking ??= checkCodexApps().finally(() => {
+            checking = undefined;
+          });
+          return checking;
+        },
+        'sensitive'
+      );
       registerAuthorized('connector:set-disabled-tools', saveConnectorPruning, 'sensitive');
       registerAuthorized(
         'connectors:cancel-mcp-oauth-flow',
         (input: unknown) => {
-          const flowId = z
-            .string()
-            .regex(/^[A-Za-z0-9_-]{1,256}$/u)
-            .parse(input);
-          return cancelActiveMcpOAuthFlow(flowId);
+          const id = z.string().regex(/^[A-Za-z0-9_-]{1,256}$/u);
+          if (typeof input === 'string') return cancelActiveMcpOAuthFlow(id.parse(input));
+          const target = z.object({ flowId: id, profile: profileName }).strict().parse(input);
+          return cancelActiveMcpOAuthFlow(target.flowId, target.profile);
         },
         'sensitive'
       );

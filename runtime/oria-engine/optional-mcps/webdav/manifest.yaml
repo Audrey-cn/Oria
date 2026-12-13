@@ -1,0 +1,29 @@
+manifest_version: 1
+name: webdav
+description: "List folder entries under a fixed HTTPS root using an app password and trusted TLS."
+source: https://www.rfc-editor.org/rfc/rfc4918
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "webdav"]
+  env:
+    WEBDAV_URL: "${WEBDAV_URL}"
+    WEBDAV_USERNAME: "${WEBDAV_USERNAME}"
+    WEBDAV_PASSWORD: "${WEBDAV_PASSWORD}"
+
+auth:
+  type: api_key
+  env:
+    - name: WEBDAV_URL
+      prompt: "WEBDAV URL"
+      secret: true
+    - name: WEBDAV_USERNAME
+      prompt: "WEBDAV USERNAME"
+      secret: true
+    - name: WEBDAV_PASSWORD
+      prompt: "WEBDAV PASSWORD"
+      secret: true
+
+suggest:
+  keywords: ["webdav", "NAS", "群晖", "坚果云", "网盘"]

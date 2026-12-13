@@ -1,3 +1,10 @@
+import type {
+  LocalConnectorSourceId,
+  LocalSourceResult,
+  CodexAppCheck,
+  ConnectorToolTarget,
+  ConnectorOAuthTarget,
+} from '../../electron/shared/local-connectors';
 import type { RsiArchiveEntry, RsiProposal } from '../../electron/shared/rsi';
 // Auto-extracted from vite-env.d.ts — domain-specific ElectronAPI declarations.
 // Merges with other electron-api-*.d.ts files via TypeScript interface merging.
@@ -628,11 +635,15 @@ declare global {
     };
     connectors?: {
       getSnapshot: () => Promise<PublicConnectorSnapshotEnvelope>;
-      cancelMcpOAuthFlow?: (flowId: string) => Promise<void>;
+      discoverLocalSources?: (
+        sources: readonly LocalConnectorSourceId[]
+      ) => Promise<LocalSourceResult[]>;
+      checkCodexApps?: () => Promise<CodexAppCheck>;
+      cancelMcpOAuthFlow?: (flowId: ConnectorOAuthTarget) => Promise<void>;
       previewInstall?: (manifest: ConnectorInstallManifest) => Promise<ConnectorInstallPreview>;
-      getDisabledTools?: (connectorId: string) => Promise<readonly string[]>;
+      getDisabledTools?: (connectorId: ConnectorToolTarget) => Promise<readonly string[]>;
       setDisabledTools?: (
-        connectorId: string,
+        connectorId: ConnectorToolTarget,
         disabledTools: readonly string[]
       ) => Promise<readonly string[]>;
       loadRegistrySources?: (

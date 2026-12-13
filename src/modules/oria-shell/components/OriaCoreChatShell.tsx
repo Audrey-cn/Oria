@@ -1,3 +1,4 @@
+import { McpProfileContext } from '../../../shared/lib/mcpProfile';
 import { AppUpdateNotice } from '@/shared/ui/AppUpdateNotice';
 import { Butterbar, useButterbarItems } from '@/shared/ui/Butterbar';
 import Modal from '../../../shared/ui/Modal';
@@ -412,10 +413,6 @@ function ChatShellContent() {
   // Keep the gateway's first slots for the session list and active conversation.
   const booting = useContext(WorkspaceBootContext) !== null;
   const warmMentions = !booting || chat.sessionsAreAuthoritative || !!chat.error;
-  const capabilityHubs = useOriaCoreCapabilityHubs({
-    warmWorkspace: isMainWorkspaceWindow() && warmMentions,
-    warmMentions,
-  });
   // Capability-kind destinations → Settings 内嵌页面（overlay 已移除）
   const openSettingsCapability = useCallback((page: CapabilityCenterPage) => {
     startTransition(() => {
@@ -440,34 +437,6 @@ function ChatShellContent() {
     window.dispatchEvent(new CustomEvent('oria:settings-navigation-ready'));
     return () => window.removeEventListener('oria:open-settings', onOpenSettingsEvent);
   }, []);
-  const { refreshCronJobs, openCronJobDetail, pauseCronJob, resumeCronJob } = capabilityHubs;
-  const cronJobs = capabilityHubs.lists.cron;
-  useEffect(() => {
-    refreshCronJobs();
-  }, [refreshCronJobs]);
-  const sidebarAutomations = useMemo(
-    () => (cronJobs ?? []).flatMap((job) => projectOriaCoreCronSidebarAutomation(job) ?? []),
-    [cronJobs]
-  );
-  const selectSidebarAutomation = useCallback(
-    (automationId: string) => {
-      openSettingsCapability('automations');
-      openCronJobDetail(automationId);
-    },
-    [openSettingsCapability, openCronJobDetail]
-  );
-  const toggleSidebarAutomation = useCallback(
-    (automationId: string) => {
-      const automation = sidebarAutomations.find((candidate) => candidate.id === automationId);
-      if (!automation) return;
-      if (automation.toggleAction === 'pause') {
-        pauseCronJob(automationId);
-      } else {
-        resumeCronJob(automationId);
-      }
-    },
-    [pauseCronJob, resumeCronJob, sidebarAutomations]
-  );
   const composerCatalog = useOriaCoreComposerCatalog();
   const listComposerWorkspaceFiles = useCallback(
     (prefix: string) => {
@@ -633,6 +602,39 @@ function ChatShellContent() {
     newConversationDraftRef,
     oriaCoreProfiles,
     Boolean(activeSession && chat.ownedSessionId !== activeSession.id)
+  );
+  const capabilityHubs = useOriaCoreCapabilityHubs({
+    warmWorkspace: isMainWorkspaceWindow() && warmMentions,
+    warmMentions,
+    mcpProfile: composerProfile,
+  });
+  const { refreshCronJobs, openCronJobDetail, pauseCronJob, resumeCronJob } = capabilityHubs;
+  const cronJobs = capabilityHubs.lists.cron;
+  useEffect(() => {
+    refreshCronJobs();
+  }, [refreshCronJobs]);
+  const sidebarAutomations = useMemo(
+    () => (cronJobs ?? []).flatMap((job) => projectOriaCoreCronSidebarAutomation(job) ?? []),
+    [cronJobs]
+  );
+  const selectSidebarAutomation = useCallback(
+    (automationId: string) => {
+      openSettingsCapability('automations');
+      openCronJobDetail(automationId);
+    },
+    [openSettingsCapability, openCronJobDetail]
+  );
+  const toggleSidebarAutomation = useCallback(
+    (automationId: string) => {
+      const automation = sidebarAutomations.find((candidate) => candidate.id === automationId);
+      if (!automation) return;
+      if (automation.toggleAction === 'pause') {
+        pauseCronJob(automationId);
+      } else {
+        resumeCronJob(automationId);
+      }
+    },
+    [pauseCronJob, resumeCronJob, sidebarAutomations]
   );
   const profileHandoffActiveSession: OriaCoreProfileHandoffForegroundSession | null =
     activeSession?.storedSessionId
@@ -1765,6 +1767,7 @@ function ChatShellContent() {
           <MemoryStarmapErrorBoundary language={settings.language}>
             <MemoryStarmapWorkspace
               language={settings.language}
+              profile={composerProfile}
               focusNodeId={memoryStarmapFocusNodeId}
               onOpenDreamSettings={() => openSettings('memory')}
               onReferenceInChat={(note) => {
@@ -1933,7 +1936,9 @@ function ChatShellContent() {
               </>
             )}
           </Suspense>
-          <Suspense fallback={null}>{settingsOverlay}</Suspense>
+          <McpProfileContext.Provider value={composerProfile}>
+            <Suspense fallback={null}>{settingsOverlay}</Suspense>
+          </McpProfileContext.Provider>
           {historyOverlay}
           {worktreeMergeToast}
           {isMainWorkspaceWindow() && (

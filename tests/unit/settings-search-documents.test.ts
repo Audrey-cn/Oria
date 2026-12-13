@@ -64,6 +64,17 @@ describe('Codex-aligned settings search documents', () => {
     expect(searchSettingsDocuments(index, query)[0]?.destination).toEqual(destination);
   });
 
+  it.each(['本机连接', '搜索服务', 'Claude Code', 'Antigravity', 'Codex', 'X Search'])(
+    'routes %s to the connector storefront',
+    (query) => {
+      const index = buildSettingsSearchIndex(makeCatalog());
+      expect(searchSettingsDocuments(index, query)[0]?.destination).toEqual({
+        kind: 'internal',
+        view: 'mcp',
+      });
+    }
+  );
+
   it('returns no matches for empty or whitespace queries', () => {
     const index = buildSettingsSearchIndex(makeCatalog());
     expect(searchSettingsDocuments(index, '')).toEqual([]);

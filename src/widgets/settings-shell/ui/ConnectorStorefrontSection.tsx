@@ -1,4 +1,30 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ExternalKnowledgeSources } from '../../memory-starmap';
+import { EnginesRoutingSettingsSection } from './EnginesRoutingSettingsSection';
+import { ConnectorGuide, useWorkspaceClient } from './ConnectorGuide';
+import {
+  integrations,
+  connectorGroups,
+  inGroup,
+  fieldNames,
+  publicFields,
+  oauthGuide,
+  googleClient,
+  type ConnectorGroup,
+} from '../model/connectorIntegrations';
+import { SearchConnections } from './SearchConnections';
+import { McpProfileContext } from '../../../shared/lib/mcpProfile';
+import { RpeVersionPanel } from './RpeVersionPanel';
+import { useRpeComponent } from './useRpeComponent';
+import { LocalConnections } from './LocalConnections';
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Plus, Search, X } from 'lucide-react';
 
 import { sanitizeBrandDisplayText } from '../../../shared/brand';
@@ -8,6 +34,7 @@ import {
   normalizeCapabilityId,
   notifyCapabilitiesChanged,
 } from '../../../shared/lib/capabilityLifecycle';
+import { useReducedMotion } from '../../../shared/motion/useReducedMotion';
 import { Button, Modal, SegmentedControl, SettingsStateRow } from '../../../shared/ui';
 import {
   CONNECTOR_STOREFRONT,
@@ -72,7 +99,7 @@ const HERO_TILE_LAYOUT: ReadonlyArray<{
   { rot: '2deg', dur: '5.8s', delay: '1.1s', offsetClass: 'translate-y-1' },
 ];
 
-function mergeCapabilities(catalog: Catalog | null): Capability[] {
+function mergeCapabilities(catalog: Catalog | null, locale: Locale): Capability[] {
   const capabilities = new Map<string, Capability>();
   const aliases = new Map<string, string>();
   const add = (item: Capability) => {
@@ -91,7 +118,16 @@ function mergeCapabilities(catalog: Catalog | null): Capability[] {
       if (item.tier === 'mcp') item.entry = entry;
       continue;
     }
-    add({ ...extraMcpItem(entry.name, entry.transport, entry.description), entry });
+    const info = integrations.get(entry.name);
+    const extra = extraMcpItem(entry.name, entry.transport, entry.description);
+    if (info) {
+      extra.name = locale === 'en' ? (info.enName ?? info.name) : info.name;
+      extra.zhDescription = info.zh;
+      extra.enDescription = info.en;
+      extra.shelf =
+        info.group === 'social' ? 2 : info.group === 'dev' || info.group === 'storage' ? 5 : 3;
+    }
+    add({ ...extra, entry });
   }
   for (const server of catalog?.servers ?? []) {
     if (isManagedBuiltinConnector(server.name)) continue;
@@ -235,7 +271,10 @@ function FeaturedHeroBanner({
   onInspect: (item: ConnectorStorefrontItem) => void;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const paused = hovered || focusWithin || reducedMotion;
 
   useEffect(() => {
     if (paused || items.length <= 1) return;
@@ -256,8 +295,13 @@ function FeaturedHeroBanner({
   return (
     <div
       data-featured-spotlight
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
+        setFocusWithin(false);
+      }}
       className="ncc-store-hero grid grid-cols-1 md:grid-cols-[1.15fr_1fr]"
     >
       <div className="ncc-store-hero-stage flex min-h-[208px] items-center justify-center px-6 py-7">
@@ -488,10 +532,26 @@ function CustomConnectorModal({
   );
 }
 
-export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSectionProps) {
+export function ConnectorStorefrontSection(props: ConnectorStorefrontSectionProps) {
+  const profile = useContext(McpProfileContext);
+  return <ProfileStorefront key={profile ?? ''} {...props} profile={profile} />;
+}
+
+function ProfileStorefront({
+  language,
+  profile,
+}: ConnectorStorefrontSectionProps & { profile: string | null }) {
   const locale = language === 'zh' ? 'zh' : 'en';
   const zh = locale === 'zh';
-  const [tab, setTab] = useState<'discover' | 'installed'>('discover');
+  const [tab, setTab] = useState<'discover' | 'installed' | 'local' | 'search' | 'knowledge'>(
+    'discover'
+  );
+  const [showEngines, setShowEngines] = useState(false);
+  const [group, setGroup] = useState<ConnectorGroup>('all');
+  const [manual, setManual] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [checks, setChecks] = useState<Record<string, { count: number; at: number }>>({});
+  const checkGeneration = useRef(0);
   const [query, setQuery] = useState('');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [revision, setRevision] = useState(0);
@@ -509,8 +569,13 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     };
   }, []);
   const [authorizing, setAuthorizing] = useState<ReadonlySet<string>>(() => new Set());
-  const [feedback, setFeedback] = useState<Record<string, { error: boolean; text: string }>>({});
-  const updateFeedback = (id: string, item: { error: boolean; text: string } | null) => {
+  const [feedback, setFeedback] = useState<
+    Record<string, { error: boolean; text: string; test?: boolean }>
+  >({});
+  const updateFeedback = (
+    id: string,
+    item: { error: boolean; text: string; test?: boolean } | null
+  ) => {
     setFeedback((current) => {
       if (item) return { ...current, [id]: item };
       const next = { ...current };
@@ -524,11 +589,19 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     setBusy(new Set(busyRef.current));
   };
   const [catalogLoadError, setCatalogLoadError] = useState(false);
+  const component = useRpeComponent(() => setRevision((value) => value + 1));
   const [rpeStatus, setRpeStatus] = useState<RpeStatus | null>(null);
   const [rpeLoadError, setRpeLoadError] = useState(false);
 
   useEffect(() => {
-    const reload = () => setRevision((value) => value + 1);
+    const reload = () => {
+      checkGeneration.current++;
+      setChecks({});
+      setFeedback((current) =>
+        Object.fromEntries(Object.entries(current).filter(([, item]) => !item.test))
+      );
+      setRevision((value) => value + 1);
+    };
     const reloadMcp = (event: Event) => {
       const domains: unknown = (event as CustomEvent).detail;
       if (!Array.isArray(domains) || domains.includes('mcp')) reload();
@@ -556,7 +629,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
         setRpeLoadError(true);
       }
     );
-    void api?.oriaCore?.getHubMcpCatalog?.({ profile: null }).then(
+    void api?.oriaCore?.getHubMcpCatalog?.({ profile }).then(
       (result) => {
         if (!current) return;
         setCatalog(result);
@@ -569,9 +642,9 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     return () => {
       current = false;
     };
-  }, [revision]);
+  }, [revision, profile]);
 
-  const capabilities = useMemo(() => mergeCapabilities(catalog), [catalog]);
+  const capabilities = useMemo(() => mergeCapabilities(catalog, locale), [catalog, locale]);
   const installedIds = useMemo(
     () =>
       new Set(
@@ -586,12 +659,22 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     [capabilities, rpeStatus?.available]
   );
   const inspected = capabilities.find(({ id }) => normalizeCapabilityId(id) === inspectedId);
+  const googleSetup =
+    !!inspected?.entry &&
+    !manual &&
+    !installedIds.has(inspectedId ?? '') &&
+    !!oauthGuide(inspected.entry.requiredEnv.map((field) => field.name))?.google;
+  const workspace = useWorkspaceClient(profile, googleSetup, revision);
+  const workspaceBlocked = googleSetup && !['new', 'saved'].includes(workspace.status);
   const search = query.trim().toLowerCase();
   const visible = capabilities.filter((item) => {
+    if (tab === 'discover' && !inGroup(item.id, group)) return false;
     if (tab === 'installed' && !installedIds.has(normalizeCapabilityId(item.id))) return false;
     return [
       item.id,
       item.name,
+      integrations.get(item.id)?.aliases,
+      item.id === 'obsidian' ? 'Markdown 资料库 文件夹 笔记' : undefined,
       item.zhDescription,
       item.enDescription,
       item.entry?.name,
@@ -605,6 +688,8 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
 
   const inspect = (item: ConnectorStorefrontItem) => {
     setEnv(new Map());
+    setManual(false);
+    setAcknowledged(false);
     setInspectedId(normalizeCapabilityId(item.id));
   };
 
@@ -645,7 +730,9 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
       let cancellation: Promise<unknown> | undefined;
       const cancel = () => {
         if (flowId && !cancellation) {
-          cancellation = api?.connectors?.cancelMcpOAuthFlow?.(flowId).catch(() => {});
+          cancellation = api?.connectors
+            ?.cancelMcpOAuthFlow?.(profile ? { flowId, profile } : flowId)
+            .catch(() => {});
         }
         return cancellation;
       };
@@ -654,7 +741,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
       };
       request.signal.addEventListener('abort', onAbort, { once: true });
       try {
-        let flow = await mcp.authMcpServer({ profile: null, name });
+        let flow = await mcp.authMcpServer({ profile, name });
         flowId = flow.flowId;
         let opened = false;
         for (let poll = 0; poll < 120; poll++) {
@@ -675,7 +762,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
           await waitForPoll();
           if (!request.signal.aborted) {
             try {
-              flow = await mcp.getMcpOAuthFlow({ profile: null, flowId: flow.flowId });
+              flow = await mcp.getMcpOAuthFlow({ profile, flowId: flow.flowId });
             } catch (error) {
               if (!request.signal.aborted) throw error;
             }
@@ -694,10 +781,14 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
   const canInstall = (item: Capability) =>
     Boolean((mcp?.installHubMcpEntry && item.entry) || (mcp?.addHubMcpServer && item.template));
   const catalogInstallEntry = (item: Capability) =>
-    mcp?.installHubMcpEntry ? item.entry : undefined;
+    mcp?.installHubMcpEntry &&
+    !(manual && inspectedId === normalizeCapabilityId(item.id) && item.template)
+      ? item.entry
+      : undefined;
   const needsConfig = (item: Capability) => {
     const entry = catalogInstallEntry(item);
     const { template } = item;
+    if (item.confirmSetup || (item.id === 'obsidian' && api?.knowledgeSources)) return true;
     return entry
       ? entry.requiredEnv.length > 0 || entry.authType !== 'none'
       : Boolean(template?.requiredEnv.length);
@@ -707,13 +798,18 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     const entry = catalogInstallEntry(item);
     const { template } = item;
     return entry
-      ? entry.requiredEnv.map(({ name, prompt, required }) => ({
-          name,
-          label: sanitizeBrandDisplayText(prompt || name, locale),
-          required,
-          secret: true,
-          hint: '',
-        }))
+      ? entry.requiredEnv
+          .filter(
+            ({ name }) =>
+              !(googleSetup && workspace.status === 'saved' && googleClient.includes(name))
+          )
+          .map(({ name, prompt, required }) => ({
+            name,
+            label: (zh && fieldNames.get(name)) || sanitizeBrandDisplayText(prompt || name, locale),
+            required,
+            secret: !publicFields.has(name),
+            hint: '',
+          }))
       : (template?.requiredEnv ?? []).map(({ name, label, hint, secret }) => ({
           name,
           label: label[locale],
@@ -732,6 +828,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
       inspect(item);
       return;
     }
+    if ((item.confirmSetup && !acknowledged) || (id === inspectedId && workspaceBlocked)) return;
     const fields = configFields(item);
     const values = Object.fromEntries(
       fields.flatMap(({ name }) => {
@@ -749,7 +846,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     void perform(id, async () => {
       if (!entry && template) {
         if (!mcp?.addHubMcpServer) throw new ConnectorInputError(unavailable);
-        const input = { profile: null, name: item.id };
+        const input = { profile, name: item.id };
         if (template.transport === 'stdio') {
           await mcp.addHubMcpServer({
             ...input,
@@ -769,7 +866,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
         return;
       }
       if (!entry || !mcp?.installHubMcpEntry) throw new ConnectorInputError(unavailable);
-      const result = await mcp.installHubMcpEntry({ profile: null, name: entry.name, env: values });
+      const result = await mcp.installHubMcpEntry({ profile, name: entry.name, env: values });
       if (!result.ok)
         throw new ConnectorInputError(
           zh
@@ -785,7 +882,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
           );
         let complete = false;
         for (let poll = 0; poll < 120; poll++) {
-          const status = await mcp.getHubActionStatus({ profile: null, name: result.action });
+          const status = await mcp.getHubActionStatus({ profile, name: result.action });
           if (!status.running) {
             if (status.exitCode !== 0)
               throw new ConnectorInputError(
@@ -825,7 +922,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     setBusyFor(id, true);
     setBusyFor(CUSTOM_CONNECTOR_BUSY, true);
     try {
-      await mcp.addHubMcpServer(input);
+      await mcp.addHubMcpServer({ ...input, profile });
       notifyCapabilitiesChanged();
       window.dispatchEvent(new CustomEvent('oria-core:invalidate', { detail: ['mcp', 'config'] }));
     } finally {
@@ -857,14 +954,36 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     const name = sanitizeBrandDisplayText(item.name, locale);
     const id = normalizeCapabilityId(item.id);
     if (item.managedBy === 'rpe-workflow') {
-      return <span className="text-xs text-text-400">{rpeStateLabel}</span>;
+      return (
+        <span className="text-xs text-text-400">
+          {component.state?.notice ? (zh ? '有更新' : 'Update available') : rpeStateLabel}
+        </span>
+      );
     }
     if (item.tier === 'bundled')
       return <span className="text-xs text-text-400">{bundledBadge}</span>;
     if (installedIds.has(id)) {
       return (
         <>
-          <span className="text-xs text-success">{installedBadge}</span>
+          <span className="text-xs text-text-400">
+            {(item.server?.enabled ?? item.entry?.enabled) === false
+              ? zh
+                ? '已停用'
+                : 'Disabled'
+              : checks[id]
+                ? checks[id].count > 0
+                  ? zh
+                    ? '工具已加载'
+                    : 'Tools loaded'
+                  : checks[id].count === 0
+                    ? zh
+                      ? '无工具'
+                      : 'No tools'
+                    : zh
+                      ? '检查失败'
+                      : 'Failed'
+                : installedBadge}
+          </span>
           <Button
             size="sm"
             variant="secondary"
@@ -944,6 +1063,9 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     const id = normalizeCapabilityId(item.id);
     const installed = installedIds.has(id);
     const disabled = busy.has(id);
+    const guideKeys = item.entry?.requiredEnv.map((field) => field.name) ?? [];
+    const guide = oauthGuide(guideKeys);
+    const check = checks[id];
     const serverName = item.server?.name ?? item.entry?.name;
     const usesHeaderAuth = item.server && 'auth' in item.server && item.server.auth === 'header';
     const enabled = item.server?.enabled ?? item.entry?.enabled;
@@ -952,7 +1074,11 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
         <>
           <p className="text-sm text-text-400">
             {rpeStateLabel}
-            {rpeStatus?.rpeHostVersion ? ` · v${rpeStatus.rpeHostVersion}` : ''}
+            {!component.state || component.state.problem === 'development'
+              ? rpeStatus?.rpeHostVersion
+                ? ` · v${rpeStatus.rpeHostVersion}`
+                : ''
+              : ''}
           </p>
           {rpeStatus?.capabilities?.contractReadiness
             ? (() => {
@@ -1003,6 +1129,14 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
               </Button>
             ) : null}
           </div>
+          {component.state && (
+            <RpeVersionPanel zh={zh} state={component.state} run={component.run} />
+          )}
+          {component.error && (
+            <Button size="sm" variant="secondary" onClick={() => component.run({ type: 'state' })}>
+              {zh ? '版本信息读取失败，重试' : 'Retry loading version details'}
+            </Button>
+          )}
         </>
       );
     }
@@ -1010,7 +1144,33 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
     if (!installed) {
       return (
         <>
-          {item.entry?.authType === 'oauth' ? (
+          {guide && item.template && mcp && (
+            <SegmentedControl
+              value={manual ? 'manual' : 'direct'}
+              onChange={(value) => {
+                setEnv(new Map());
+                updateFeedback(id, null);
+                setManual(value === 'manual');
+              }}
+              options={[
+                { value: 'direct', label: zh ? '官方直连' : 'Direct OAuth' },
+                {
+                  value: 'manual',
+                  label: guide.google
+                    ? zh
+                      ? '本机 Workspace MCP'
+                      : 'Local Workspace MCP'
+                    : zh
+                      ? '个人令牌'
+                      : 'Personal token',
+                },
+              ]}
+            />
+          )}
+          {catalogInstallEntry(item) && (
+            <ConnectorGuide id={item.id} keys={guideKeys} zh={zh} workspace={workspace} />
+          )}
+          {catalogInstallEntry(item)?.authType === 'oauth' ? (
             <p className="text-xs text-text-400">
               {zh
                 ? '安装后在管理面板授权。'
@@ -1034,6 +1194,23 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
               </button>
             </p>
           ) : null}
+          {item.confirmSetup && (
+            <label className="flex items-start gap-2 text-sm text-text-200">
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                disabled={disabled}
+                onChange={(event) => setAcknowledged(event.target.checked)}
+              />
+              {item.id === 'blender'
+                ? zh
+                  ? '我了解本机代码执行风险，并允许下载和运行服务器。'
+                  : 'I understand the local code execution risk and allow downloading and running the server.'
+                : zh
+                  ? '允许下载和运行此开发工具。'
+                  : 'Allow downloading and running this developer tool.'}
+            </label>
+          )}
           {configFields(item).map(({ name, label, hint, required, secret }) => (
             <label key={name} className="flex flex-col gap-1 text-xs text-text-300">
               {label}
@@ -1050,7 +1227,11 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
             </label>
           ))}
           {canInstall(item) ? (
-            <Button variant="primary" disabled={disabled} onClick={() => install(item)}>
+            <Button
+              variant="primary"
+              disabled={disabled || workspaceBlocked || (item.confirmSetup && !acknowledged)}
+              onClick={() => install(item)}
+            >
               {busy.has(id) ? (zh ? '安装中…' : 'Installing…') : zh ? '安装' : 'Install'}
             </Button>
           ) : (
@@ -1065,6 +1246,34 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
         <p className="text-sm text-text-400">
           {installedBadge} · {enabled ? (zh ? '已启用' : 'Enabled') : zh ? '已停用' : 'Disabled'}
         </p>
+        {item.tier === 'mcp' && (
+          <p className="text-xs text-text-400">
+            {check ? (
+              <>
+                {new Date(check.at).toLocaleTimeString()} ·{' '}
+                {check.count < 0
+                  ? zh
+                    ? '检查失败'
+                    : 'Check failed'
+                  : check.count === 0
+                    ? zh
+                      ? '未发现工具'
+                      : 'No tools found'
+                    : zh
+                      ? '工具已加载'
+                      : 'Tools loaded'}
+              </>
+            ) : zh ? (
+              '本次尚未测试连接'
+            ) : (
+              'Not tested this session'
+            )}
+            {integrations.get(item.id)?.packaged &&
+              (zh
+                ? ' · 测试仅验证本机工具加载，数据访问在调用时验证。'
+                : ' · Verifies local tool discovery only. Access is checked at use.')}
+          </p>
+        )}
         {item.tier === 'mcp' && serverName && mcp ? (
           <div className="flex flex-wrap gap-2">
             <Button
@@ -1072,7 +1281,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
               onClick={() =>
                 void perform(id, async () => {
                   const result = await mcp.setMcpServerEnabled({
-                    profile: null,
+                    profile,
                     name: serverName,
                     enabled: !enabled,
                   });
@@ -1089,23 +1298,48 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
             </Button>
             <Button
               disabled={disabled}
-              onClick={() =>
-                void perform(
-                  id,
-                  async () => {
-                    const result = await mcp.testMcpServer({ profile: null, name: serverName });
-                    if (!result.ok) throw new Error(result.error || 'Connection test failed');
-                    return zh
-                      ? `连接成功 · ${result.tools.length} 个工具`
-                      : `Connection passed · ${result.tools.length} tools`;
-                  },
-                  'none'
-                )
-              }
+              onClick={async () => {
+                if (busyRef.current.has(id)) return;
+                const generation = checkGeneration.current;
+                setBusyFor(id, true);
+                updateFeedback(id, null);
+                let count = -1;
+                try {
+                  const result = await mcp.testMcpServer({ profile, name: serverName });
+                  if (generation !== checkGeneration.current) return;
+                  if (!result.ok) throw new Error(result.error || 'Connection test failed');
+                  count = result.tools.length;
+                  const message =
+                    count === 0
+                      ? zh
+                        ? '服务已响应，但没有可用工具。'
+                        : 'The server responded with no available tools.'
+                      : integrations.get(item.id)?.packaged
+                        ? zh
+                          ? '本机工具已加载 · ' + count + ' 个工具'
+                          : 'Local tools loaded · ' + count
+                        : zh
+                          ? '连接成功 · ' + count + ' 个工具'
+                          : 'Connection passed · ' + count + ' tools';
+                  updateFeedback(id, { error: false, text: message, test: true });
+                } catch (error) {
+                  if (generation === checkGeneration.current)
+                    updateFeedback(id, {
+                      error: true,
+                      text: displayError(error, locale),
+                      test: true,
+                    });
+                } finally {
+                  if (generation === checkGeneration.current)
+                    setChecks((current) => ({ ...current, [id]: { count, at: Date.now() } }));
+                  setBusyFor(id, false);
+                }
+              }}
             >
               {zh ? '测试连接' : 'Test connection'}
             </Button>
-            {!usesHeaderAuth && (item.entry?.authType === 'oauth' || item.server?.url) ? (
+            {!usesHeaderAuth &&
+            (item.entry?.authType === 'oauth' || (!item.entry && item.server?.url)) ? (
               <Button disabled={disabled} onClick={() => authorize(id, serverName)}>
                 {zh ? '授权' : 'Authorize'}
               </Button>
@@ -1121,7 +1355,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
                 onClick={() =>
                   void perform(id, async () => {
                     const result = await mcp.removeHubMcpServer({
-                      profile: null,
+                      profile,
                       name: serverName,
                     });
                     if (!result.ok)
@@ -1166,49 +1400,104 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
 
   return (
     <section data-connector-storefront className="flex flex-col gap-6">
+      {profile ? (
+        <p className="text-xs text-text-400">
+          {zh ? `当前伙伴 · ${profile}` : `Current profile · ${profile}`}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           value={tab}
-          onChange={(value) => setTab(value === 'installed' ? 'installed' : 'discover')}
+          onChange={(value) =>
+            setTab(
+              value === 'knowledge'
+                ? 'knowledge'
+                : value === 'search'
+                  ? 'search'
+                  : value === 'local'
+                    ? 'local'
+                    : value === 'installed'
+                      ? 'installed'
+                      : 'discover'
+            )
+          }
           options={[
             { value: 'discover', label: zh ? '发现' : 'Discover' },
+            ...(api?.oriaCore?.listToolsets
+              ? [{ value: 'search', label: zh ? '搜索服务' : 'Search tools' }]
+              : []),
+            ...(api?.knowledgeSources
+              ? [{ value: 'knowledge', label: zh ? '资料库' : 'Libraries' }]
+              : []),
+            ...(api?.connectors?.discoverLocalSources
+              ? [{ value: 'local', label: zh ? '本机连接' : 'On this device' }]
+              : []),
             {
               value: 'installed',
               label: zh ? `已安装 (${installedIds.size})` : `Installed (${installedIds.size})`,
             },
           ]}
         />
-        <div className="flex flex-1 items-center justify-end gap-2 sm:max-w-md">
-          <div className="relative flex-1">
-            <Search
-              size={14}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-400"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={zh ? '搜索全部连接器与目录…' : 'Search all connectors…'}
-              className="w-full rounded-full border border-border-subtle bg-control py-1.5 pl-8 pr-8 text-[13px] text-text-100 placeholder:text-text-500 outline-none focus:border-accent"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label={zh ? '清除搜索' : 'Clear search'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-400 hover:text-text-100"
-              >
-                <X size={13} />
-              </button>
-            ) : null}
+        {tab !== 'search' && tab !== 'knowledge' && (
+          <div className="flex flex-1 items-center justify-end gap-2 sm:max-w-md">
+            <div className="relative flex-1">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-400"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={zh ? '搜索全部连接器与目录…' : 'Search all connectors…'}
+                className="w-full rounded-full border border-border-subtle bg-control py-1.5 pl-8 pr-8 text-[13px] text-text-100 placeholder:text-text-500 outline-none focus:border-accent"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label={zh ? '清除搜索' : 'Clear search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-400 hover:text-text-100"
+                >
+                  <X size={13} />
+                </button>
+              ) : null}
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => setCustomModalOpen(true)}>
+              <Plus size={14} />
+              {zh ? '添加' : 'Add'}
+            </Button>
           </div>
-          <Button size="sm" variant="secondary" onClick={() => setCustomModalOpen(true)}>
-            <Plus size={14} />
-            {zh ? '添加' : 'Add'}
-          </Button>
-        </div>
+        )}
       </div>
-      {catalogLoadError ? (
+      {tab === 'knowledge' && api?.knowledgeSources && (
+        <ExternalKnowledgeSources language={locale} profile={profile} />
+      )}
+      {tab === 'discover' && (
+        <div
+          className="flex flex-wrap gap-1"
+          role="group"
+          aria-label={zh ? '按用途筛选' : 'Filter by purpose'}
+        >
+          {(Object.keys(connectorGroups) as ConnectorGroup[]).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={group === key}
+              className={
+                group === key
+                  ? 'rounded-full bg-control-hover px-3 py-1.5 text-xs font-medium text-text-100'
+                  : 'rounded-full px-3 py-1.5 text-xs text-text-400 hover:bg-control'
+              }
+              onClick={() => setGroup(key)}
+            >
+              {connectorGroups[key][zh ? 0 : 1]}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'search' && <SearchConnections language={locale} profile={profile} />}
+      {catalogLoadError && tab !== 'search' && tab !== 'knowledge' ? (
         <div className="flex items-center gap-2">
           <SettingsStateRow
             state="error"
@@ -1222,7 +1511,55 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
       {Object.keys(feedback)
         .filter((id) => id !== inspectedId)
         .map(feedbackRow)}
-      {tab === 'discover' && !search ? (
+      {api?.connectors?.discoverLocalSources ? (
+        <LocalConnections
+          active={tab === 'local'}
+          profile={profile}
+          language={locale}
+          search={search}
+          services={capabilities
+            .filter((item) => item.tier === 'mcp')
+            .map((item) => ({
+              id: item.id,
+              name: item.name,
+              iconKey: item.iconKey,
+              installed: installedIds.has(normalizeCapabilityId(item.id)),
+              enabled: item.server?.enabled ?? item.entry?.enabled,
+              available:
+                !!catalog &&
+                !catalogLoadError &&
+                (canInstall(item) || !!item.server || !!item.entry?.installed),
+            }))}
+          onInspect={(id) => {
+            const item = capabilities.find((item) => item.id === id);
+            if (item) inspect(item);
+          }}
+        />
+      ) : null}
+      {tab === 'local' && api?.cliAgentBot && (
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-xs text-text-400">
+            {zh
+              ? '可选委托只使用你指定的本机引擎。Oria 连接器可独立使用，授权不会随委托转移。'
+              : 'Optional delegation uses your selected local engine. Connectors work independently. Authorizations stay separate.'}
+          </p>
+          <Button
+            size="sm"
+            aria-expanded={showEngines}
+            onClick={() => setShowEngines(!showEngines)}
+          >
+            {zh ? '本机引擎与任务委托' : 'Local engines and delegation'}
+          </Button>
+          {showEngines && (
+            <EnginesRoutingSettingsSection
+              language={locale}
+              profile={profile}
+              view="engines-routing"
+            />
+          )}
+        </div>
+      )}
+      {tab === 'discover' && group === 'all' && !search ? (
         <FeaturedHeroBanner
           items={heroItems}
           language={locale}
@@ -1230,42 +1567,45 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
           onInspect={inspect}
         />
       ) : null}
-      {TIERS.map((tier) => {
-        const items = visible.filter((item) => item.tier === tier);
-        if (!items.length) return null;
-        const title =
-          tier === 'mcp' && tab === 'installed'
-            ? zh
-              ? '已添加的 MCP 服务'
-              : 'Added MCP services'
-            : TIER_TITLES[tier][locale];
-        return (
-          <section
-            key={tier}
-            aria-label={title}
-            data-capability-tier={tier}
-            className="flex flex-col gap-2"
-          >
-            <h3 className="px-3 text-sm font-semibold text-text-100">{title}</h3>
-            {tier === 'mcp' && tab === 'discover' && !search
-              ? ([1, 2, 3, 4, 5] as const).map((shelf) => {
-                  const shelfItems = items.filter((item) => item.shelf === shelf);
-                  if (!shelfItems.length) return null;
-                  const heading = CONNECTOR_STOREFRONT_SHELVES[shelf];
-                  return (
-                    <div key={shelf} data-storefront-shelf={shelf}>
-                      <h4 className="px-3 text-xs font-medium text-text-400">
-                        {zh ? heading.zhTitle : heading.enTitle}
-                      </h4>
-                      {renderRows(shelfItems)}
-                    </div>
-                  );
-                })
-              : renderRows(items)}
-          </section>
-        );
-      })}
-      {!visible.length ? (
+      {tab !== 'search' &&
+        tab !== 'knowledge' &&
+        tab !== 'local' &&
+        TIERS.map((tier) => {
+          const items = visible.filter((item) => item.tier === tier);
+          if (!items.length) return null;
+          const title =
+            tier === 'mcp' && tab === 'installed'
+              ? zh
+                ? '已添加的 MCP 服务'
+                : 'Added MCP services'
+              : TIER_TITLES[tier][locale];
+          return (
+            <section
+              key={tier}
+              aria-label={title}
+              data-capability-tier={tier}
+              className="flex flex-col gap-2"
+            >
+              <h3 className="px-3 text-sm font-semibold text-text-100">{title}</h3>
+              {tier === 'mcp' && tab === 'discover' && group === 'all' && !search
+                ? ([1, 2, 3, 4, 5] as const).map((shelf) => {
+                    const shelfItems = items.filter((item) => item.shelf === shelf);
+                    if (!shelfItems.length) return null;
+                    const heading = CONNECTOR_STOREFRONT_SHELVES[shelf];
+                    return (
+                      <div key={shelf} data-storefront-shelf={shelf}>
+                        <h4 className="px-3 text-xs font-medium text-text-400">
+                          {zh ? heading.zhTitle : heading.enTitle}
+                        </h4>
+                        {renderRows(shelfItems)}
+                      </div>
+                    );
+                  })
+                : renderRows(items)}
+            </section>
+          );
+        })}
+      {tab !== 'search' && tab !== 'knowledge' && tab !== 'local' && !visible.length ? (
         <SettingsStateRow
           state="empty"
           title={zh ? '没有找到匹配的连接器' : 'No matching connectors found'}
@@ -1281,6 +1621,7 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
         />
       ) : null}
       <ConnectorAuditLauncher
+        key={inspectedId ?? ''}
         inspected={inspected}
         language={locale}
         onSaveResult={(id, error) =>
@@ -1300,10 +1641,30 @@ export function ConnectorStorefrontSection({ language }: ConnectorStorefrontSect
           <div className="flex flex-col gap-4">
             <p className="text-sm text-text-300">
               {sanitizeBrandDisplayText(
-                item.entry?.description || (zh ? item.zhDescription : item.enDescription),
+                (integrations.has(item.id) ? undefined : item.entry?.description) ||
+                  (zh ? item.zhDescription : item.enDescription),
                 locale
               )}
             </p>
+            {['obsidian', 'webdav'].includes(item.id) && api?.knowledgeSources && (
+              <div className="flex flex-col items-start gap-2">
+                <p className="text-xs text-text-400">
+                  {zh
+                    ? '本地资料库可直接打开已挂载的 Markdown 文件夹，无需插件。需向智能体开放工具时可另行配置下方 MCP。'
+                    : 'Open a mounted Markdown folder directly without a plugin. Configure MCP separately for agent tools.'}
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEnv(new Map());
+                    setInspectedId(null);
+                    setTab('knowledge');
+                  }}
+                >
+                  {zh ? '连接本地资料库' : 'Connect local library'}
+                </Button>
+              </div>
+            )}
             {renderManagement(item)}
             {inspectedId && feedbackRow(inspectedId)}
           </div>
@@ -1327,6 +1688,7 @@ function ConnectorAuditLauncher({
   renderBody: (item: Capability) => ReactNode;
 }) {
   const zh = language === 'zh';
+  const profile = useContext(McpProfileContext);
   const [auditPreview, setAuditPreview] = useState<ConnectorInstallAuditPreview | null>(null);
   const [auditStatus, setAuditStatus] = useState<'verified' | 'partial' | 'failed'>('verified');
   const [auditError, setAuditError] = useState<string | undefined>(undefined);
@@ -1371,11 +1733,13 @@ function ConnectorAuditLauncher({
 
     try {
       if (server && tools.length === 0 && mcp?.testMcpServer) {
-        const result = await mcp.testMcpServer({ profile: null, name: server.name });
+        const result = await mcp.testMcpServer({ profile, name: server.name });
         if (!result.ok) throw new Error(result.error || 'Connection test failed');
         tools = result.tools;
       }
-      const disabled = (await api?.getDisabledTools?.(inspected.id)) ?? [];
+      const disabled =
+        (await api?.getDisabledTools?.({ connectorId: server?.name ?? inspected.id, profile })) ??
+        [];
       setDisabledTools([...disabled]);
       if (!hasExecutableTarget || !api?.previewInstall) {
         setAuditPreview(staticPreview);
@@ -1442,7 +1806,10 @@ function ConnectorAuditLauncher({
                 zh ? '无法保存工具权限。' : 'Saving tool permissions is unavailable.'
               );
             }
-            await api.setDisabledTools(inspected.id, nextDisabled);
+            await api.setDisabledTools(
+              { connectorId: inspected.server?.name ?? inspected.id, profile },
+              nextDisabled
+            );
             setDisabledTools(nextDisabled);
             setAuditPreview(null);
             onSaveResult(inspected.id, null);

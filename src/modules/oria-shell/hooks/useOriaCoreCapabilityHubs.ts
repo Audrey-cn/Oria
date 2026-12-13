@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   createCapabilityResource,
   preloadPluginManagement,
@@ -63,8 +63,21 @@ const PRELOAD_FRESH_MS = 30_000;
 const skillsResource = createCapabilityResource((api: OriaCoreApi) =>
   api.listHubSkills({ profile: null })
 );
-const mcpResource = createCapabilityResource((api: OriaCoreApi) =>
-  api.getHubMcpCatalog({ profile: null })
+// Only the active profile's catalog is shared between the hub and @ mentions.
+// Rotate the cache key before a stale pending read can be reused, even if the
+// previous consumer unmounted before the debounced invalidation was delivered.
+type McpScope = { api: OriaCoreApi; profile: string | null; revision: number };
+const mcpScopes = new WeakMap<OriaCoreApi, McpScope>();
+function mcpScope(api: OriaCoreApi, profile: string | null): McpScope {
+  const revision = oriaCoreInvalidationBus.revision('mcp');
+  const current = mcpScopes.get(api);
+  if (current?.profile === profile && current.revision === revision) return current;
+  const next = { api, profile, revision };
+  mcpScopes.set(api, next);
+  return next;
+}
+const mcpResource = createCapabilityResource(({ api, profile }: McpScope) =>
+  api.getHubMcpCatalog({ profile })
 );
 const skillSourcesResource = createCapabilityResource((api: OriaCoreApi) =>
   api.listHubSkillSources({ profile: null })
@@ -173,8 +186,12 @@ function sleep(ms: number): Promise<void> {
 export function useOriaCoreCapabilityHubs({
   warmWorkspace = false,
   warmMentions = warmWorkspace,
-}: { warmWorkspace?: boolean; warmMentions?: boolean } = {}): OriaCoreCapabilityHubsController &
-  OriaCoreMcpManagement {
+  mcpProfile = null,
+}: {
+  warmWorkspace?: boolean;
+  warmMentions?: boolean;
+  mcpProfile?: string | null;
+} = {}): OriaCoreCapabilityHubsController & OriaCoreMcpManagement {
   const mountedRef = useRef(true);
   const generationRef = useRef(0);
   const cronListGenerationRef = useRef(0);
@@ -189,6 +206,9 @@ export function useOriaCoreCapabilityHubs({
   const skillActionGenerationRef = useRef(0);
   const cronFormGenerationRef = useRef(0);
   const backgroundActionGenerationRef = useRef(0);
+  const mcpProfileRef = useRef(mcpProfile);
+  const mcpProfileGenerationRef = useRef(0);
+  const mcpMutationGenerationRef = useRef(0);
   const mcpOAuthGenerationRef = useRef(0);
   const memoryOAuthGenerationRef = useRef(0);
   const [open, setOpen] = useState(false);
@@ -199,7 +219,9 @@ export function useOriaCoreCapabilityHubs({
   const [lists, setLists] = useState<OriaCoreHubListState>(() => ({
     ...emptyLists(),
     skills: skillsResource.peek(window.electronAPI?.oriaCore) ?? null,
-    mcp: mcpResource.peek(window.electronAPI?.oriaCore) ?? null,
+    mcp: window.electronAPI?.oriaCore
+      ? (mcpResource.peek(mcpScope(window.electronAPI.oriaCore, mcpProfile)) ?? null)
+      : null,
   }));
   // Stale-while-revalidate read side for loadHub: cached lists render
   // immediately while the refresh is in flight (Codex query-cache parity).
@@ -235,9 +257,31 @@ export function useOriaCoreCapabilityHubs({
       skillActionGenerationRef.current += 1;
       cronFormGenerationRef.current += 1;
       backgroundActionGenerationRef.current += 1;
+      mcpMutationGenerationRef.current += 1;
       mcpOAuthGenerationRef.current += 1;
       memoryOAuthGenerationRef.current += 1;
     };
+  }, []);
+
+  const readMcpCatalog = useCallback(async (freshForMs: number) => {
+    const api = window.electronAPI.oriaCore;
+    const scope = mcpScope(api, mcpProfileRef.current);
+    const generation = mcpProfileGenerationRef.current;
+    const active = () =>
+      mountedRef.current &&
+      window.electronAPI?.oriaCore === api &&
+      mcpProfileGenerationRef.current === generation &&
+      oriaCoreInvalidationBus.revision('mcp') === scope.revision;
+    try {
+      const mcp = await mcpResource.read(scope, freshForMs);
+      if (!active() || mcpResource.peek(scope) !== mcp) return;
+      setLists((current) => (current.mcp === mcp ? current : { ...current, mcp }));
+    } catch (cause) {
+      if (!active()) return;
+      // Keep the visible same-profile value but make reopening retry immediately.
+      mcpResource.invalidate(scope);
+      throw cause;
+    }
   }, []);
 
   // Detached conversations still have @ mentions, but no settings marketplace.
@@ -245,20 +289,13 @@ export function useOriaCoreCapabilityHubs({
     if (!warmMentions) return;
     let cancelled = false;
     queueMicrotask(() => {
-      const api = window.electronAPI?.oriaCore;
-      if (!api || cancelled) return;
-      void mcpResource
-        .read(api, PRELOAD_FRESH_MS)
-        .then((mcp) => {
-          if (cancelled || !mountedRef.current || mcpResource.peek(api) !== mcp) return;
-          setLists((current) => ({ ...current, mcp: current.mcp ?? mcp }));
-        })
-        .catch(() => undefined);
+      if (cancelled || !window.electronAPI?.oriaCore) return;
+      void readMcpCatalog(PRELOAD_FRESH_MS).catch(() => undefined);
     });
     return () => {
       cancelled = true;
     };
-  }, [warmMentions]);
+  }, [mcpProfile, readMcpCatalog, warmMentions]);
 
   useEffect(() => {
     if (!warmWorkspace) return;
@@ -311,7 +348,10 @@ export function useOriaCoreCapabilityHubs({
       const api = window.electronAPI?.oriaCore;
       const current = listsRef.current;
       const cachedSkills = target === 'skills' && api ? skillsResource.peek(api) : undefined;
-      const cachedMcp = target === 'mcp' && api ? mcpResource.peek(api) : undefined;
+      const cachedMcp =
+        target === 'mcp' && api
+          ? mcpResource.peek(mcpScope(api, mcpProfileRef.current))
+          : undefined;
       if (cachedSkills || cachedMcp) {
         setLists((lists) => ({
           ...lists,
@@ -336,9 +376,7 @@ export function useOriaCoreCapabilityHubs({
           await loadCronJobs();
           if (!mountedRef.current || generationRef.current !== generation) return;
         } else if (target === 'mcp') {
-          const mcp = await mcpResource.read(window.electronAPI.oriaCore, freshForMs);
-          if (!mountedRef.current || generationRef.current !== generation) return;
-          setLists((current) => ({ ...current, mcp }));
+          await readMcpCatalog(freshForMs);
         } else if (target === 'memory') {
           const memory = await window.electronAPI.oriaCore.getHubMemoryStatus({ profile: null });
           if (!mountedRef.current || generationRef.current !== generation) return;
@@ -365,8 +403,21 @@ export function useOriaCoreCapabilityHubs({
         if (mountedRef.current && generationRef.current === generation) setLoading(false);
       }
     },
-    [loadCronJobs]
+    [loadCronJobs, readMcpCatalog]
   );
+
+  useLayoutEffect(() => {
+    if (mcpProfileRef.current === mcpProfile) return;
+    mcpProfileRef.current = mcpProfile;
+    mcpProfileGenerationRef.current += 1;
+    if (window.electronAPI?.oriaCore) mcpScope(window.electronAPI.oriaCore, mcpProfile);
+    mcpMutationGenerationRef.current += 1;
+    mcpOAuthGenerationRef.current += 1;
+    setMcpMutation(emptyMcpMutation());
+    listsRef.current = { ...listsRef.current, mcp: null };
+    setLists((current) => ({ ...current, mcp: null }));
+    if (currentHubRef.current === 'mcp') void loadHub('mcp', PRELOAD_FRESH_MS);
+  }, [loadHub, mcpProfile]);
 
   const refreshCronJobs = useCallback(() => {
     void loadCronJobs().catch(() => undefined);
@@ -497,6 +548,7 @@ export function useOriaCoreCapabilityHubs({
     skillActionGenerationRef.current += 1;
     cronFormGenerationRef.current += 1;
     backgroundActionGenerationRef.current += 1;
+    mcpMutationGenerationRef.current += 1;
     mcpOAuthGenerationRef.current += 1;
     memoryOAuthGenerationRef.current += 1;
     setOpen(false);
@@ -843,20 +895,24 @@ export function useOriaCoreCapabilityHubs({
   );
 
   const testMcpServer = useCallback((name: string) => {
+    const generation = mcpMutationGenerationRef.current;
     setMcpMutation((current) => ({
       ...current,
       tests: { ...current.tests, [name]: { testing: true, result: null, error: null } },
     }));
     void (async () => {
       try {
-        const result = await window.electronAPI.oriaCore.testMcpServer({ profile: null, name });
-        if (!mountedRef.current) return;
+        const result = await window.electronAPI.oriaCore.testMcpServer({
+          profile: mcpProfileRef.current,
+          name,
+        });
+        if (!mountedRef.current || mcpMutationGenerationRef.current !== generation) return;
         setMcpMutation((current) => ({
           ...current,
           tests: { ...current.tests, [name]: { testing: false, result, error: null } },
         }));
       } catch (cause) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || mcpMutationGenerationRef.current !== generation) return;
         setMcpMutation((current) => ({
           ...current,
           tests: {
@@ -870,6 +926,7 @@ export function useOriaCoreCapabilityHubs({
 
   const toggleMcpServer = useCallback(
     (name: string, enabled: boolean) => {
+      const generation = mcpMutationGenerationRef.current;
       setMcpMutation((current) => ({
         ...current,
         toggling: { ...current.toggling, [name]: true },
@@ -877,45 +934,47 @@ export function useOriaCoreCapabilityHubs({
       }));
       void (async () => {
         try {
-          await window.electronAPI.oriaCore.setMcpServerEnabled({
-            profile: null,
+          const result = await window.electronAPI.oriaCore.setMcpServerEnabled({
+            profile: mcpProfileRef.current,
             name,
             enabled,
           });
-          if (!mountedRef.current) return;
+          if (result?.ok === false) throw new Error('MCP server update was rejected');
+          oriaCoreInvalidationBus.emit(['mcp', 'config']);
+          if (!mountedRef.current || mcpMutationGenerationRef.current !== generation) return;
           setMcpMutation((current) => ({
             ...current,
             toggling: { ...current.toggling, [name]: false },
           }));
-          oriaCoreInvalidationBus.emit(['mcp', 'config']);
         } catch (cause) {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || mcpMutationGenerationRef.current !== generation) return;
           setMcpMutation((current) => ({
             ...current,
             toggling: { ...current.toggling, [name]: false },
             error: messageFrom(cause),
           }));
-          if (hub === 'mcp') void loadHub('mcp');
+          if (currentHubRef.current === 'mcp') void loadHub('mcp');
         }
       })();
     },
-    [hub, loadHub]
+    [loadHub]
   );
 
   const addMcpServer = useCallback<OriaCoreMcpManagement['addMcpServer']>(async (input) => {
     const api = window.electronAPI?.oriaCore;
     if (!api?.addHubMcpServer) throw new Error('Adding MCP servers is unavailable');
-    await api.addHubMcpServer({ ...input, profile: null });
+    await api.addHubMcpServer({ ...input, profile: mcpProfileRef.current });
     oriaCoreInvalidationBus.emit(['mcp', 'config']);
   }, []);
 
   const removeMcpServer = useCallback(async (name: string) => {
+    const generation = mcpMutationGenerationRef.current;
     const result = await window.electronAPI?.oriaCore?.removeHubMcpServer?.({
-      profile: null,
+      profile: mcpProfileRef.current,
       name,
     });
     if (!result?.ok) throw new Error('MCP server could not be removed');
-    if (mountedRef.current) {
+    if (mountedRef.current && mcpMutationGenerationRef.current === generation) {
       setMcpMutation((current) => {
         const installs = { ...current.installs };
         delete installs[name];
@@ -926,7 +985,7 @@ export function useOriaCoreCapabilityHubs({
   }, []);
 
   const installMcpEntry = useCallback((name: string, env: Record<string, string>) => {
-    const pollGeneration = backgroundActionGenerationRef.current;
+    const pollGeneration = mcpMutationGenerationRef.current;
     setMcpMutation((current) => ({
       ...current,
       installs: {
@@ -937,11 +996,11 @@ export function useOriaCoreCapabilityHubs({
     void (async () => {
       try {
         const result = await window.electronAPI.oriaCore.installHubMcpEntry({
-          profile: null,
+          profile: mcpProfileRef.current,
           name,
           env,
         });
-        if (!mountedRef.current || backgroundActionGenerationRef.current !== pollGeneration) {
+        if (!mountedRef.current || mcpMutationGenerationRef.current !== pollGeneration) {
           return;
         }
         if (!result.ok) throw new Error('MCP catalog install was not accepted by the runtime');
@@ -967,11 +1026,11 @@ export function useOriaCoreCapabilityHubs({
               return;
             }
             const status = await window.electronAPI.oriaCore.getHubActionStatus({
-              profile: null,
+              profile: mcpProfileRef.current,
               name: result.action,
               lines: 200,
             });
-            if (!mountedRef.current || backgroundActionGenerationRef.current !== pollGeneration) {
+            if (!mountedRef.current || mcpMutationGenerationRef.current !== pollGeneration) {
               return;
             }
             setMcpMutation((current) => ({
@@ -997,12 +1056,12 @@ export function useOriaCoreCapabilityHubs({
               break;
             }
             await sleep(BACKGROUND_ACTION_POLL_MS);
-            if (!mountedRef.current || backgroundActionGenerationRef.current !== pollGeneration) {
+            if (!mountedRef.current || mcpMutationGenerationRef.current !== pollGeneration) {
               return;
             }
           }
         }
-        if (!mountedRef.current || backgroundActionGenerationRef.current !== pollGeneration) {
+        if (!mountedRef.current || mcpMutationGenerationRef.current !== pollGeneration) {
           return;
         }
         setMcpMutation((current) => ({
@@ -1019,7 +1078,7 @@ export function useOriaCoreCapabilityHubs({
         }));
         oriaCoreInvalidationBus.emit(['mcp', 'config']);
       } catch (cause) {
-        if (!mountedRef.current || backgroundActionGenerationRef.current !== pollGeneration) {
+        if (!mountedRef.current || mcpMutationGenerationRef.current !== pollGeneration) {
           return;
         }
         setMcpMutation((current) => ({
@@ -1061,7 +1120,10 @@ export function useOriaCoreCapabilityHubs({
       }
       let flow: HubMcpOAuthFlow;
       try {
-        flow = await window.electronAPI.oriaCore.getMcpOAuthFlow({ profile: null, flowId });
+        flow = await window.electronAPI.oriaCore.getMcpOAuthFlow({
+          profile: mcpProfileRef.current,
+          flowId,
+        });
         consecutiveFailures = 0;
       } catch (cause) {
         consecutiveFailures += 1;
@@ -1137,8 +1199,22 @@ export function useOriaCoreCapabilityHubs({
       }));
       void (async () => {
         try {
-          const flow = await window.electronAPI.oriaCore.authMcpServer({ profile: null, name });
+          const flow = await window.electronAPI.oriaCore.authMcpServer({
+            profile: mcpProfileRef.current,
+            name,
+          });
           if (!mountedRef.current || mcpOAuthGenerationRef.current !== pollGeneration) return;
+          if (flow.status === 'approved') {
+            setMcpMutation((current) => ({
+              ...current,
+              oauth: {
+                ...current.oauth,
+                [name]: { flow, starting: false, polling: false, error: null },
+              },
+            }));
+            oriaCoreInvalidationBus.emit(['mcp', 'config']);
+            return;
+          }
           if (flow.status === 'error') {
             setMcpMutation((current) => ({
               ...current,
@@ -1176,6 +1252,7 @@ export function useOriaCoreCapabilityHubs({
             } catch {
               opened = false;
             }
+            if (!mountedRef.current || mcpOAuthGenerationRef.current !== pollGeneration) return;
             if (!opened) {
               setMcpMutation((current) => ({
                 ...current,
@@ -1992,50 +2069,44 @@ export function useOriaCoreCapabilityHubs({
         const active = currentHubRef.current;
         const api = window.electronAPI?.oriaCore;
         if (api && domains.includes('skills')) skillsResource.invalidate(api, active === 'skills');
-        if (api && domains.includes('mcp')) {
-          mcpResource.invalidate(api, active === 'mcp' || warmMentions);
-          // App mentions and the MCP panel consume the same catalog. A failed
-          // background refresh keeps the last usable list for the composer.
-          if (warmMentions && active !== 'mcp') {
-            void mcpResource
-              .read(api)
-              .then((mcp) => {
-                if (mountedRef.current && mcpResource.peek(api) === mcp) {
-                  setLists((current) => ({ ...current, mcp }));
-                }
-              })
-              .catch(() => undefined);
-          }
+        if (api && domains.includes('mcp') && warmMentions && active !== 'mcp') {
+          // Retain this profile's last usable snapshot on transient failure.
+          void readMcpCatalog(PRELOAD_FRESH_MS).catch(() => undefined);
         }
-        const next = { ...listsRef.current };
+        const expired: Partial<OriaCoreHubListState> = {};
         for (const domain of domains) {
           if (domain === 'skills' || domain === 'mcp' || domain === 'cron' || domain === 'memory') {
             if (domain !== active && domain !== 'cron' && !(warmMentions && domain === 'mcp'))
-              next[domain] = null;
+              expired[domain] = null;
           }
         }
-        listsRef.current = next;
-        setLists(next);
+        if (Object.keys(expired).length) {
+          listsRef.current = { ...listsRef.current, ...expired };
+          setLists((current) => ({ ...current, ...expired }));
+        }
         // Sidebar automations consume cron even when its hub is closed.
         if (domains.includes('cron')) {
           cronListGenerationRef.current += 1;
           refreshCronJobs();
         }
         if (active && domains.some((domain) => domain === active)) {
-          if (active !== 'cron') void loadHub(active);
+          if (active !== 'cron') void loadHub(active, active === 'mcp' ? PRELOAD_FRESH_MS : 0);
           if (active === 'memory') loadCuratorStatus();
         }
       }),
-    [loadCuratorStatus, loadHub, refreshCronJobs, warmMentions]
+    [loadCuratorStatus, loadHub, readMcpCatalog, refreshCronJobs, warmMentions]
   );
 
+  // Child renders must never see the previous profile's data, even before
+  // the layout effect has cleared it and started the new catalog request.
+  const changingMcpProfile = mcpProfileRef.current !== mcpProfile;
   return {
     open,
     hub,
     loading,
-    error,
+    error: changingMcpProfile && hub === 'mcp' ? null : error,
     usage,
-    lists,
+    lists: changingMcpProfile ? { ...lists, mcp: null } : lists,
     detail,
     detailLoading,
     detailError,
@@ -2044,7 +2115,8 @@ export function useOriaCoreCapabilityHubs({
     cronMutation,
     cronProfile,
     setCronProfile,
-    mcpMutation,
+    mcpProfile,
+    mcpMutation: changingMcpProfile ? emptyMcpMutation() : mcpMutation,
     memoryMutation,
     curator,
     openHub,

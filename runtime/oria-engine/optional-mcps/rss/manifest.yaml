@@ -1,0 +1,15 @@
+manifest_version: 1
+name: rss
+description: "Read recent articles from a public HTTPS RSS or Atom feed."
+source: https://www.rssboard.org/rss-specification
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "rss"]
+
+auth:
+  type: none
+
+suggest:
+  keywords: ["rss", "feed", "订阅", "源"]

@@ -435,6 +435,12 @@ async def get_toolset_config(name: str, profile: Optional[str] = None):
                 except Exception:
                     search_backend = extract_backend = None
                     search_managed = extract_managed = False
+                # Keep the effective provider separate from the user's per-capability override.
+                web = config.get("web")
+                if isinstance(web, dict) or web is None:
+                    for capability in ("search", "extract"):
+                        pin = (web or {}).get(f"{capability}_backend")
+                        payload[f"{capability}_pinned"] = bool(str(pin or "").strip())
                 payload["active_search_backend"] = search_backend
                 payload["active_extract_backend"] = extract_backend
                 payload["search_via_nous"] = bool(search_managed)
@@ -548,7 +554,15 @@ async def select_toolset_provider(
             _require_known_toolset(name)
             with _CONFIG_MUTATION_LOCK:
                 config = load_config()
-                if body.capability is not None:
+                if body.capability is not None and body.provider == "__inherit__":
+                    # The scope above is validated. Never remove the shared web.backend,
+                    # provider keys, or the override for the other capability.
+                    web = config.get("web")
+                    if web is not None and not isinstance(web, dict):
+                        raise _bad_request("Invalid web configuration")
+                    if web is not None:
+                        web.pop(f"{body.capability}_backend", None)
+                elif body.capability is not None:
                     # Per-capability path writes web.<capability>_backend only —
                     # web.backend is untouched so the other capability keeps
                     # resolving through the shared fallback chain.

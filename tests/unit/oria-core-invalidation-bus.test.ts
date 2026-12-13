@@ -187,6 +187,60 @@ describe('Hermes renderer invalidations', () => {
     host.bus.resetForTests();
   });
 
+  it('refreshes once after recovery or resume and ignores inventory-only changes', () => {
+    let status!: (status: { state: string }) => void;
+    let inventory!: () => void;
+    const stopStatus = vi.fn();
+    const focusTarget = new EventTarget();
+    const visibility = Object.assign(new EventTarget(), {
+      visibilityState: 'hidden' as DocumentVisibilityState,
+    });
+    const bus = createOriaCoreInvalidationBus(() => ({
+      document: visibility,
+      focusTarget,
+      oriaCore: {
+        onStatus: (listener) => {
+          status = listener;
+          return stopStatus;
+        },
+        onProfilesChanged: (listener) => {
+          inventory = listener;
+          return () => undefined;
+        },
+      },
+    }));
+    const changed = vi.fn();
+    const stop = bus.subscribe(['mcp', 'config'], changed);
+    inventory();
+    visibility.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(200);
+    expect(changed).not.toHaveBeenCalled();
+    status({ state: 'ready' });
+    expect(bus.revision('mcp')).toBe(1);
+    expect(bus.revision('config')).toBe(1);
+    vi.advanceTimersByTime(200);
+    expect(changed).toHaveBeenLastCalledWith(['mcp', 'config']);
+    status({ state: 'ready' });
+    vi.advanceTimersByTime(200);
+    expect(changed).toHaveBeenCalledOnce();
+    status({ state: 'restarting' });
+    status({ state: 'ready' });
+    vi.advanceTimersByTime(200);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenLastCalledWith(['mcp', 'config']);
+    visibility.visibilityState = 'visible';
+    visibility.dispatchEvent(new Event('visibilitychange'));
+    focusTarget.dispatchEvent(new Event('focus'));
+    vi.advanceTimersByTime(200);
+    expect(changed).toHaveBeenCalledTimes(3);
+    expect(bus.revision('mcp')).toBe(3);
+    stop();
+    expect(stopStatus).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(15_000);
+    visibility.dispatchEvent(new Event('visibilitychange'));
+    expect(bus.revision('mcp')).toBe(3);
+  });
+
   it('supports direct emits without Electron or a browser window', () => {
     vi.stubGlobal('window', undefined);
     const bus = createOriaCoreInvalidationBus();

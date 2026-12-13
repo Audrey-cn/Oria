@@ -795,18 +795,30 @@ function copySkillPackage(sourceRoot: string, targetRoot: string): number {
 export async function resolveActiveOriaCoreProfileHome(
   userDataPath: string
 ): Promise<string | null> {
+  return (await resolveOriaCoreProfileLocation(userDataPath))?.home ?? null;
+}
+
+// Resolve path and identity together so an active-profile change cannot redirect a scoped write.
+export async function resolveOriaCoreProfileLocation(
+  userDataPath: string,
+  requestedProfile?: string | null
+): Promise<{ home: string; profile: string } | null> {
   const { home } = await loadOriaCoreInstanceSelection(
     resolveNewCCOriaCoreInstance({ userDataPath })
   );
   // Instance startup owns creation of the managed engine home.
   if (!lstatSync(home, { throwIfNoEntry: false })?.isDirectory()) return null;
   const selection = join(home, 'active_profile');
-  const selected = lstatSync(selection, { throwIfNoEntry: false });
+  const selected =
+    requestedProfile === undefined ? lstatSync(selection, { throwIfNoEntry: false }) : undefined;
   if (selected && (!selected.isFile() || selected.size > 4096)) {
     throw new Error('Invalid active Oria Core profile selection');
   }
-  const profile = (selected && readFileSync(selection, 'utf8').trim()) || 'default';
-  if (profile === 'default') return home;
+  const profile =
+    requestedProfile === undefined
+      ? (selected && readFileSync(selection, 'utf8').trim()) || 'default'
+      : (requestedProfile ?? 'default');
+  if (profile === 'default') return { home, profile };
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(profile)) {
     throw new Error('Invalid active Oria Core profile');
   }
@@ -818,7 +830,7 @@ export async function resolveActiveOriaCoreProfileHome(
   ) {
     return null;
   }
-  return profileHome;
+  return { home: profileHome, profile };
 }
 
 export function invalidateDesktopEngineSkills(): void {

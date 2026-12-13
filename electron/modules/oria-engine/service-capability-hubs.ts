@@ -180,17 +180,19 @@ type OriaCoreCapabilityHubService = Pick<
 let activeMcpRuntime:
   | {
       reload: () => void;
-      cancelOAuth: (flowId: string) => Promise<void>;
+      cancelOAuth: (flowId: string, profile?: string) => Promise<void>;
     }
   | undefined;
 
-export function reloadActiveOriaCoreMcp(): void {
-  activeMcpRuntime?.reload();
+export function reloadActiveOriaCoreMcp(): boolean {
+  if (!activeMcpRuntime) return false;
+  activeMcpRuntime.reload();
+  return true;
 }
 
-export async function cancelActiveMcpOAuthFlow(flowId: string): Promise<void> {
+export async function cancelActiveMcpOAuthFlow(flowId: string, profile?: string): Promise<void> {
   if (!activeMcpRuntime) throw new Error('Oria Core capability hub is unavailable');
-  await activeMcpRuntime.cancelOAuth(flowId);
+  await activeMcpRuntime.cancelOAuth(flowId, profile);
 }
 
 export function createOriaCoreCapabilityHubService({
@@ -199,12 +201,14 @@ export function createOriaCoreCapabilityHubService({
   opsRunner,
   requireOwner,
   sessionCwds,
+  onCapabilityChanged,
 }: {
   supervisor: OriaCoreSupervisorPort;
   hubRest: OriaCoreHubRestRequest;
   opsRunner: OriaCoreOpsRunnerPort | undefined;
   requireOwner: (ownerId: number, sessionId: string) => void;
   sessionCwds: ReadonlyMap<string, string>;
+  onCapabilityChanged?: (type: 'mcp.changed' | 'config.changed') => void;
 }): OriaCoreCapabilityHubService {
   // Carry the selected profile through to both the HTTP grant and the dashboard route.
   const hubProfileScope = (profile: string | null): OriaCoreRestRequestOptions => ({
@@ -223,14 +227,19 @@ export function createOriaCoreCapabilityHubService({
     hubRest<T>(path, { method: 'POST', ...options });
 
   const reloadMcp = () => {
+    // Only invalidate metadata. Each window fetches its own scoped catalog.
+    onCapabilityChanged?.('mcp.changed');
     // The gateway supports this RPC before it is declared in the desktop method union.
     void supervisor.request('reload.mcp' as OriaCoreRpcMethod, { confirm: true }).catch(() => {});
   };
   activeMcpRuntime = {
     reload: reloadMcp,
-    async cancelOAuth(flowId) {
+    async cancelOAuth(flowId, profile) {
       try {
-        await hubRest(`/api/mcp/oauth/flows/${encodeURIComponent(flowId)}`, { method: 'DELETE' });
+        await hubRest(`/api/mcp/oauth/flows/${encodeURIComponent(flowId)}`, {
+          method: 'DELETE',
+          ...(profile && { profile }),
+        });
       } catch (error) {
         if (!(error instanceof OriaCoreRestError) || error.status !== 404) throw error;
       }
@@ -238,10 +247,12 @@ export function createOriaCoreCapabilityHubService({
   };
   const backgroundMcpInstalls = new Set<string>();
   const approvedOAuthFlows = new Set<string>();
-  const parseOAuthFlow = (payload: unknown) => {
+  const operationKey = (profile: string | null, id: string) =>
+    JSON.stringify([profile ?? 'default', id]);
+  const parseOAuthFlow = (payload: unknown, profile: string | null) => {
     const flow = parseOriaCoreMcpOAuthFlowPayload(payload);
-    if (flow.status === 'approved' && !approvedOAuthFlows.has(flow.flowId)) {
-      approvedOAuthFlows.add(flow.flowId);
+    if (flow.status === 'approved' && !approvedOAuthFlows.has(operationKey(profile, flow.flowId))) {
+      approvedOAuthFlows.add(operationKey(profile, flow.flowId));
       if (approvedOAuthFlows.size > 256) {
         const oldest = approvedOAuthFlows.values().next().value;
         if (oldest !== undefined) approvedOAuthFlows.delete(oldest);
@@ -723,7 +734,7 @@ export function createOriaCoreCapabilityHubService({
       const result = parseOriaCoreMcpCatalogInstallPayload(payload);
       if (result.ok) {
         if (result.background && result.action) {
-          backgroundMcpInstalls.add(result.action);
+          backgroundMcpInstalls.add(operationKey(input.profile, result.action));
         } else {
           reloadMcp();
         }
@@ -740,7 +751,7 @@ export function createOriaCoreCapabilityHubService({
           timeoutMs: hubMutationTimeoutMs,
         }
       );
-      return parseOAuthFlow(payload);
+      return parseOAuthFlow(payload, input.profile);
     },
     async getMcpOAuthFlow(_ownerId, input) {
       const flowId = hubDetailName(input.flowId, 'mcp oauth flow');
@@ -748,7 +759,7 @@ export function createOriaCoreCapabilityHubService({
         `/api/mcp/oauth/flows/${encodeURIComponent(flowId)}`,
         hubProfileScope(input.profile)
       );
-      return parseOAuthFlow(payload);
+      return parseOAuthFlow(payload, input.profile);
     },
     async resetHubMemory(_ownerId, input) {
       const payload = await hubMutation<unknown>('/api/memory/reset', {
@@ -849,7 +860,11 @@ export function createOriaCoreCapabilityHubService({
         hubProfileScope(input.profile)
       );
       const status = parseOriaCoreHubActionStatusPayload(payload);
-      if (!status.running && status.exitCode !== null && backgroundMcpInstalls.delete(name)) {
+      if (
+        !status.running &&
+        status.exitCode !== null &&
+        backgroundMcpInstalls.delete(operationKey(input.profile, name))
+      ) {
         if (status.exitCode === 0) reloadMcp();
       }
       return status;
@@ -888,7 +903,9 @@ export function createOriaCoreCapabilityHubService({
         body: { enabled: input.enabled },
         ...hubProfileScope(input.profile),
       });
-      return parseOriaCoreToolsetTogglePayload(payload, name);
+      const result = parseOriaCoreToolsetTogglePayload(payload, name);
+      onCapabilityChanged?.('config.changed');
+      return result;
     },
     async getToolsetConfig(_ownerId, input) {
       const name = hubDetailName(input.name, 'toolset');
@@ -912,7 +929,9 @@ export function createOriaCoreCapabilityHubService({
           ...hubProfileScope(input.profile),
         }
       );
-      return parseOriaCoreToolsetProviderSelectPayload(payload, name, provider);
+      const result = parseOriaCoreToolsetProviderSelectPayload(payload, name, provider);
+      onCapabilityChanged?.('config.changed');
+      return result;
     },
     async getToolsetModels(_ownerId, input) {
       const name = hubDetailName(input.name, 'toolset');
@@ -937,7 +956,9 @@ export function createOriaCoreCapabilityHubService({
           ...hubProfileScope(input.profile),
         }
       );
-      return parseOriaCoreToolsetModelSelectPayload(payload, name, model);
+      const result = parseOriaCoreToolsetModelSelectPayload(payload, name, model);
+      onCapabilityChanged?.('config.changed');
+      return result;
     },
     async getOriaCoreWorkspaceConfig(_ownerId, input) {
       const payload = await hubRest<unknown>('/api/config', hubProfileScope(input.profile));

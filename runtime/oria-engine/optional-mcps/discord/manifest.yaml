@@ -1,0 +1,21 @@
+manifest_version: 1
+name: discord
+description: "Read channel history with a bot. Channel permissions and the message content intent apply."
+source: https://discord.com/developers/docs/resources/message
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "discord"]
+  env:
+    DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN}"
+
+auth:
+  type: api_key
+  env:
+    - name: DISCORD_BOT_TOKEN
+      prompt: "DISCORD BOT TOKEN"
+      secret: true
+
+suggest:
+  keywords: ["discord", "频道"]

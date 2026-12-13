@@ -237,7 +237,7 @@ class OriaCoreMCPOAuthProvider(OriaCoreProviderMixin, *_SDK_BASES):
             f"server advertises no registration_endpoint), so the SDK's fallback would POST {expected} and fail "
             "(Google's hosted Gmail/Drive MCP servers and similar providers return 404 for it). Create an OAuth "
             "client for this provider and add it under config.yaml mcp_servers.<name>.oauth (client_id, "
-            f"client_secret), then run `hermes mcp login {name}`.")
+            f"client_secret), then run `oria-core mcp login {name}`.")
 
     async def async_auth_flow(self, request):  # type: ignore[override]
         try:  # pre-flow hook: reload from disk if it changed (non-fatal on error)
@@ -319,7 +319,7 @@ class MCPOAuthManager:
         self._inflight_tasks: set[asyncio.Task] = set()
 
     def get_or_build_provider(self, server_name: str, server_url: str, oauth_config: Optional[dict]) -> Optional[Any]:
-        """Cached OAuth provider for ``server_name``, built on first use (rebuilt when ``server_url`` changes);
+        """Cached OAuth provider for ``server_name``, rebuilt on URL or OAuth configuration changes;
         None if the MCP SDK's OAuth support is unavailable."""
         key = self._key(server_name)
         with self._entries_lock:
@@ -327,8 +327,12 @@ class MCPOAuthManager:
             if entry is not None and entry.server_url != server_url:
                 logger.info("MCP OAuth '%s': URL changed from %s to %s, discarding cache", server_name, entry.server_url, server_url)
                 entry = None
+            if entry is not None and (entry.oauth_config or {}) != (oauth_config or {}):
+                # A shared application's credentials can rotate when another
+                # Workspace service is configured. Do not reuse a stale client.
+                entry = None
             if entry is None:
-                entry = self._entries[key] = _ProviderEntry(server_url=server_url, oauth_config=oauth_config)
+                entry = self._entries[key] = _ProviderEntry(server_url=server_url, oauth_config=dict(oauth_config or {}))
             if entry.provider is None:
                 entry.provider = self._build_provider(server_name, entry)
                 if entry.provider is not None:
@@ -355,7 +359,7 @@ class MCPOAuthManager:
         if get_dashboard_oauth_flow() is None and not _is_interactive() and not storage.has_cached_tokens():
             raise OAuthNonInteractiveError(
                 f"MCP OAuth for '{server_name}': non-interactive environment and no cached tokens found. "
-                f"Run `hermes mcp login {server_name}` interactively first to complete initial authorization.")
+                f"Run `oria-core mcp login {server_name}` interactively first to complete initial authorization.")
         return _ORIA_CORE_PROVIDER_CLS(
             server_name=server_name, preregistered=bool(cfg.get("client_id")), server_url=entry.server_url,
             **build_provider_kwargs(cfg, storage, ssh_proxy_hint=False))

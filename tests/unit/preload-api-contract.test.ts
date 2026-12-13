@@ -1711,6 +1711,8 @@ describe('Preload API ↔ IPC Contract', () => {
         .sort();
 
       expect(connectorChannels).toEqual([
+        'connector:check-codex-apps',
+        'connector:discover-local-sources',
         'connector:get-disabled-tools',
         'connector:get-hook-audit',
         'connector:get-snapshot',

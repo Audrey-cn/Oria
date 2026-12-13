@@ -1,3 +1,10 @@
+import type {
+  LocalConnectorSourceId,
+  LocalSourceResult,
+  CodexAppCheck,
+  ConnectorToolTarget,
+  ConnectorOAuthTarget,
+} from '../shared/local-connectors';
 import type { IpcRenderer } from 'electron';
 import type {
   ConnectorInstallManifest,
@@ -20,16 +27,22 @@ import { ch } from '../shared/ipc-channels'; // T-6: bare-literal guard
 
 export function createConnectorsApi(ipcRenderer: IpcRenderer) {
   return {
-    cancelMcpOAuthFlow: (flowId: string): Promise<void> =>
+    discoverLocalSources: (
+      sources: readonly LocalConnectorSourceId[]
+    ): Promise<LocalSourceResult[]> =>
+      ipcRenderer.invoke(ch('connector:discover-local-sources'), sources),
+    checkCodexApps: (): Promise<CodexAppCheck> =>
+      ipcRenderer.invoke(ch('connector:check-codex-apps')),
+    cancelMcpOAuthFlow: (flowId: ConnectorOAuthTarget): Promise<void> =>
       ipcRenderer.invoke(ch('connectors:cancel-mcp-oauth-flow'), flowId),
     getSnapshot: async (): Promise<ConnectorSnapshotEnvelope> =>
       serializeConnectorSnapshot(await ipcRenderer.invoke(ch('connector:get-snapshot'))),
     previewInstall: (manifest: ConnectorInstallManifest): Promise<ConnectorInstallPreview> =>
       ipcRenderer.invoke(ch('connector:preview-install'), manifest),
-    getDisabledTools: (connectorId: string): Promise<readonly string[]> =>
+    getDisabledTools: (connectorId: ConnectorToolTarget): Promise<readonly string[]> =>
       ipcRenderer.invoke(ch('connector:get-disabled-tools'), connectorId),
     setDisabledTools: (
-      connectorId: string,
+      connectorId: ConnectorToolTarget,
       disabledTools: readonly string[]
     ): Promise<readonly string[]> =>
       ipcRenderer.invoke(ch('connector:set-disabled-tools'), connectorId, disabledTools),

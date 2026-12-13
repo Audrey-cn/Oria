@@ -1,0 +1,15 @@
+manifest_version: 1
+name: apple-notes
+description: "Find notes by title on macOS. Allow Automation access when first used."
+source: https://support.apple.com/guide/mac-help/mchl108e1718/mac
+
+transport:
+  type: stdio
+  command: "${oria.bundledPython}"
+  args: ["-I", "-B", "${oria.connectorRoot}/server.py", "apple-notes"]
+
+auth:
+  type: none
+
+suggest:
+  keywords: ["apple-notes", "苹果", "备忘录"]

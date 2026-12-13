@@ -128,6 +128,7 @@
     "pdfjs-dist": "6.5.438",
     "playwright": "1.65.2",
     "semver": "7.8.6",
+    "smol-toml": "1.9.1",
     "web-tree-sitter": "0.27.2",
     "ws": "8.23.1",
     "yaml": "2.9.1",

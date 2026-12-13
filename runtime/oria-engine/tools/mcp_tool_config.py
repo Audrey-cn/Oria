@@ -178,6 +178,10 @@ def _workspace_basename() -> str:
 
 # Cursor's case-sensitive context vars -> resolver.
 _CONTEXT_VAR_RESOLVERS = {
+    # Resolve Oria's packaged adapters at launch, even after an upgrade or a
+    # relocated installation. Neither PATH nor a profile env var chooses code.
+    "oria.bundledPython": lambda: sys.executable,
+    "oria.connectorRoot": lambda: str(Path(__file__).resolve().parents[1] / "oria_connectors"),
     "userHome": lambda: os.path.expanduser("~"), "workspaceFolder": lambda: _workspace_folder(),
     "workspaceFolderBasename": _workspace_basename, "pathSeparator": lambda: os.sep, "/": lambda: os.sep}
 

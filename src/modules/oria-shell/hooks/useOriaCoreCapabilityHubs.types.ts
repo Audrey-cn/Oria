@@ -309,6 +309,7 @@ export interface OriaCoreCapabilityHubsController {
   cronMutation: OriaCoreCronMutationState;
   cronProfile: string | null;
   setCronProfile(profile: string | null): void;
+  mcpProfile?: string | null;
   mcpMutation: OriaCoreMcpMutationState;
   memoryMutation: OriaCoreMemoryMutationState;
   curator: OriaCoreCuratorState;

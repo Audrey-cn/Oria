@@ -12,8 +12,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+const sqliteModule = 'node:sqlite';
+const { DatabaseSync } = (await import(
+  /* @vite-ignore */ sqliteModule
+)) as typeof import('node:sqlite');
 import { createProposalLedgerService } from '../../electron/modules/proposal-ledger/service';
 import { registerRpeRecoveryRuntime } from '../../electron/modules/rpe-workflow/mcp-recovery';
 import { buildRpeMcpServerConfig } from '../../electron/modules/rpe-workflow/mcp-connector';

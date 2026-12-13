@@ -33,6 +33,7 @@ import { createLoggerApi } from './logger';
 import { createMcpApi } from './mcp';
 import { createRsiReviewApi } from './rsi';
 import { createMemoryVaultApi } from './memory-vault';
+import { createKnowledgeSourcesApi } from './knowledge-sources';
 import { createWorkspaceMigrationApi } from './workspace-migration';
 import { createModelSettingsApi } from './model-settings';
 import { createNotificationsApi } from './notifications';
@@ -110,6 +111,7 @@ export function createElectronApi(ipcRenderer: IpcRenderer) {
     logger: createLoggerApi(ipcRenderer),
     mcp: createMcpApi(ipcRenderer),
     memoryVault: createMemoryVaultApi(ipcRenderer),
+    knowledgeSources: createKnowledgeSourcesApi(ipcRenderer),
     workspaceMigration: createWorkspaceMigrationApi(ipcRenderer),
     notifications: createNotificationsApi(ipcRenderer),
     providerRegistry: createProviderRegistryApi(ipcRenderer),

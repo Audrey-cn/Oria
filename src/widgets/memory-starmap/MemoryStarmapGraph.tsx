@@ -161,11 +161,20 @@ export function MemoryStarmapGraph({
           : camera
       );
     } else if (previous !== viewport) {
-      setView((camera) => ({
-        ...camera,
-        x: camera.x + (viewport.width - previous.width) / 2,
-        y: camera.y + (viewport.height - previous.height) / 2,
-      }));
+      // A wrapped toolbar can leave much less vertical space. Only shrink an
+      // untouched map, never undo a manual pan/zoom or enlarge on resize.
+      const smaller = viewport.width < previous.width || viewport.height < previous.height;
+      const fitted =
+        smaller && !hasUserInteracted.current && !focus ? latest.current.fit(viewport) : null;
+      setView((camera) =>
+        fitted && fitted.scale < camera.scale
+          ? fitted
+          : {
+              ...camera,
+              x: camera.x + (viewport.width - previous.width) / 2,
+              y: camera.y + (viewport.height - previous.height) / 2,
+            }
+      );
     }
   }, [focus, settledViewport, viewport, world]);
 

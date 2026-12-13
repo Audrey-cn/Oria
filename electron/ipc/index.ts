@@ -38,7 +38,8 @@ import { registerTerminalIpc } from '../modules/terminal';
 import { registerToolRegistryIpc } from '../modules/tool-registry';
 import { registerUsageTrackerIpc } from '../modules/usage-tracker';
 import { registerWorktreeIpc } from '../modules/worktree/ipc';
-import { registerAppIpcHandlers } from './app.ipc';
+import { registerAppIpcHandlers, requireMemoryVaultAccess } from './app.ipc';
+import { registerKnowledgeIpcHandlers } from './knowledge.ipc';
 import { registerBrowserIpcHandlers } from './browser.ipc';
 import { registerBrowserViewIpc } from '../modules/browser-view/ipc';
 import { registerDatabaseIpcHandlers } from './database.ipc';
@@ -83,6 +84,7 @@ export function registerIpcHandlers(input: { runtimeAuthority?: RuntimeAuthority
   const registrations: Array<[string, () => void]> = [
     ['ComputerUse', registerComputerUseIpc],
     ['App', registerAppIpcHandlers],
+    ['Knowledge', () => registerKnowledgeIpcHandlers(requireMemoryVaultAccess)],
     ['Browser', registerBrowserIpcHandlers],
     ['BrowserView', registerBrowserViewIpc],
     ['AgentBridge', registerAgentBridgeIpc],

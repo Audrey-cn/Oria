@@ -307,8 +307,11 @@ describe('native Markdown vault', () => {
   });
 
   it('routes all five preload calls through the registered main-window handlers', async () => {
-    const { registerAppIpcHandlers } = await import('@electron/ipc/app.ipc');
+    const { registerAppIpcHandlers, requireMemoryVaultAccess } =
+      await import('@electron/ipc/app.ipc');
+    const { registerKnowledgeIpcHandlers } = await import('@electron/ipc/knowledge.ipc');
     registerAppIpcHandlers();
+    registerKnowledgeIpcHandlers(requireMemoryVaultAccess);
     const frame = {};
     let event = { sender: { id: 1, mainFrame: frame }, senderFrame: frame };
     const invoke = async (channel: string, ...args: unknown[]) =>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   FolderOpen,
   HelpCircle,
@@ -16,6 +17,8 @@ import {
   invalidateMemoryVaultListCache,
 } from '../../shared/lib/memoryVaultCache';
 import { useAppStore } from '../../stores/useAppStore';
+import { useFocusTrap } from '../../shared/hooks/useFocusTrap';
+import { ExternalKnowledgeSources } from './ExternalKnowledgeSources';
 import { dreamOutcome } from '../../shared/lib/dreamOutcome';
 import type { DreamConsolidationResult, VaultOpenResult } from '../../types/electron-api-features';
 import { MemoryStarmapGraph } from './MemoryStarmapGraph';
@@ -63,6 +66,8 @@ function memoryErrorMessage(cause: unknown, action: MemoryAction, zh: boolean): 
 
 const TIP_KEY = 'oria.feature-hints.v1';
 const DREAM_TIP_KEY = 'oria:starmap-dream-v2-nudge-dismissed';
+// Keep at least 480px of canvas alongside the 380px inspector.
+const SPLIT_VIEW_WIDTH = 860;
 const allCategories = categories.map(({ id }) => id);
 const blankListing = readListing(undefined);
 
@@ -100,11 +105,13 @@ const dreamTipDismissed = () => {
 
 export function MemoryStarmapWorkspace({
   language,
+  profile,
   focusNodeId,
   onOpenDreamSettings,
   onReferenceInChat,
 }: {
   language: string;
+  profile?: string | null;
   focusNodeId?: string | null;
   onOpenDreamSettings?: () => void;
   onReferenceInChat?: (note: MemoryStarmapReference) => void;
@@ -119,8 +126,16 @@ export function MemoryStarmapWorkspace({
   const [sparkOnly, setSparkOnly] = useState(false);
   const [previewNodeIds, setPreviewNodeIds] = useState<string[]>([]);
   const [local, setLocal] = useState(false);
-  const [closed, setClosed] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [wideClosed, setWideClosed] = useState(false);
+  const [showOverlay, setShowOverlay] = useState(false);
+  const overlay = compact && showOverlay;
+  const closed = compact ? !showOverlay : wideClosed;
+  const detailsPanel = useFocusTrap<HTMLDivElement>(overlay);
   const [drawer, setDrawer] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const knowledgePanel = useFocusTrap<HTMLDivElement>(knowledgeOpen);
+  const knowledgeLabel = zh ? '外部知识库' : 'External knowledge';
   const [guideOpen, setGuideOpen] = useState(false);
   const [tipDismissed, setTipDismissed] = useState(() => dismissedTips().includes('starmap'));
   const [dreamNudgeDismissed, setDreamNudgeDismissed] = useState(dreamTipDismissed);
@@ -132,12 +147,27 @@ export function MemoryStarmapWorkspace({
   const [dreaming, setDreaming] = useState(false);
   const [rsiRevision, setRsiRevision] = useState(0);
   const search = useRef<HTMLInputElement>(null);
+  const focusSearchOnDismiss = useRef(false);
   const root = useRef<HTMLElement>(null);
   const guide = useRef<HTMLDivElement>(null);
   const lastFocus = useRef<string | null>(null);
   const initialLoad = useRef(true);
   const loadVersion = useRef(0);
   const returning = useRef(false);
+
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    // The sidebars can resize independently of the window. Ignore hidden shell frames.
+    const measure = (width: number) => {
+      if (width > 0) setCompact(width < SPLIT_VIEW_WIDTH);
+    };
+    measure(element.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const inspector = root.current?.querySelector('.starmap-inspector');
@@ -231,11 +261,13 @@ export function MemoryStarmapWorkspace({
     setCreating(false);
     select(id);
     setFocus({ id });
+    setShowOverlay(true);
   }, []);
   const clear = useCallback(() => {
     setCreating(false);
     select('');
     setFocus(null);
+    setShowOverlay(false);
     setQuery('');
   }, []);
   useEffect(() => {
@@ -252,11 +284,36 @@ export function MemoryStarmapWorkspace({
   }, [focusNodeId, notes, selectNode]);
 
   useEffect(() => {
+    // Wait until the canvas is interactive and the inspector has returned focus.
+    if (!overlay && focusSearchOnDismiss.current) {
+      focusSearchOnDismiss.current = false;
+      search.current?.focus();
+    }
+  }, [overlay]);
+
+  useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if (knowledgeOpen) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          setKnowledgeOpen(false);
+        }
+        return;
+      }
+      if (overlay && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setShowOverlay(false);
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         event.stopPropagation();
-        search.current?.focus();
+        if (overlay) {
+          focusSearchOnDismiss.current = true;
+          setShowOverlay(false);
+        } else search.current?.focus();
         return;
       }
       if (
@@ -277,7 +334,7 @@ export function MemoryStarmapWorkspace({
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [clear, creating, guideOpen, query, selectedId]);
+  }, [clear, creating, guideOpen, knowledgeOpen, overlay, query, selectedId]);
 
   useEffect(() => {
     if (!guideOpen) return;
@@ -381,7 +438,8 @@ export function MemoryStarmapWorkspace({
   const vault = bridge()?.memoryVault;
   const startCreating = () => {
     setCreating(true);
-    setClosed(false);
+    setShowOverlay(true);
+    if (!compact) setWideClosed(false);
   };
   const reportFailure = (
     cause: unknown,
@@ -433,6 +491,7 @@ export function MemoryStarmapWorkspace({
           invalidateMemoryVaultListCache();
           await load();
           setCreating(false);
+          setShowOverlay(false);
           setStatus(zh ? '已创建记忆' : 'Memory created');
         } catch (error) {
           reportFailure(error, 'create', () => create!(note));
@@ -508,6 +567,13 @@ export function MemoryStarmapWorkspace({
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     returning.current = false;
   };
+  const toggleDetails = () => {
+    if (compact) setShowOverlay(closed);
+    else {
+      setWideClosed(!closed);
+      setShowOverlay(false);
+    }
+  };
   const toggleInspector = closed
     ? zh
       ? '展开右侧详情栏'
@@ -518,13 +584,38 @@ export function MemoryStarmapWorkspace({
   const showDreamNudge =
     notes.length >= 8 && dreamMode === 'off' && !dreamNudgeDismissed && !!onOpenDreamSettings;
 
+  const feedback = visibleFailure ? (
+    <div className="starmap-status starmap-hud-surface">
+      <span role="alert">
+        {memoryErrorMessage(visibleFailure.cause, visibleFailure.action, zh)}
+      </span>
+      <button type="button" onClick={visibleFailure.retry}>
+        {zh ? '重试' : 'Retry'}
+      </button>
+      <button
+        type="button"
+        aria-label={zh ? '关闭消息' : 'Dismiss message'}
+        onClick={() => {
+          if (failure) setFailure(null);
+          else setLoadError(null);
+        }}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+  ) : status ? (
+    <p role="status" className="starmap-status starmap-hud-surface">
+      {status}
+    </p>
+  ) : null;
+
   return (
     <section
       ref={root}
       data-memory-starmap-workspace
       aria-label={zh ? '记忆星图' : 'Memory Starmap'}
     >
-      <div className="starmap-canvas">
+      <div className="starmap-canvas" inert={overlay}>
         <MemoryStarmapGraph
           zh={zh}
           notes={filtered}
@@ -681,6 +772,20 @@ export function MemoryStarmapWorkspace({
           >
             <FolderOpen size={16} aria-hidden="true" />
           </button>
+          {profile !== undefined && (
+            <button
+              type="button"
+              className="starmap-action starmap-hud-surface"
+              aria-label={knowledgeLabel}
+              aria-haspopup="dialog"
+              aria-expanded={knowledgeOpen}
+              title={knowledgeLabel}
+              onClick={() => setKnowledgeOpen(true)}
+            >
+              <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span className="starmap-hud-label">{knowledgeLabel}</span>
+            </button>
+          )}
           <div data-starmap-rsi>
             <RsiEvolutionPanel zh={zh} refreshKey={rsiRevision} onDecision={setStatus} />
           </div>
@@ -720,7 +825,7 @@ export function MemoryStarmapWorkspace({
             aria-label={toggleInspector}
             title={toggleInspector}
             aria-expanded={!closed}
-            onClick={() => setClosed((old) => !old)}
+            onClick={toggleDetails}
           >
             <PanelRight size={16} aria-hidden="true" />
           </button>
@@ -812,48 +917,78 @@ export function MemoryStarmapWorkspace({
             {!visible.length && <p>{zh ? '没有匹配的节点' : 'No matching nodes'}</p>}
           </div>
         </div>
-        {visibleFailure ? (
-          <div className="starmap-status starmap-hud-surface">
-            <span role="alert">
-              {memoryErrorMessage(visibleFailure.cause, visibleFailure.action, zh)}
-            </span>
-            <button type="button" onClick={visibleFailure.retry}>
-              {zh ? '重试' : 'Retry'}
-            </button>
+        {!overlay && feedback}
+      </div>
+      <div
+        className="starmap-detail-layer"
+        ref={detailsPanel}
+        role={overlay ? 'dialog' : undefined}
+        aria-modal={overlay || undefined}
+        aria-label={overlay ? (zh ? '记忆检查器' : 'Memory inspector') : undefined}
+        onMouseDown={(event) => {
+          if (overlay && event.target === event.currentTarget) setShowOverlay(false);
+        }}
+      >
+        <MemoryStarmapInspector
+          zh={zh}
+          closed={closed}
+          note={selected}
+          creating={creating}
+          onCancelCreate={() => {
+            setCreating(false);
+            setShowOverlay(false);
+          }}
+          onCreate={create}
+          onReferenceInChat={onReferenceInChat}
+          record={Object.hasOwn(injections, selectedId) ? injections[selectedId] : undefined}
+          outgoing={[...(selectedLinks?.outgoing ?? [])]}
+          incoming={[...(selectedLinks?.incoming ?? [])]}
+          resolve={resolve}
+          onSelect={follow}
+          onStatus={setStatus}
+          onSave={save}
+          onDelete={remove}
+        />
+        {overlay && (
+          <>
             <button
               type="button"
-              aria-label={zh ? '关闭消息' : 'Dismiss message'}
-              onClick={() => {
-                if (failure) setFailure(null);
-                else setLoadError(null);
-              }}
+              aria-label={toggleInspector}
+              className="starmap-icon-button starmap-dismiss"
+              onClick={toggleDetails}
             >
-              <X size={14} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </button>
-          </div>
-        ) : status ? (
-          <p role="status" className="starmap-status starmap-hud-surface">
-            {status}
-          </p>
-        ) : null}
+            {feedback}
+          </>
+        )}
       </div>
-      <MemoryStarmapInspector
-        zh={zh}
-        closed={closed}
-        note={selected}
-        creating={creating}
-        onCancelCreate={() => setCreating(false)}
-        onCreate={create}
-        onReferenceInChat={onReferenceInChat}
-        record={Object.hasOwn(injections, selectedId) ? injections[selectedId] : undefined}
-        outgoing={[...(selectedLinks?.outgoing ?? [])]}
-        incoming={[...(selectedLinks?.incoming ?? [])]}
-        resolve={resolve}
-        onSelect={follow}
-        onStatus={setStatus}
-        onSave={save}
-        onDelete={remove}
-      />
+      {knowledgeOpen && profile !== undefined && (
+        <div
+          className="absolute inset-0 z-20 grid place-items-center bg-black/20 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setKnowledgeOpen(false);
+          }}
+        >
+          <div
+            ref={knowledgePanel}
+            role="dialog"
+            aria-modal="true"
+            aria-label={knowledgeLabel}
+            className="starmap-hud-surface max-h-full w-full max-w-2xl overflow-auto p-4"
+          >
+            <button
+              type="button"
+              className="starmap-icon-button ml-auto"
+              aria-label={zh ? '关闭外部知识库' : 'Close external knowledge'}
+              onClick={() => setKnowledgeOpen(false)}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+            <ExternalKnowledgeSources profile={profile} language={language} />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

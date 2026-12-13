@@ -28,7 +28,6 @@ import {
   listVaultNotes,
   openVaultInFinder,
   saveVaultNote,
-  setVaultPath,
   type VaultSaveInput,
 } from '../modules/memory/vault';
 import { importAgentMemories, scanAgentMemories } from '../modules/memory/migration';
@@ -49,7 +48,7 @@ function mainWindowAuthorized(event: MainWindowIpcEvent | null | undefined): boo
   return windowRegistryService.getByWebContentsId(sender.id)?.type === 'main';
 }
 
-function requireMemoryVaultAccess(event: Electron.IpcMainInvokeEvent): void {
+export function requireMemoryVaultAccess(event: Electron.IpcMainInvokeEvent): void {
   if (
     !mainWindowAuthorized(event) ||
     !event.senderFrame ||
@@ -158,10 +157,6 @@ export function registerAppIpcHandlers() {
   ipcMain.handle(ch('memory:vault-open-folder'), async (event) => {
     requireMemoryVaultAccess(event);
     return openVaultInFinder((await getVaultConfig()).vaultPath);
-  });
-  ipcMain.handle(ch('memory:vault-set-path'), (event, customPath: string | null) => {
-    requireMemoryVaultAccess(event);
-    return setVaultPath(customPath);
   });
   ipcMain.handle(ch('workspace-migration:scan'), async (event) => {
     requireMemoryVaultAccess(event);

@@ -592,6 +592,13 @@ it.each([false, true])('fits the settled viewport only before user zoom (zoomed:
     });
     expect(svg.getAttribute('viewBox')).toBe('0 0 800 420');
     expect(scale()).toBe(settledScale);
+    width = 180;
+    act(() => {
+      notify();
+      vi.runOnlyPendingTimers();
+    });
+    if (zoomed) expect(scale()).toBe(settledScale);
+    else expect(scale()).toBeLessThan(settledScale);
     unmount();
   } finally {
     measure.mockRestore();
@@ -825,4 +832,56 @@ it('respects disabled models and keeps the default usable on an empty catalog', 
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it('lets a compact map open a node without losing the wide panel preference or a draft', async () => {
+  let resize!: (width: number) => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly notify: ResizeObserverCallback) {}
+      observe(element: Element) {
+        if (!element.hasAttribute('data-memory-starmap-workspace')) return;
+        resize = (width) => {
+          this.notify(
+            [{ target: element, contentRect: { width } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        };
+      }
+      disconnect() {}
+    }
+  );
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true,
+    value: {
+      memoryVault: {
+        list: async () => ({ notes: [{ id: 'one', title: 'Alpha', body: 'Saved note' }] }),
+        save: vi.fn(),
+      },
+    },
+  });
+  render(<MemoryStarmapWorkspace language="en" />);
+  const note = await screen.findByRole('button', { name: 'Alpha' });
+  const toggle = (name: string) => screen.getByRole('button', { name });
+  act(() => resize(859));
+  expect(toggle('Show details panel').getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(note);
+  expect(screen.getByRole('dialog', { name: 'Memory inspector' })).toBeTruthy();
+  expect(screen.getByText('Saved note')).toBeTruthy();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  act(() => resize(860));
+  fireEvent.click(toggle('Hide details panel'));
+  act(() => resize(600));
+  fireEvent.click(toggle('New memory'));
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My draft' } });
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Hide details panel' })
+  );
+  fireEvent.click(toggle('Show details panel'));
+  expect(screen.getByDisplayValue('My draft')).toBeTruthy();
+  fireEvent.click(toggle('Cancel'));
+  act(() => resize(980));
+  expect(toggle('Show details panel').getAttribute('aria-expanded')).toBe('false');
 });

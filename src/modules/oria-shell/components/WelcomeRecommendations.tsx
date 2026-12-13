@@ -46,9 +46,7 @@ export function WelcomeRecommendations({
               onClick={() => insert(card.prompt)}
             >
               <span className="wb-context-meta" data-kind={card.kind}>
-                <span className="wb-context-badge" aria-hidden="true">
-                  <Icon size={14} strokeWidth={1.75} />
-                </span>
+                <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
                 {categories[card.kind]}
                 <CornerLeftDown size={14} strokeWidth={1.75} aria-hidden />
               </span>

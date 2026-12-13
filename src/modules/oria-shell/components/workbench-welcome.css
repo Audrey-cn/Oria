@@ -21,49 +21,37 @@
   padding-inline: 20px;
   color: var(--oria-text-primary);
 }
-.wb-welcome-primary,
-.wb-welcome-row {
-  --wb-entry-tint: var(--oria-status-warning);
-}
-[data-welcome-tone='delivery'] {
-  --wb-entry-tint: var(--oria-status-success);
-}
-[data-welcome-tone='session'] {
-  --wb-entry-tint: var(--oria-brand-accent);
+/* Icons stay bare: no box, no tint, secondary ink. */
+.wb-welcome svg {
+  flex: none;
+  color: var(--oria-text-secondary);
 }
 .wb-welcome-primary {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px;
-  background: radial-gradient(
-      120% 90% at 0% 0%,
-      color-mix(in srgb, var(--wb-entry-tint) 7%, transparent),
-      transparent 62%
-    ),
-    var(--oria-card-surface);
+  padding: 16px;
+  background: var(--oria-card-surface);
   border: 1px solid var(--oria-card-border);
   border-radius: var(--oria-card-radius);
   box-shadow: var(--oria-card-top-sheen);
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--oria-ease-out),
+    background-color 160ms var(--oria-ease-out);
+}
+.wb-welcome-primary:hover {
+  border-color: var(--oria-card-border-hover);
+  background-color: var(--oria-surface-card-hover);
+}
+.wb-welcome-primary:has(.wb-welcome-action:focus-visible) {
+  outline: 2px solid var(--oria-focus-border);
+  outline-offset: 2px;
 }
 .wb-welcome-entry-main {
   min-width: 0;
-}
-.wb-welcome-source-badge {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  color: var(--wb-entry-tint);
-  background: color-mix(in srgb, var(--wb-entry-tint) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--wb-entry-tint) 24%, transparent);
-  border-radius: var(--oria-card-radius-inner);
-}
-.wb-welcome-row .wb-welcome-source-badge {
-  width: 24px;
-  height: 24px;
 }
 .wb-welcome-source,
 .wb-welcome-status,
@@ -78,10 +66,6 @@
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.wb-welcome-source svg,
-.wb-welcome-action svg {
-  flex: none;
 }
 .wb-welcome h2,
 .wb-night h3 {
@@ -112,7 +96,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .wb-welcome-card {
-  --wb-card-tint: var(--oria-brand-accent);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -120,132 +103,71 @@
   padding: 16px;
   text-align: start;
   color: var(--oria-text-primary);
-  background: radial-gradient(
-      120% 90% at 0% 0%,
-      color-mix(in srgb, var(--wb-card-tint) 7%, transparent),
-      transparent 62%
-    ),
-    var(--oria-card-surface);
+  background: var(--oria-card-surface);
   border: 1px solid var(--oria-card-border);
   border-radius: var(--oria-card-radius);
   box-shadow: var(--oria-card-top-sheen);
   cursor: pointer;
-  transition:
-    transform 160ms var(--oria-ease-out),
-    border-color 160ms var(--oria-ease-out);
-}
-.wb-welcome-card--folder {
-  --wb-card-tint: var(--oria-accent-teal);
+  transition: border-color 160ms var(--oria-ease-out);
 }
 .wb-welcome-card:hover {
   border-color: var(--oria-card-border-hover);
-  transform: translateY(-1px);
-}
-.wb-welcome-card:active {
-  transform: scale(0.988);
-  transition-duration: 90ms;
 }
 .wb-welcome-card-top {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 6px;
-}
-.wb-welcome-card-badge {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 34px;
-  height: 34px;
-  color: var(--wb-card-tint);
-  background: color-mix(in srgb, var(--wb-card-tint) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--wb-card-tint) 24%, transparent);
-  border-radius: var(--oria-card-radius-inner);
 }
 .wb-welcome-card-eyebrow {
   color: var(--oria-text-secondary);
-  font-size: 11px;
+  font-size: var(--oria-text-micro);
   letter-spacing: 0.02em;
 }
 .wb-welcome-card-trailing {
-  flex: none;
   margin-inline-start: auto;
-  color: var(--oria-text-secondary);
-  transition:
-    transform 160ms var(--oria-ease-out),
-    color 160ms var(--oria-ease-out);
-}
-.wb-welcome-card:hover .wb-welcome-card-trailing {
-  color: var(--wb-card-tint);
-  transform: translate(1px, -1px);
-}
-.wb-welcome-card--example:hover .wb-welcome-card-trailing {
-  transform: translate(-1px, 1px);
 }
 .wb-welcome-card-title {
-  font-size: 15px;
+  font-size: var(--oria-text-header);
   font-weight: 560;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .wb-welcome-card-desc {
   color: var(--oria-text-secondary);
-  font-size: 12.5px;
+  font-size: var(--oria-text-ui);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .wb-welcome-card-cue {
   margin-top: auto;
   padding-top: 10px;
-  color: color-mix(in srgb, var(--wb-card-tint) 72%, var(--oria-text-secondary));
-  font-size: 12px;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption);
   font-weight: 500;
 }
 @media (prefers-reduced-motion: reduce) {
-  .wb-welcome-card:is(:hover, :active),
-  .wb-welcome-card:is(:hover, :active) .wb-welcome-card-trailing,
-  .wb-welcome-primary .wb-welcome-action,
-  .wb-welcome-primary .wb-welcome-action svg,
-  .wb-context-card:is(:hover, :active),
-  .wb-context-card:hover .wb-context-meta svg:last-child,
-  .wb-welcome-more-chevron,
-  .wb-night-toggle > svg:last-child,
-  .wb-night-actions .wb-welcome-link > svg:last-child {
+  .wb-welcome * {
     transition: none;
-  }
-  .wb-welcome-card:is(:hover, :active),
-  .wb-welcome-card:is(:hover, :active) .wb-welcome-card-trailing,
-  .wb-welcome-primary .wb-welcome-action:is(:hover, :active),
-  .wb-welcome-primary .wb-welcome-action:hover svg,
-  .wb-context-card:is(:hover, :active),
-  .wb-context-card:hover .wb-context-meta svg:last-child {
-    transform: none;
   }
 }
 .wb-welcome-start > .wb-welcome-actions + .local-example {
   margin-block-start: 12px;
 }
+/* Quiet row: no box at rest, only a hover wash. */
 .wb-welcome-start .local-example-toggle {
   display: flex;
   width: 100%;
   height: auto;
-  min-height: 46px;
-  padding: 9px 14px;
-  gap: 10px;
+  padding: 8px 6px;
+  gap: 8px;
   text-align: start;
-  background: color-mix(in srgb, var(--oria-card-surface) 58%, transparent);
-  border: 1px solid var(--oria-border-hairline);
-  border-radius: var(--oria-card-radius);
+  background: transparent;
+  border-color: transparent;
 }
-.wb-welcome-start .local-example-toggle > svg:first-child {
-  box-sizing: border-box;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  padding: 5px;
-  color: var(--oria-text-secondary);
-  background: var(--oria-control-bg);
-  border-radius: var(--oria-card-radius-inner);
+.wb-welcome-start .local-example-toggle:hover {
+  border-color: transparent;
+  background-color: var(--oria-surface-card-hover);
 }
 .wb-welcome-start .local-example-toggle-label {
   flex: none;
@@ -276,11 +198,6 @@
   .wb-welcome-start .local-example-toggle-subtitle {
     display: none;
   }
-  .wb-welcome-primary,
-  .wb-welcome-more .wb-welcome-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
 }
 .wb-welcome-actions {
   flex-wrap: wrap;
@@ -302,26 +219,37 @@
   background: var(--oria-control-bg);
   border: 1px solid var(--oria-card-border);
 }
-.wb-welcome-primary .wb-welcome-action {
+.wb-welcome-primary .wb-welcome-action,
+.wb-welcome-more .wb-welcome-row .wb-welcome-action {
   flex: none;
-  min-height: 34px;
-  padding-inline: 12px;
+  min-height: 0;
+  padding-inline: 0;
   margin-top: 0;
-  transition:
-    transform 160ms var(--oria-ease-out),
-    border-color 160ms var(--oria-ease-out);
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-secondary);
+  transition: color 160ms var(--oria-ease-out);
 }
-.wb-welcome-primary .wb-welcome-action svg {
-  transition: transform 160ms var(--oria-ease-out);
+.wb-welcome-primary .wb-welcome-action::after,
+.wb-welcome-more .wb-welcome-row .wb-welcome-action::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
-.wb-welcome-primary .wb-welcome-action:enabled:hover {
-  border-color: var(--oria-card-border-hover);
+.wb-welcome-primary .wb-welcome-action:enabled:hover,
+.wb-welcome-more .wb-welcome-row .wb-welcome-action:enabled:hover {
+  background-color: transparent;
 }
-.wb-welcome-primary .wb-welcome-action:enabled:hover svg {
-  transform: translateX(2px);
+.wb-welcome-primary:hover .wb-welcome-action,
+.wb-welcome-primary:hover .wb-welcome-action svg,
+.wb-welcome-more .wb-welcome-row:hover .wb-welcome-action,
+.wb-welcome-more .wb-welcome-row:hover .wb-welcome-action svg {
+  color: var(--oria-text-primary);
 }
-.wb-welcome-primary .wb-welcome-action:active {
-  transform: scale(0.98);
+.wb-welcome-primary .wb-welcome-action:focus-visible,
+.wb-welcome-more .wb-welcome-row .wb-welcome-action:focus-visible {
+  outline: none;
 }
 .wb-welcome button:enabled:hover,
 .wb-welcome summary:hover {
@@ -334,9 +262,10 @@
   outline-offset: 2px;
 }
 .wb-welcome-more {
-  border: 1px solid var(--oria-border-hairline);
+  border: 1px solid var(--oria-card-border);
   border-radius: var(--oria-card-radius);
-  background: color-mix(in srgb, var(--oria-card-surface) 52%, transparent);
+  background: var(--oria-card-surface);
+  box-shadow: var(--oria-card-top-sheen);
   overflow: hidden;
 }
 .wb-welcome-more > summary {
@@ -363,30 +292,32 @@
   transform: rotate(90deg);
 }
 .wb-welcome-more .wb-welcome-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
   border-top: 1px solid var(--oria-border-hairline);
+  cursor: pointer;
+  transition: background-color 160ms var(--oria-ease-out);
 }
-.wb-welcome-more .wb-welcome-row .wb-welcome-action {
-  flex: none;
-  margin-top: 0;
+.wb-welcome-more .wb-welcome-row:hover {
+  background-color: var(--oria-surface-card-hover);
+}
+.wb-welcome-more .wb-welcome-row:has(.wb-welcome-action:focus-visible) {
+  outline: 2px solid var(--oria-focus-border);
+  outline-offset: -2px;
 }
 .wb-welcome-status {
   flex-wrap: wrap;
   justify-content: space-between;
-  padding: 9px 12px 9px 14px;
-  border-radius: var(--oria-card-radius-inner);
-  border: 1px solid color-mix(in srgb, var(--oria-status-warning) 24%, var(--oria-border-hairline));
-  background: color-mix(in srgb, var(--oria-status-warning) 6%, var(--oria-card-surface));
 }
 .wb-welcome-status button {
-  padding-inline: 10px;
+  padding-inline: 6px;
   color: var(--oria-text-primary);
-  background: var(--oria-control-bg);
-  border: 1px solid var(--oria-card-border);
+  background: transparent;
+  border: 0;
 }
 .wb-welcome-link:disabled {
   opacity: 0.65;
@@ -452,11 +383,6 @@
   color: var(--oria-text-secondary);
 }
 .wb-context-heading span {
-  padding: 2px 8px;
-  border-radius: var(--oria-radius-pill);
-  background: var(--oria-control-bg);
-  border: 1px solid var(--oria-border-hairline);
-  font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -467,7 +393,6 @@
   gap: 12px;
 }
 .wb-context-card {
-  --wb-card-tint: var(--oria-accent-secondary);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -475,57 +400,21 @@
   padding: 16px;
   border-radius: var(--oria-card-radius);
   border: 1px solid var(--oria-card-border);
-  background: radial-gradient(
-      120% 90% at 0% 0%,
-      color-mix(in srgb, var(--wb-card-tint) 7%, transparent),
-      transparent 62%
-    ),
-    var(--oria-card-surface);
+  background: var(--oria-card-surface);
   box-shadow: var(--oria-card-top-sheen);
   min-width: 0;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition:
-    transform 160ms var(--oria-ease-out),
-    border-color 160ms var(--oria-ease-out);
-}
-.wb-context-card[data-kind='followUp'] {
-  --wb-card-tint: var(--oria-status-warning);
-}
-.wb-context-card[data-kind='change'] {
-  --wb-card-tint: var(--oria-status-success);
-}
-.wb-context-card[data-kind='review'] {
-  --wb-card-tint: var(--oria-accent-secondary);
+  transition: border-color 160ms var(--oria-ease-out);
 }
 .wb-context-card:hover {
   border-color: var(--oria-card-border-hover);
-  transform: translateY(-1px);
-}
-.wb-context-card:active {
-  transform: scale(0.988);
-  transition-duration: 90ms;
 }
 .wb-context-meta {
   width: 100%;
 }
-.wb-context-badge {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  color: var(--wb-card-tint);
-  background: color-mix(in srgb, var(--wb-card-tint) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--wb-card-tint) 24%, transparent);
-  border-radius: var(--oria-card-radius-inner);
-}
 .wb-context-meta svg:last-child {
   margin-inline-start: auto;
-  transition: transform 160ms var(--oria-ease-out);
-}
-.wb-context-card:hover .wb-context-meta svg:last-child {
-  transform: translate(-1px, 1px);
 }
 .wb-context-card strong {
   font-size: var(--oria-text-body);
@@ -571,32 +460,20 @@
   }
 }
 
-.wb-context-meta[data-kind='followUp'] {
-  color: color-mix(in srgb, var(--oria-status-warning) 62%, var(--oria-text-primary));
-}
-.wb-context-meta[data-kind='change'] {
-  color: color-mix(in srgb, var(--oria-status-success) 55%, var(--oria-text-primary));
-}
-.wb-context-meta[data-kind='review'],
-.wb-night-toggle > svg:first-child {
-  color: color-mix(in srgb, var(--oria-accent-secondary) 55%, var(--oria-text-primary));
-}
+/* Quiet row by default; an active spark elevates it to a card. */
 .wb-night {
-  border: 1px solid var(--oria-border-hairline);
-  border-radius: var(--oria-card-radius);
-  background: color-mix(in srgb, var(--oria-card-surface) 48%, transparent);
-  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid var(--oria-border-hairline);
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 0 0;
   min-width: 0;
 }
 .wb-night:has([data-welcome-entry='spark']) {
-  padding: 16px 18px;
-  background: radial-gradient(
-      120% 90% at 0% 0%,
-      color-mix(in srgb, var(--oria-accent-secondary) 8%, transparent),
-      transparent 62%
-    ),
-    var(--oria-card-surface);
-  border-color: var(--oria-card-border);
+  border: 1px solid var(--oria-card-border);
+  border-radius: var(--oria-card-radius);
+  background: var(--oria-card-surface);
+  padding: 16px;
   box-shadow: var(--oria-card-top-sheen);
 }
 .wb-night:has([data-welcome-entry='spark']) .wb-night-toggle {
@@ -639,14 +516,6 @@
   padding: 4px 6px;
   overflow-wrap: anywhere;
 }
-.wb-night-toggle > svg:first-child {
-  box-sizing: border-box;
-  width: 26px;
-  height: 26px;
-  padding: 5px;
-  background: var(--oria-control-bg);
-  border-radius: var(--oria-card-radius-inner);
-}
 .wb-night-toggle > span {
   flex: 1 1 auto;
   min-width: 0;
@@ -664,9 +533,6 @@
   min-width: var(--oria-card-action-height);
   justify-content: center;
 }
-.wb-night svg {
-  flex: none;
-}
 .wb-night-toggle > svg:last-child,
 .wb-night-actions .wb-welcome-link > svg:last-child {
   transition: transform 160ms var(--oria-ease-out);
@@ -679,22 +545,23 @@
   margin-top: 12px;
 }
 .wb-night-actions .wb-welcome-link {
-  padding-inline-start: 0;
+  padding-inline: 6px;
+  margin-inline-start: -6px;
 }
 .wb-night-actions .wb-welcome-action {
-  padding-inline: 12px;
-  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-primary);
+  padding-inline: 8px;
+  margin-inline-end: -8px;
 }
 .wb-night-actions .wb-welcome-link[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
 .wb-night-detail {
+  border-inline-start: 2px solid var(--oria-border-hairline);
+  padding-inline-start: 12px;
   margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: var(--oria-card-radius-inner);
-  background: color-mix(in srgb, var(--oria-control-bg) 70%, transparent);
-  border-inline-start: 2px solid
-    color-mix(in srgb, var(--oria-accent-secondary) 35%, var(--oria-border-subtle));
 }
 .wb-night-detail > * + * {
   margin-top: 6px;
@@ -705,5 +572,7 @@
 }
 .wb-night-detail > .wb-welcome-link {
   color: var(--oria-text-primary);
-  background: var(--oria-control-bg);
+  background: transparent;
+  padding-inline: 6px;
+  margin-inline-start: -6px;
 }

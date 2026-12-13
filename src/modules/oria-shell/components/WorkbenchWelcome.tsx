@@ -1,7 +1,6 @@
 import { LocalExample } from '../../../shared/ui/LocalExample';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
   ArrowUpRight,
   Bell,
   ChevronRight,
@@ -75,6 +74,8 @@ type Entry =
 const labels = {
   zh: {
     attention: '待你查看',
+    confirm: '待你确认',
+    deliver: '待你签收',
     last: '上次工作',
     review: '查看待确认项',
     delivery: '查看待签收结果',
@@ -106,6 +107,8 @@ const labels = {
   },
   en: {
     attention: 'Needs your attention',
+    confirm: 'Needs confirmation',
+    deliver: 'Ready to review',
     last: 'Recent work',
     review: 'Review decision',
     delivery: 'Review delivery',
@@ -267,13 +270,13 @@ export function WorkbenchWelcome({
     const task = entry.type === 'task' ? entry.task : null;
     const session = 'session' in entry ? entry.session : null;
     const approval = entry.type === 'approval' ? entry.approval : null;
-    const heading = entry.type === 'session' ? t.last : t.attention;
     const tone =
       entry.type === 'session'
         ? 'session'
         : task && !hasPendingApproval(task)
           ? 'delivery'
           : 'attention';
+    const heading = tone === 'session' ? t.last : tone === 'delivery' ? t.deliver : t.confirm;
     const Icon = tone === 'session' ? Clock3 : tone === 'delivery' ? PackageCheck : Bell;
     const title = task?.title || task?.prompt || session?.title || t.untitled;
     const detail =
@@ -294,13 +297,10 @@ export function WorkbenchWelcome({
         className={primary ? 'wb-welcome-primary' : 'wb-welcome-row'}
         key={id}
         data-welcome-entry={entry.type}
-        data-welcome-tone={tone}
       >
         <div className="wb-welcome-entry-main">
           <div className="wb-welcome-source">
-            <span className="wb-welcome-source-badge" aria-hidden="true">
-              <Icon size={primary ? 15 : 13} strokeWidth={1.75} />
-            </span>
+            <Icon size={primary ? 16 : 14} strokeWidth={1.75} aria-hidden="true" />
             <span>{heading}</span>
           </div>
           <h2>{title}</h2>
@@ -309,14 +309,15 @@ export function WorkbenchWelcome({
         <button
           className="wb-welcome-action"
           type="button"
+          aria-label={action}
+          title={action}
           onClick={() => {
             if ((entry.type === 'session' || entry.type === 'prompt') && !hasDraft)
               onOpenSession(entry.session.sessionId);
             else setDialog(entry);
           }}
         >
-          {action}
-          <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+          <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </article>
     );
@@ -349,13 +350,12 @@ export function WorkbenchWelcome({
                     onClick={() => onFillDraft(t.examplePrompt)}
                   >
                     <span className="wb-welcome-card-top">
-                      <span className="wb-welcome-card-badge">
-                        <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" />
-                      </span>
+                      <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" />
                       <span className="wb-welcome-card-eyebrow">{t.quickStart}</span>
                       <CornerLeftDown
                         className="wb-welcome-card-trailing"
                         size={14}
+                        strokeWidth={1.75}
                         aria-hidden="true"
                       />
                     </span>
@@ -372,13 +372,12 @@ export function WorkbenchWelcome({
                     onClick={onOpenModel}
                   >
                     <span className="wb-welcome-card-top">
-                      <span className="wb-welcome-card-badge">
-                        <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
-                      </span>
+                      <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
                       <span className="wb-welcome-card-eyebrow">{t.step1}</span>
                       <ArrowUpRight
                         className="wb-welcome-card-trailing"
                         size={14}
+                        strokeWidth={1.75}
                         aria-hidden="true"
                       />
                     </span>
@@ -394,13 +393,12 @@ export function WorkbenchWelcome({
                   onClick={onOpenFolder}
                 >
                   <span className="wb-welcome-card-top">
-                    <span className="wb-welcome-card-badge">
-                      <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-                    </span>
+                    <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
                     <span className="wb-welcome-card-eyebrow">{t.workspace}</span>
                     <ArrowUpRight
                       className="wb-welcome-card-trailing"
                       size={14}
+                      strokeWidth={1.75}
                       aria-hidden="true"
                     />
                   </span>
@@ -409,7 +407,9 @@ export function WorkbenchWelcome({
                   <span className="wb-welcome-card-cue">{t.folderCue}</span>
                 </button>
               </div>
-              <LocalExample language={language} subtitle={t.exampleSubtitle} />
+              {modelConfigured === false && (
+                <LocalExample language={language} subtitle={t.exampleSubtitle} />
+              )}
             </section>
           )}
       {more.length > 0 && (

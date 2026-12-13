@@ -94,9 +94,9 @@ function IdeaBody({
           aria-controls={detailsId}
           onClick={() => setExpanded(!expanded)}
         >
-          <BookOpen size={14} aria-hidden />
+          <BookOpen size={14} strokeWidth={1.75} aria-hidden />
           {zh ? `关联的 ${count} 条记录` : `${count} linked notes`}
-          <ChevronDown size={13} aria-hidden />
+          <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
         </button>
         <button
           className="wb-welcome-action"
@@ -104,7 +104,7 @@ function IdeaBody({
           title={idea.actionPrompt}
           onClick={() => onInsert(idea)}
         >
-          <CornerLeftDown size={14} aria-hidden />
+          <CornerLeftDown size={14} strokeWidth={1.75} aria-hidden />
           {hasDraft
             ? zh
               ? '追加到下方输入框'
@@ -198,10 +198,10 @@ export function WelcomeNightIdeas({
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          <Moon size={15} aria-hidden />
+          <Moon size={15} strokeWidth={1.75} aria-hidden />
           <strong>{label}</strong>
           {statusText && <span>{statusText}</span>}
-          <ChevronRight size={13} aria-hidden />
+          <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
         </button>
         {enabled && (
           <button
@@ -211,7 +211,7 @@ export function WelcomeNightIdeas({
             aria-label={settings}
             onClick={onSettings}
           >
-            <Settings2 size={15} aria-hidden />
+            <Settings2 size={15} strokeWidth={1.75} aria-hidden />
           </button>
         )}
       </div>

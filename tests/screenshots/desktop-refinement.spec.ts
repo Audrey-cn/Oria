@@ -110,11 +110,9 @@ test('new chat separates the navigation and example controls and shows empty inp
     .filter({ hasText: '新对话' });
   await expect(newChat).toHaveCSS('column-gap', '8px');
   const welcome = page.locator('.wb-welcome-start');
-  await expectVerticalGap(
-    welcome.locator('.wb-welcome-actions'),
-    welcome.locator('.local-example'),
-    12
-  );
+  await expect(welcome.locator('.wb-welcome-card')).toHaveCount(2);
+  await expect(welcome.locator('.local-example')).toHaveCount(0);
+  await expectVerticalGap(welcome, page.locator('.wb-night'), 18);
   const composer = page.locator('.task-canvas-composer[data-composer-empty]');
   const input = composer.locator('textarea');
   await newChat.focus();

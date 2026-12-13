@@ -379,6 +379,7 @@ describe('Workbench welcome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect model' }));
     expect(props.onOpenFolder).toHaveBeenCalledOnce();
     expect(props.onOpenModel).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'See a local example' })).toBeVisible();
     expect(listSparks).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Nightly inspirations.*two notes/ })).toHaveAttribute(
       'aria-expanded',
@@ -388,6 +389,7 @@ describe('Workbench welcome', () => {
   });
   it('provides a real draft example without history', () => {
     render(home());
+    expect(screen.queryByRole('button', { name: 'See a local example' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
     expect(selectPrompt).toHaveBeenCalledWith(expect.stringContaining('notes into a to-do list'));
   });

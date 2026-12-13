@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { FileText, FolderOpen, Network, Sparkle } from 'lucide-react';
+import { ArrowRight, FileText, FolderOpen, Network, Sparkle } from 'lucide-react';
 import { useAppStore } from '../../../stores/useAppStore';
 import { getCachedMemoryVaultList } from '../../../shared/lib/memoryVaultCache';
 import { canonicalWorkspaceRoot } from '../../../shared/utils/canonicalWorkspaceRoot';
@@ -259,16 +259,17 @@ export function UsageWelcomeDashboard({
     >
       <UsageWelcomeGreeting language={language} heroVisual={heroVisual} />
       {modelConfigured === false && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-panel-elevated px-4 py-2 text-sm text-text-300">
+        <div className="group relative mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--oria-radius-md)] border border-border-subtle bg-[var(--oria-surface-card)] px-4 py-3 text-sm text-text-200 shadow-[var(--oria-card-top-sheen)] transition-colors duration-[var(--oria-dur-fast)] hover:border-[var(--oria-card-border-hover)] hover:bg-[var(--oria-surface-card-hover)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--oria-focus-border)] motion-reduce:transition-none">
           <p>
             {language === 'zh' ? '连接一个模型即可开始对话' : 'Connect a model to start chatting'}
           </p>
           <button
             type="button"
-            className="rounded-md bg-control px-3 py-1.5 text-xs font-medium text-text-100 hover:bg-control-hover"
+            className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-text-400 transition-colors group-hover:text-text-100 focus-visible:outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']"
             onClick={openModelSettings}
           >
             {language === 'zh' ? '连接模型' : 'Connect model'}
+            <ArrowRight size={13} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       )}

@@ -15,7 +15,9 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
+  type SetStateAction,
 } from 'react';
 import { botOrbPalette, botOrbPalettes } from '../model/botAppearance';
 import { botCombinedMotionState } from '../model/botMotion';
@@ -81,6 +83,30 @@ function BotShellStandalone(props: BotShellProps) {
   return <BotShellInner {...props} runtime={runtime} />;
 }
 
+const isNarrowBotWindow = () => window.innerWidth <= 640;
+function subscribeToWindowSize(listener: () => void) {
+  window.addEventListener('resize', listener);
+  return () => window.removeEventListener('resize', listener);
+}
+
+function useBotSidebar(initialCollapsed: boolean, chiefRevealRequest?: number) {
+  const narrow = useSyncExternalStore(subscribeToWindowSize, isNarrowBotWindow, () => false);
+  const [wideCollapsed, setWideCollapsed] = useState(initialCollapsed);
+  const [narrowCollapsed, setNarrowCollapsed] = useState(true);
+  useLayoutEffect(() => {
+    if (!narrow) setNarrowCollapsed(true);
+  }, [narrow]);
+  // Route the action at event time, even if a resize is waiting to render.
+  const setCollapsed = useCallback((next: SetStateAction<boolean>) => {
+    if (isNarrowBotWindow()) setNarrowCollapsed(next);
+    else setWideCollapsed(next);
+  }, []);
+  useLayoutEffect(() => {
+    if (chiefRevealRequest) setCollapsed(false);
+  }, [chiefRevealRequest, setCollapsed]);
+  return { collapsed: narrow ? narrowCollapsed : wideCollapsed, setCollapsed, wideCollapsed };
+}
+
 function BotShellInner({
   language,
   onSwitchToWorkbench,
@@ -107,10 +133,10 @@ function BotShellInner({
   const syncedEntityKeyRef = useRef(activeEntityKey);
   const drawerRef = useRef({ tab: c.drawerTab, set: c.setDrawerTab });
   drawerRef.current = { tab: c.drawerTab, set: c.setDrawerTab };
-  const [collapsed, setCollapsed] = useState(initialPanels.sidebarCollapsed);
-  useLayoutEffect(() => {
-    if (chiefRevealRequest) setCollapsed(false);
-  }, [chiefRevealRequest]);
+  const { collapsed, setCollapsed, wideCollapsed } = useBotSidebar(
+    initialPanels.sidebarCollapsed,
+    chiefRevealRequest
+  );
   // Per-character right-drawer tab persistence within the current app session:
   // switching to another Bot/Group restores that character's own tab (defaulting to Activity
   // for any newly created or unvisited character, and always starting on Activity after restart).
@@ -128,10 +154,10 @@ function BotShellInner({
     const normalizedTab = c.drawerTab === 'inbox' ? 'tasks' : c.drawerTab;
     writeEntityDrawerTab(activeEntityKey, normalizedTab);
     writeBotPanelState({
-      sidebarCollapsed: collapsed,
+      sidebarCollapsed: wideCollapsed,
       drawerTab: normalizedTab,
     });
-  }, [activeEntityKey, collapsed, c.drawerTab]);
+  }, [activeEntityKey, wideCollapsed, c.drawerTab]);
   const [globalInboxOpen, setGlobalInboxOpen] = useState(false);
   const pendingLaunchTask = useAppStore((state) => state.pendingLaunchTask);
   const { loading, selectBot } = c;
@@ -243,7 +269,7 @@ function BotShellInner({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isVisible]);
+  }, [isVisible, setCollapsed]);
   useLayoutEffect(() => {
     if (!isVisible) return;
     const onKeyDown = (event: KeyboardEvent) => {

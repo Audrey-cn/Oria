@@ -509,7 +509,7 @@ body:has(.companion-root),
 }
 .companion-composer button.companion-send {
   background: var(--oria-brand-accent);
-  color: var(--oria-cta-fg);
+  color: var(--oria-accent-fg);
 }
 .companion-composer button.companion-send[data-companion-primary-state='voice'] {
   background: color-mix(in srgb, var(--oria-brand-accent) 16%, transparent);
@@ -1313,7 +1313,7 @@ body:has(.companion-root),
   display: none;
 }
 
-.companion-scroll-bottom {
+.companion-panel .companion-scroll-bottom {
   position: absolute;
   z-index: 5;
   right: 16px;

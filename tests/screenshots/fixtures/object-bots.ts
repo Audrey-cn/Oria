@@ -194,6 +194,14 @@ const emit = (id: string, type: string, payload: Record<string, unknown>) => {
   for (const listener of listeners)
     listener({ ownerId: 0, receivedAt: Date.now(), session_id: id, type, payload });
 };
+window.addEventListener('fixture:approval', () => {
+  emit('preview-paper-boat', 'approval.request', {
+    approval_id: 'fixture-review',
+    tool_name: 'terminal',
+    command: Array.from({ length: 50 }, (_, index) => `# 示例 · 第 ${index + 1} 行`).join('\n'),
+    choices: ['once', 'deny'],
+  });
+});
 core.submitPrompt = async ({ sessionId, text }) => {
   const messages = history.get(sessionId);
   const example = objectCompanions.find(({ id }) => `preview-${id}` === sessionId);

@@ -1368,15 +1368,15 @@ input:focus-visible + .brand-theme-option {
     box-shadow 160ms ease;
 }
 
-.task-canvas-composer:focus-within {
-  border-color: var(--oria-composer-border-focus);
-}
-
 /* Empty state: lighter resting weight so the bottom area does not read as a heavy slab. */
 .task-canvas-composer[data-composer-empty] {
   border-color: color-mix(in srgb, var(--oria-composer-border) 60%, transparent);
   box-shadow:
     var(--oria-card-top-sheen), 0 2px 8px light-dark(rgb(0 0 0 / 0.03), rgb(0 0 0 / 0.08));
+}
+
+.task-canvas-composer:focus-within {
+  border-color: var(--oria-composer-border-focus);
 }
 
 .obsidian-composer-cradle:has([data-composer-empty]) {

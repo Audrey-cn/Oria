@@ -13,7 +13,10 @@ import { i18n } from '../../src/widgets/settings-shell/model/i18n';
 import { AppearanceSettingsSection } from '../../src/widgets/settings-shell/ui/AppearanceSettingsSection';
 
 vi.unmock('motion/react');
-vi.mock('../../src/routes', () => ({ prepareWorkspace: async () => {}, routes: [{ path: '/', element: null }] }));
+vi.mock('../../src/routes', () => ({
+  prepareWorkspace: async () => {},
+  routes: [{ path: '/', element: null }],
+}));
 vi.mock('../../src/shared/featureFlags', () => ({ syncFeatureFlags: async () => {} }));
 vi.mock('../../src/shared/services/sentry', () => ({ initSentryRenderer: () => {} }));
 vi.mock('../../src/shared/hooks/useWindowState', () => ({ useWindowState: () => {} }));
@@ -105,8 +108,25 @@ describe('surface material and motion settings', () => {
   });
 
   it.each([
-    ['en', 'Crystalline glass', /Off for matte.*frosted glass.*edge sheen/],
-    ['zh', '光学晶石质感', /关闭时为雾面.*磨砂玻璃质感.*边缘微光/],
+    ['zh', '跟随系统'],
+    ['en', 'System'],
+  ] as const)('fits and selects the system theme label in %s', (language, name) => {
+    useAppStore.getState().updateSettings({ language, theme: 'light' });
+    renderApp();
+    const system = screen.getByRole('button', { name, pressed: false });
+    expect(system).toHaveClass('flex-[1_0_auto]', 'px-1.5');
+    fireEvent.click(system);
+    expect(system).toHaveAttribute('aria-pressed', 'true');
+    expect(useAppStore.getState().settings.theme).toBe('auto');
+  });
+
+  it.each([
+    [
+      'en',
+      'Crystalline glass',
+      /subtle highlights.*workbench input.*settings cards.*some overlays/i,
+    ],
+    ['zh', '光学晶石质感', /工作台输入框.*设置卡片.*部分浮层.*轻微高光/],
   ] as const)(
     'switches and persists the material from Appearance in %s',
     (language, title, description) => {

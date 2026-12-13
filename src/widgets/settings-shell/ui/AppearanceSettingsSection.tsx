@@ -186,8 +186,8 @@ export function AppearanceSettingsSection({
                 title={zh ? '光学晶石质感' : 'Crystalline glass'}
                 description={
                   zh
-                    ? '关闭时为雾面，开启后边栏、工具栏和浮层呈现轻微磨砂玻璃质感与品牌色边缘微光。'
-                    : 'Off for matte, on for subtle frosted glass and a brand-colored edge sheen on sidebars, toolbars, and overlays.'
+                    ? '为工作台输入框、设置卡片和部分浮层添加轻微高光。关闭后恢复雾面。'
+                    : 'Adds subtle highlights to the workbench input, settings cards, and some overlays. Turn off for a matte finish.'
                 }
                 layout="horizontal"
                 rowId="appearance.surface-material"

@@ -587,6 +587,32 @@ describe('Group draft card', () => {
 });
 
 describe('approval card', () => {
+  it('lets the keyboard scroll the full command separately from the decision buttons', () => {
+    const summary = Array.from({ length: 50 }, (_, index) => `Line ${index + 1}`).join('\n');
+    const respondApproval = vi.fn();
+    vi.stubGlobal('electronAPI', { oriaCoreRuntime: { respondApproval } });
+    const { container } = render(
+      <BotApprovalCard language="en" approval={{ ...approval, summary }} />
+    );
+    const toggle = screen.getByRole('button', { name: 'Show full command' });
+    fireEvent.click(toggle);
+    const command = screen.getByRole('region', { name: 'Command' });
+    expect(command.id).toBe(toggle.getAttribute('aria-controls'));
+    expect(command).toHaveClass('max-h-[min(32vh,280px)]', 'overflow-y-auto');
+    expect(command.textContent).toBe(summary);
+    expect(command.tabIndex).toBe(0);
+    command.focus();
+    expect(command).toHaveFocus();
+    expect(fireEvent.keyDown(command, { key: 'End' })).toBe(true);
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Allow once' })).toBeEnabled();
+    command.scrollTop = 500;
+    fireEvent.click(toggle);
+    expect(container.querySelector('[data-approval-command]')).toHaveClass('max-h-14');
+    expect(container.querySelector('[data-approval-command]')?.scrollTop).toBe(0);
+    expect(respondApproval).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['Allow once', 'once'],
     ['Allow for session', 'session'],

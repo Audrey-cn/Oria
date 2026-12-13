@@ -3012,11 +3012,30 @@ body:has(> .bot-companion-portal[data-flight-direction='to-workbench'])
   margin: 0 auto;
   padding: 16px 28px 16px;
 }
+.bot-dispatch-mode {
+  margin-bottom: 6px;
+}
 .bot-approval-dock[data-bot-approval-dock] {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   margin-bottom: 8px;
+}
+/* Keep wrapped actions reachable even with queued items or a multiline draft. */
+.bot-chat-column:has(> .bot-composer-area > .bot-approval-dock) {
+  overflow-y: auto;
+}
+@media (max-height: 640px) {
+  .bot-chat-column:has(.bot-approval-dock) > .bot-timeline {
+    padding-top: 8px;
+  }
+  .bot-composer-area:has(> .bot-approval-dock) {
+    padding-block: 8px;
+  }
+  /* Allow four lines at minimum height, reserving the rest for decisions and input. */
+  .bot-approval-dock [data-approval-command][role='region'] {
+    max-height: clamp(64px, 100vh - 416px, 32vh);
+  }
 }
 .bot-approval-dock [data-interactive-card='approval'],
 .bot-approval-dock [data-approval-card] {
@@ -3895,6 +3914,25 @@ details[open] > .bot-disclosure-summary::after {
   }
   .bot-digest-card {
     padding: 14px;
+  }
+}
+/* Leave room to type when the user explicitly opens the rail at minimum width. */
+@container bot-conversation (max-width: 320px) {
+  .bot-composer-area:has(> .bot-approval-dock) {
+    padding-inline: 12px;
+  }
+  .bot-composer {
+    flex-wrap: wrap;
+    border-radius: 23px;
+  }
+  .bot-composer textarea {
+    flex-basis: 100%;
+  }
+  .bot-composer .bot-composer-attach + textarea {
+    flex-basis: calc(100% - var(--oria-composer-btn, 32px) - 8px);
+  }
+  .bot-composer-mic {
+    margin-inline-start: auto;
   }
 }
 /* The expanded rail can leave a 204px canvas even in a supported window. */

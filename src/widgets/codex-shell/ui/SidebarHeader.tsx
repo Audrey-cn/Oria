@@ -92,7 +92,7 @@ export function SidebarHeader({
             <span
               data-sidebar-automations-dot
               aria-hidden
-              className="ml-1.5 h-2 w-2 shrink-0 rounded-full bg-accent"
+              className="h-2 w-2 shrink-0 rounded-full bg-accent"
             />
           ) : null}
         </button>

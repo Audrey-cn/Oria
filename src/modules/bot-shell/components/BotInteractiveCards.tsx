@@ -830,6 +830,7 @@ export function BotApprovalCard({
             : undefined
         }
         command={approval.summary}
+        scrollExpandedCommand
         status={status}
         busy={pending || submitting}
         error={error}

@@ -1605,7 +1605,7 @@ export function InputArea({
   const isControlsTight = composerWidth > 0 && composerWidth < 420;
   const isControlsIconOnly = composerWidth > 0 && composerWidth < 300;
   const canSend = canSubmitComposer && !isOtherSessionResponding && pendingImports === 0;
-  // Empty state = fresh conversation with nothing typed: lighter placeholder + resting weight.
+  // A fresh conversation uses a smaller placeholder and a lighter resting border.
   const isEmptyState = !hasMessages && !goalArmed && input === '';
 
   // submitButtonTooltip.*（C1-5 镜像 zh-CN-BQr_ouOR.js / en: defaultLocale 与 feature chunk）：
@@ -1971,7 +1971,7 @@ export function InputArea({
                   data-composer-input="true"
                   aria-label={effectivePlaceholder}
                   aria-keyshortcuts="Enter Shift+Enter Meta+Enter Control+Enter"
-                  className={`obsidian-composer-input block max-h-[300px] min-h-[26px] w-full resize-none bg-transparent p-0 text-[length:var(--codex-chat-font-size)] leading-[var(--codex-chat-line-height)] text-text-100 outline-none placeholder:text-text-500 placeholder:opacity-[0.72]${
+                  className={`obsidian-composer-input block max-h-[300px] min-h-[26px] w-full resize-none bg-transparent p-0 text-[length:var(--codex-chat-font-size)] leading-[var(--codex-chat-line-height)] text-text-100 outline-none placeholder:text-text-400${
                     isEmptyState ? ' placeholder:text-[14px]' : ''
                   }`}
                   onChange={(event) => {

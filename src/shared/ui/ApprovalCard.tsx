@@ -17,6 +17,8 @@ export interface ApprovalCardProps {
   language?: 'zh' | 'en';
   title?: string;
   command: string;
+  /** Keep the actions reachable in a height-constrained approval dock. */
+  scrollExpandedCommand?: boolean;
   reason?: string;
   status?: ApprovalStatus;
   busy?: boolean;
@@ -112,6 +114,7 @@ export function ApprovalCard({
   language = 'en',
   title,
   command,
+  scrollExpandedCommand = false,
   reason,
   status = 'pending',
   busy = false,
@@ -126,6 +129,7 @@ export function ApprovalCard({
   const id = useId();
   const longCommand = command.length > 160 || command.split('\n').length > 3;
   const [expanded, setExpanded] = useState(!longCommand);
+  const scrollable = scrollExpandedCommand && longCommand && expanded;
   const [receiptFold, setReceiptFold] = useState(() => ({
     key: receiptKey,
     expanded: status !== 'pending' && readReceiptExpanded(receiptKey),
@@ -313,9 +317,19 @@ export function ApprovalCard({
       )}
       <div className="mt-2 overflow-hidden rounded-md bg-app">
         <pre
+          key={scrollable ? 'scrollable' : 'preview'}
           id={`${id}-command`}
           data-approval-command
-          className={`whitespace-pre-wrap break-words px-2.5 py-1.5 font-mono text-[11.5px] leading-snug text-text-secondary [overflow-wrap:anywhere] ${expanded ? '' : 'max-h-14 overflow-hidden'}`}
+          role={scrollable ? 'region' : undefined}
+          aria-label={scrollable ? labels.command : undefined}
+          tabIndex={scrollable ? 0 : undefined}
+          className={`whitespace-pre-wrap break-words px-2.5 py-1.5 font-mono text-[11.5px] leading-snug text-text-secondary [overflow-wrap:anywhere] ${
+            scrollable
+              ? 'max-h-[min(32vh,280px)] overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--oria-accent)] focus-visible:-outline-offset-2'
+              : expanded
+                ? ''
+                : 'max-h-14 overflow-hidden'
+          }`}
         >
           {command}
         </pre>

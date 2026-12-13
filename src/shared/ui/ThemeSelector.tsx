@@ -32,8 +32,8 @@ export function ThemeSelector({ language, value, onChange, compact = false }: Th
           key={mode}
           type="button"
           onClick={() => onChange(mode)}
-          className={`relative inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/15 motion-reduce:transition-none ${
-            compact ? 'px-1.5' : 'px-2.5'
+          className={`relative inline-flex min-w-0 items-center justify-center gap-1 rounded-full px-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/15 motion-reduce:transition-none ${
+            compact ? 'flex-1' : 'flex-[1_0_auto]'
           } ${
             value === mode
               ? 'bg-[light-dark(#fff,rgb(255_255_255_/_0.11))] font-medium text-text-100 shadow-[var(--oria-card-top-sheen),0_1px_2px_rgb(0_0_0_/_0.12)]'

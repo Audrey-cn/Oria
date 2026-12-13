@@ -28,6 +28,7 @@ import {
   saveBotAppearance,
 } from '../../src/modules/bot-shell/model/botAppearance';
 import { resetBotRuntimePersistence } from '../../src/modules/bot-shell/model/botRuntimePersistence';
+import { readBotPanelState } from '../../src/modules/bot-shell/model/botPanelState';
 import { botComposerDrafts } from '../../src/modules/bot-shell/components/BotConversationPane';
 import { processTracePrefKey } from '../../src/modules/bot-shell/hooks/botComposerStores';
 import { formatRelativeTime } from '../../src/shared/utils/helpers';
@@ -2009,6 +2010,62 @@ describe('standalone Bot Shell', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Search Bots & groups', exact: true }));
     expect(screen.getByRole('searchbox')).toHaveProperty('value', '');
+  });
+
+  it('uses a temporary narrow rail and restores the wide preference across resizes', async () => {
+    const originalWidth = window.innerWidth;
+    const resize = (width: number) => {
+      Object.assign(window, { innerWidth: width });
+      fireEvent.resize(window);
+    };
+    try {
+      resize(480);
+      render(<style>{botShellStyles}</style>);
+      await mount();
+      const rail = screen.getByRole('complementary', { name: 'Bots' });
+      expect(getComputedStyle(rail).width).toBe('86px');
+      expect(readBotPanelState().sidebarCollapsed).toBe(false);
+      const modes = screen.getByRole('group', { name: 'Send as' });
+      expect(getComputedStyle(modes).marginBottom).toBe('6px');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+      resize(640);
+      choose('Beta');
+      await timeline().findByText('History b');
+      expect(rail.dataset.collapsed).toBe('false');
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+      expect(rail.dataset.collapsed).toBe('true');
+      expect(readBotPanelState().sidebarCollapsed).toBe(false);
+      resize(641);
+      expect(rail.dataset.collapsed).toBe('false');
+      resize(640);
+      expect(rail.dataset.collapsed).toBe('true');
+    } finally {
+      resize(originalWidth);
+    }
+  });
+
+  it('reveals the Chief once in a narrow window without reopening the wide rail', async () => {
+    const originalWidth = window.innerWidth;
+    const props = { language: 'en' as const, onSwitchToWorkbench: vi.fn() };
+    const view = render(<BotShell {...props} />);
+    await screen.findByRole('button', { name: /Select Bot Alpha/ });
+    const rail = screen.getByRole('complementary', { name: 'Bots' });
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    try {
+      Object.assign(window, { innerWidth: 480 });
+      fireEvent.resize(window);
+      view.rerender(<BotShell {...props} chiefRevealRequest={1} />);
+      expect(rail.dataset.collapsed).toBe('false');
+      expect(readBotPanelState().sidebarCollapsed).toBe(true);
+    } finally {
+      Object.assign(window, { innerWidth: originalWidth });
+      fireEvent.resize(window);
+    }
+    expect(rail.dataset.collapsed).toBe('true');
+    view.rerender(<BotShell {...props} chiefRevealRequest={2} />);
+    expect(rail.dataset.collapsed).toBe('false');
+    expect(readBotPanelState().sidebarCollapsed).toBe(false);
   });
 
   it('shows a jump to bottom button only beyond 160 pixels and scrolls smoothly', async () => {

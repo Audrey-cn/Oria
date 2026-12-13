@@ -1,4 +1,5 @@
-const railRowGeometry = 'h-[34px] gap-0.5 rounded-[10px]';
+const railRowFrame = 'h-[34px] rounded-[10px]';
+const railRowGeometry = `${railRowFrame} gap-0.5`;
 
 export const sidebarRail = {
   // The sidebar frame supplies 8px; every primary row adds 4px = a 12px optical edge.
@@ -25,7 +26,7 @@ export const sidebarRail = {
     'no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-[10px] text-text-500 transition-colors hover:bg-control-hover hover:text-text-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
   headerIconButtonActive: 'bg-accent/10 text-accent hover:bg-accent/15',
   headerIconGroup: 'ml-auto flex shrink-0 items-center gap-1',
-  navRow: `no-drag relative flex w-full shrink-0 items-center overflow-hidden ${railRowGeometry} px-2.5 text-start text-sm leading-5 transition-colors focus:outline-none focus-visible:bg-control-hover`,
+  navRow: `no-drag relative flex w-full shrink-0 items-center overflow-hidden ${railRowFrame} gap-2 px-2.5 text-start text-sm leading-5 transition-colors focus:outline-none focus-visible:bg-control-hover`,
   navRowIdle: 'text-text-300 hover:bg-control-hover hover:text-text-200',
   navRowActive: 'bg-accent/10 text-accent hover:bg-accent/15',
   navIconSlot: 'flex h-4 w-4 shrink-0 items-center justify-center text-text-500',

@@ -67,6 +67,9 @@
 .wb-welcome-start .wb-welcome-actions {
   justify-content: flex-start;
 }
+.wb-welcome-start > .wb-welcome-actions + .local-example {
+  margin-block-start: 8px;
+}
 .wb-welcome-actions {
   flex-wrap: wrap;
   margin-top: 8px;

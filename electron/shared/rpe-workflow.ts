@@ -183,6 +183,8 @@ export interface RpeProposalReview {
 }
 
 export interface RpeWorkflowApi {
+  component?(action: RpeComponentAction): Promise<RpeComponentState>;
+  onComponentChanged?(callback: (state: RpeComponentState) => void): () => void;
   getStatus(): Promise<RpeWorkflowStatus>;
   setEnabled(input: { enabled: boolean }): Promise<RpeWorkflowStatus>;
   listTasks(): Promise<RpeTaskLinkage[]>;
@@ -212,3 +214,41 @@ export interface RpeWorkflowApi {
   listReviews?(input: { sessionId: string }): Promise<RpeProposalReview[]>;
   onReviewsChanged?(callback: (sessionId: string) => void): () => void;
 }
+
+export type RpeChannel = 'verified' | 'upstream' | 'preview';
+export interface RpeBuild {
+  version: string;
+  revision: string;
+  sha256: string;
+  track: 'bundled' | RpeChannel;
+  notes: string;
+}
+export interface RpeComponentState {
+  current: RpeBuild;
+  previous: RpeBuild | null;
+  available: RpeBuild[];
+  channel: RpeChannel;
+  pinned: boolean;
+  autoCheck: boolean;
+  checkedAt: number | null;
+  upstream: string | null;
+  notice: boolean;
+  phase: 'idle' | 'checking' | 'downloading' | 'testing' | 'switching';
+  percent: number | null;
+  problem:
+    | 'offline'
+    | 'untrusted'
+    | 'incompatible'
+    | 'busy'
+    | 'failed'
+    | 'review-required'
+    | 'recovered'
+    | 'development'
+    | 'pinned'
+    | null;
+}
+export type RpeComponentAction =
+  | { type: 'state' | 'daily' | 'check' | 'dismiss' | 'restore' | 'rollback' | 'import' }
+  | { type: 'channel'; channel: RpeChannel }
+  | { type: 'pin' | 'autoCheck'; value: boolean }
+  | { type: 'install'; sha256: string };

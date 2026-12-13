@@ -328,7 +328,9 @@ export function createRpeHostCliRunner(config: RpeHostCliRunnerOptions): RpeHost
       // Allow the Host to time out its worker and finish cleanup before the CLI is killed.
       if (args[0] === 'execute')
         commandArgs.push('--timeout', String(Math.max(0.05, timeoutMs / 1000 - 5)));
-      if (args[0] !== 'capabilities') commandArgs.push('--db', managedDbPath);
+      // The isolated Windows environment has no home directory. Even capabilities must
+      // resolve its catalog against the managed database, never the user's default.
+      commandArgs.push('--db', managedDbPath);
       const stdin = options.stdinJson === undefined ? undefined : JSON.stringify(options.stdinJson);
       if (stdin !== undefined && Buffer.byteLength(stdin, 'utf8') > MAX_STDIN) {
         throw new Error('RPE Host request exceeds 1 MiB.');

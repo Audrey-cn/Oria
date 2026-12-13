@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { loadRpeProposalReviews } from '../../src/modules/oria-shell';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { BotTaskRecord } from '../../electron/modules/bot-task-ledger/types';
 import { BotActivityPopover } from '../../src/modules/bot-shell/components/BotActivityPopover';
@@ -78,6 +79,11 @@ it('opens a review on demand, confirms the new digest, and requires an independe
   expect(screen.getByText('等待你确认')).toBeTruthy();
   expect(claimBotProposal).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '接手并审阅' }));
+  // The first lazy import may still be compiling on a cold, parallel test worker.
+  // Wait for the real module after the click, then test the approval UI independently.
+  await act(async () => {
+    await loadRpeProposalReviews();
+  });
   const confirm = await screen.findByRole('button', { name: '确认方案' });
   expect(claimBotProposal).toHaveBeenCalledExactlyOnceWith({ taskId: 't', operationId: 'source' });
   expect(listReviews).toHaveBeenCalledWith({ sessionId: 'target-session' });

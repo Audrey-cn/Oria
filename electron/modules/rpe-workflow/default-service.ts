@@ -1,3 +1,4 @@
+import { desktopComponents } from './component-desktop';
 import { app, webContents } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,6 +21,12 @@ async function experienceVault(profile?: string) {
 }
 
 let service: RpeWorkflowService | undefined;
+let components: ReturnType<typeof desktopComponents> | undefined;
+export function getRpeComponents() {
+  getRpeWorkflowService();
+  if (!components) throw new Error('RPE component service unavailable');
+  return components;
+}
 
 function bundledVersion(): string {
   const manifestPath = app.isPackaged
@@ -79,15 +86,26 @@ export function getRpeWorkflowService(): RpeWorkflowService {
             }).pythonExecutable,
             sourceRoot: null,
           };
+    let active = runtime;
+    let runner = createRpeHostCliRunner({ managedDbPath: dbPath, ...active });
+    const manager = desktopComponents(dbPath, runtime.pythonPath ?? '', (pythonPath) => {
+      const next = { pythonPath, sourceRoot: null };
+      const replacement = createRpeHostCliRunner({ managedDbPath: dbPath, ...next });
+      active = next;
+      runner = replacement;
+      service?.invalidateRuntime();
+    });
+    components = manager;
     service = createRpeWorkflowService({
-      runner: createRpeHostCliRunner({
-        managedDbPath: dbPath,
-        ...runtime,
-      }),
+      runner: {
+        runHostCommand: (args, options) =>
+          manager.use(() => runner.runHostCommand(args, options), args[0]),
+      },
       bundledOriaCoreVersion: bundledVersion(),
       dbPath,
       experienceVault,
-      buildMcpConfig: options=>buildRpeMcpServerConfig({...options,...runtime}),
+      buildMcpConfig: (options) =>
+        manager.use(() => buildRpeMcpServerConfig({ ...options, ...active })),
       reviewLedger: createProductionProposalLedgerService(),
       onReviewsChanged(ownerId, sessionId) {
         const sender = webContents.fromId(ownerId);

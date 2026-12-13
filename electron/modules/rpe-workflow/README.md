@@ -1,5 +1,7 @@
 # RPE workflow
 
+See [component updates](../../../runtime/rpe-wheels/UPDATES.md) for the signed release channel, runtime selection and rollback.
+
 ## Responsibility
 
 Owns the Oria parent job references and the trusted window-to-RPE Host bridge.

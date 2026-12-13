@@ -1,0 +1,73 @@
+name: RPE component compatibility
+
+on:
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Upstream release number (example 2.4.0 or 2.4.0rc1), blank for latest stable'
+        required: false
+        type: string
+
+# Tests untrusted upstream bytes on disposable runners. Never sign or publish from this workflow.
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install tsc -b tsconfig.electron.json
+      - id: check
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node tools/rpe-component-release.mjs discover "$VERSION"
+
+  verify:
+    needs: discover
+    if: needs.discover.outputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install tsc -b tsconfig.electron.json
+      - name: Install pinned base wheels into the disposable interpreter
+        run: python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+      - name: Verify upstream wheel against the installed base
+        shell: bash
+        env:
+          VERSION: ${{ needs.discover.outputs.version }}
+        run: |
+          export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; print(sys.executable)')"
+          node tools/rpe-component-release.mjs verify "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpe-compatibility-${{ matrix.os }}
+          path: dist/rpe-channel/rpe-*.json
+          if-no-files-found: error

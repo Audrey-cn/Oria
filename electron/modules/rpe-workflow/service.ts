@@ -1467,6 +1467,10 @@ export function createRpeWorkflowService(options: ServiceOptions) {
 
   return {
     getStatus,
+    invalidateRuntime() {
+      probes.clear();
+      rpeHostVersion = null;
+    },
     getMcpServerConfig,
     withdrawRule,
     getRuleSharing: sharing.getRuleSharing,

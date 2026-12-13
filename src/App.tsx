@@ -7,6 +7,7 @@ import {
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from 'react';
 import { useRoutes } from 'react-router';
 import { prepareWorkspace, routes } from './routes';
+import { useRpeUpdateNotice } from './entities/notification/useRpeUpdateNotice';
 import { NotificationToastViewport } from './entities/notification';
 import { GlobalConfirmDialog, FindInPageBar } from './shared/ui';
 import { TitleTooltipProvider } from './shared/ui/TitleTooltipProvider';
@@ -52,6 +53,7 @@ const App: React.FC = () => {
   }, []);
 
   useWindowState();
+  useRpeUpdateNotice(resolveLocale(language) === 'zh');
 
   useEffect(() => {
     const handler = (event: Event) => {

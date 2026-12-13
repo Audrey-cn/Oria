@@ -1,0 +1,495 @@
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+import type { RpeBuild, RpeComponentAction, RpeComponentState } from '../../shared/rpe-workflow';
+import { idleRpeEpoch, retainRpeRuntime } from './component-activity';
+import {
+  BUNDLED,
+  CHANNEL_URL,
+  ComponentFailure,
+  MAX_WHEEL,
+  RELEASE_URL,
+  channel,
+  downloadComponent,
+  envelope,
+  offers,
+  readCatalog,
+  releaseURL,
+  sha,
+  verifyWheel,
+  version,
+  type Release,
+} from './component-catalog';
+import { prepareRpeComponent, snapshotRpeDatabase } from './component-sandbox';
+
+const preferences = z.strictObject({
+  channel,
+  pinned: z.boolean(),
+  autoCheck: z.boolean(),
+  active: sha,
+  previous: sha.nullable(),
+  dismissed: sha.nullable(),
+  attemptedAt: z.number().int().nonnegative().default(0),
+  recoveryHold: z.boolean().default(false),
+  checkedAt: z.number().int().nonnegative().nullable(),
+  upstream: version.nullable(),
+  catalog: envelope.nullable(),
+});
+type Preferences = z.infer<typeof preferences>;
+const defaults: Preferences = {
+  channel: 'verified',
+  pinned: false,
+  autoCheck: true,
+  active: BUNDLED.sha256,
+  previous: null,
+  dismissed: null,
+  checkedAt: null,
+  attemptedAt: 0,
+  recoveryHold: false,
+  upstream: null,
+  catalog: null,
+};
+const portable = z.strictObject({
+  catalog: envelope,
+  sha256: sha,
+  wheel: z
+    .string()
+    .min(1)
+    .max(Math.ceil(MAX_WHEEL / 3) * 4),
+});
+export interface ComponentOptions {
+  basePython: string;
+  dbPath: string;
+  development: boolean;
+  changed: (state: RpeComponentState) => void;
+  activate: (python: string) => void;
+  confirm: (target: RpeBuild) => Promise<boolean>;
+  chooseFile: () => Promise<string | null>;
+  publicKey?: string;
+  download?: typeof downloadComponent;
+  prepare?: typeof prepareRpeComponent;
+  snapshot?: typeof snapshotRpeDatabase;
+}
+
+function atomicWrite(file: string, data: unknown) {
+  const tmp = file + '.' + randomUUID() + '.tmp';
+  try {
+    writeFileSync(tmp, JSON.stringify(data), {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+      flush: true,
+    });
+    renameSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+function readFile(file: string, limit: number) {
+  const stat = statSync(file);
+  if (!stat.isFile() || stat.size > limit) throw new ComponentFailure('untrusted');
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as unknown;
+  } catch {
+    throw new ComponentFailure('untrusted');
+  }
+}
+function projection(value: RpeBuild): RpeBuild {
+  const { version, revision, sha256, track, notes } = value;
+  return { version, revision, sha256, track, notes };
+}
+function problemOf(error: unknown) {
+  return error instanceof ComponentFailure
+    ? error.problem
+    : error instanceof z.ZodError
+      ? 'untrusted'
+      : 'failed';
+}
+
+export class RpeComponentManager {
+  private root: string;
+  private prefsFile: string;
+  private prefs = { ...defaults };
+  private active = BUNDLED;
+  private previous: RpeBuild | null = null;
+  private phase: RpeComponentState['phase'] = 'idle';
+  private percent: number | null = null;
+  private problem: RpeComponentState['problem'] = null;
+  private download: typeof downloadComponent;
+  private generation: string | null = null;
+  private ready: Promise<void>;
+  private mutating = false;
+  private candidates: Release[] = [];
+  constructor(private readonly opts: ComponentOptions) {
+    this.root = path.join(path.dirname(opts.dbPath), 'components');
+    this.prefsFile = path.join(this.root, 'settings.json');
+    this.download = opts.download ?? downloadComponent;
+    this.ready = opts.development ? Promise.resolve() : this.initialize();
+  }
+
+  private loadCatalog(signed: unknown) {
+    return readCatalog(signed, this.opts.publicKey);
+  }
+  private save(patch: Partial<Preferences>) {
+    const next = preferences.parse({ ...this.prefs, ...patch });
+    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    atomicWrite(this.prefsFile, next);
+    this.prefs = next;
+  }
+  private cacheFile(digest: string) {
+    return path.join(this.root, sha.parse(digest) + '.oria-rpe');
+  }
+  private unpack(file: string) {
+    const data = portable.parse(readFile(file, 24 * 1024 * 1024));
+    const index = this.loadCatalog(data.catalog);
+    const build = index.entries.find(
+      (item) => item.sha256 === data.sha256 && item.base === BUNDLED.sha256
+    );
+    if (!build || !offers(index, BUNDLED, 'preview').includes(build))
+      throw new ComponentFailure('incompatible');
+    const bytes = Buffer.from(data.wheel, 'base64');
+    verifyWheel(build, bytes);
+    return { data, index, build, bytes };
+  }
+  private cached(digest: string) {
+    const parsed = this.unpack(this.cacheFile(digest));
+    if (parsed.build.sha256 !== digest) throw new ComponentFailure('untrusted');
+    return parsed;
+  }
+  private async stage(build: Release, bytes: Buffer) {
+    mkdirSync(this.root, { mode: 0o700, recursive: true });
+    const directory = path.join(this.root, 'run-' + randomUUID());
+    const python = await (this.opts.prepare ?? prepareRpeComponent)({
+      basePython: this.opts.basePython,
+      directory,
+      wheel: bytes,
+      version: build.version,
+      sha256: build.sha256,
+    });
+    return { python, directory };
+  }
+  private async initialize() {
+    if (!existsSync(this.prefsFile)) return;
+    try {
+      this.prefs = preferences.parse(readFile(this.prefsFile, 512 * 1024));
+      if (this.prefs.catalog) this.loadCatalog(this.prefs.catalog);
+      if (this.prefs.previous) {
+        try {
+          this.previous =
+            this.prefs.previous === BUNDLED.sha256
+              ? BUNDLED
+              : this.cached(this.prefs.previous).build;
+        } catch {
+          this.previous = null;
+        }
+      }
+      if (this.prefs.active !== BUNDLED.sha256) {
+        this.phase = 'testing';
+        const { build, bytes } = this.cached(this.prefs.active);
+        const next = await this.stage(build, bytes);
+        this.opts.activate(next.python);
+        this.active = build;
+        this.generation = next.directory;
+      }
+    } catch {
+      this.problem = 'recovered';
+      this.previous = null;
+      // Never launch a cached interpreter from settings. Recover from signed bytes only.
+      if (this.prefs.previous && this.prefs.previous !== BUNDLED.sha256) {
+        try {
+          const { build, bytes } = this.cached(this.prefs.previous);
+          const next = await this.stage(build, bytes);
+          this.opts.activate(next.python);
+          this.active = build;
+          this.generation = next.directory;
+        } catch {
+          /* Original packaged interpreter is still active. */
+        }
+      }
+      let catalog = this.prefs.catalog;
+      try {
+        if (catalog) this.loadCatalog(catalog);
+      } catch {
+        catalog = null;
+      }
+      try {
+        this.save({
+          active: this.active.sha256,
+          previous: null,
+          catalog,
+          recoveryHold: existsSync(this.opts.dbPath),
+        });
+      } catch {
+        this.prefs = { ...defaults, autoCheck: false, recoveryHold: true };
+      }
+    } finally {
+      this.phase = 'idle';
+      // Only this manager creates run-UUID folders, never reuse their executables on restart.
+      const files = await readdir(this.root).catch(() => []);
+      for (const name of files)
+        if (/^run-[a-f0-9-]{36}$/.test(name) && path.join(this.root, name) !== this.generation)
+          void rm(path.join(this.root, name), { recursive: true, force: true }).catch(() => {});
+      this.refresh();
+    }
+  }
+  private refresh() {
+    this.candidates = this.prefs.catalog
+      ? offers(this.loadCatalog(this.prefs.catalog), this.active, this.prefs.channel)
+      : [];
+  }
+  private verifyingRecovery?: Promise<void>;
+  private async verifyRecovery() {
+    const backupPath = path.join(this.root, 'recovery-' + randomUUID() + '.sqlite');
+    try {
+      const result = await (this.opts.snapshot ?? snapshotRpeDatabase)({
+        basePython: this.opts.basePython,
+        dbPath: this.opts.dbPath,
+        backupPath,
+      });
+      if (result !== 'busy') {
+        this.save({ recoveryHold: false });
+        this.emit(this.phase, this.percent);
+      }
+    } catch {
+      // Unknown ledgers stay read-only. Cancellation and reconciliation are still allowed.
+    } finally {
+      await rm(backupPath, { force: true }).catch(() => {});
+    }
+  }
+  async use<T>(work: () => Promise<T>, command = 'mcp') {
+    const end = retainRpeRuntime();
+    try {
+      await this.ready;
+      if (this.prefs.recoveryHold && !['show', 'reconcile', 'cancel'].includes(command)) {
+        this.verifyingRecovery ??= this.verifyRecovery().finally(() => {
+          this.verifyingRecovery = undefined;
+        });
+        await this.verifyingRecovery;
+        if (this.prefs.recoveryHold && command !== 'capabilities')
+          throw new ComponentFailure('review-required');
+      }
+      const result = await work();
+      if (this.prefs.recoveryHold && (command === 'cancel' || command === 'reconcile'))
+        await this.verifyRecovery();
+      return result;
+    } finally {
+      end();
+    }
+  }
+  private view(): RpeComponentState {
+    const { pinned, autoCheck, channel, checkedAt, upstream, dismissed } = this.prefs;
+    return {
+      current: projection(this.active),
+      previous: this.previous ? projection(this.previous) : null,
+      available: this.candidates.map(projection),
+      pinned,
+      autoCheck,
+      channel,
+      checkedAt,
+      upstream,
+      notice: !pinned && !!this.candidates.length && dismissed !== this.candidates[0].sha256,
+      phase: this.phase,
+      percent: this.percent,
+      problem: this.opts.development
+        ? 'development'
+        : this.prefs.recoveryHold
+          ? 'review-required'
+          : this.problem,
+    };
+  }
+  private emit(phase: RpeComponentState['phase'], percent: number | null = null) {
+    this.phase = phase;
+    this.percent = percent;
+    this.opts.changed(this.view());
+  }
+  private acceptIndex(index: ReturnType<typeof readCatalog>) {
+    if (!this.prefs.catalog) return;
+    const current = this.loadCatalog(this.prefs.catalog);
+    if (
+      index.sequence < current.sequence ||
+      (index.sequence === current.sequence && index.signed.payload !== current.signed.payload)
+    )
+      throw new ComponentFailure('untrusted');
+  }
+  private async check() {
+    this.save({ attemptedAt: Date.now() });
+    this.emit('checking');
+    const [signed, upstream] = await Promise.allSettled([
+      this.download(CHANNEL_URL, 300 * 1024),
+      this.download(RELEASE_URL, 512 * 1024),
+    ]);
+    let latest = this.prefs.upstream;
+    if (upstream.status === 'fulfilled') {
+      try {
+        const raw = JSON.parse(upstream.value.toString());
+        if (
+          !raw.draft &&
+          !raw.prerelease &&
+          typeof raw.tag_name === 'string' &&
+          raw.tag_name.startsWith('v')
+        )
+          latest = version.parse(raw.tag_name.slice(1));
+      } catch {
+        /* Unsigned discovery is informational only. */
+      }
+    }
+    if (signed.status === 'rejected') {
+      if (latest !== this.prefs.upstream) this.save({ upstream: latest });
+      throw signed.reason;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(signed.value.toString());
+    } catch {
+      throw new ComponentFailure('untrusted');
+    }
+    const index = this.loadCatalog(raw);
+    this.acceptIndex(index);
+    this.save({ catalog: index.signed, checkedAt: Date.now(), upstream: latest });
+    this.refresh();
+  }
+  private async switchBuild(action: RpeComponentAction) {
+    if (this.prefs.pinned) throw new ComponentFailure('pinned');
+    let target: Release | undefined;
+    let signed = this.prefs.catalog;
+    let bytes: Buffer | undefined;
+    let imported = false;
+    if (action.type === 'import') {
+      const file = await this.opts.chooseFile();
+      if (!file) return;
+      const importedFile = this.unpack(file);
+      this.acceptIndex(importedFile.index);
+      if (!offers(importedFile.index, this.active, this.prefs.channel).includes(importedFile.build))
+        throw new ComponentFailure('incompatible');
+      target = importedFile.build;
+      bytes = importedFile.bytes;
+      signed = importedFile.index.signed;
+      imported = true;
+    } else if (action.type === 'install') {
+      target = this.candidates.find((entry) => entry.sha256 === action.sha256);
+      if (!target || !signed) throw new ComponentFailure('incompatible');
+    } else if (action.type === 'rollback') {
+      if (!this.previous) throw new ComponentFailure('incompatible');
+      if (this.previous.track !== 'bundled') {
+        const prev = this.cached(this.previous.sha256);
+        target = prev.build;
+        bytes = prev.bytes;
+        signed = prev.index.signed;
+      }
+    } else if (action.type !== 'restore') {
+      throw new ComponentFailure('incompatible');
+    }
+    const build = target ?? BUNDLED;
+    if (build.sha256 === this.active.sha256 || !(await this.opts.confirm(projection(build))))
+      return;
+    if (idleRpeEpoch() === null) throw new ComponentFailure('busy');
+    let python = this.opts.basePython;
+    let staged: string | null = null;
+    try {
+      if (target) {
+        if (!bytes) {
+          this.emit('downloading', 0);
+          bytes = await this.download(releaseURL(target), target.size, (n) => {
+            if (n !== this.percent) this.emit('downloading', n);
+          });
+        }
+        verifyWheel(target, bytes);
+        this.emit('testing');
+        const next = await this.stage(target, bytes);
+        python = next.python;
+        staged = next.directory;
+        atomicWrite(this.cacheFile(target.sha256), {
+          catalog: signed,
+          wheel: bytes.toString('base64'),
+          sha256: target.sha256,
+        });
+      }
+      this.emit('switching');
+      const before = idleRpeEpoch();
+      if (before === null) throw new ComponentFailure('busy');
+      const backupPath = path.join(this.root, 'backup-' + randomUUID() + '.sqlite');
+      const result = await (this.opts.snapshot ?? snapshotRpeDatabase)({
+        basePython: this.opts.basePython,
+        dbPath: this.opts.dbPath,
+        backupPath,
+      });
+      if (result === 'busy' || idleRpeEpoch() !== before) {
+        rmSync(backupPath, { force: true });
+        throw new ComponentFailure('busy');
+      }
+      // No await between the idle check, durable commit and both transports changing.
+      const original = this.prefs;
+      this.save({
+        active: build.sha256,
+        recoveryHold: false,
+        previous: this.active.sha256,
+        dismissed: null,
+        ...(imported ? { catalog: signed } : {}),
+      });
+      try {
+        this.opts.activate(python);
+      } catch (error) {
+        this.save(original);
+        throw error;
+      }
+      const old = this.generation;
+      this.generation = staged;
+      staged = null;
+      this.previous = this.active;
+      this.active = build;
+      this.refresh();
+      if (old) void rm(old, { recursive: true, force: true }).catch(() => {});
+    } finally {
+      if (staged) await rm(staged, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+  async dispatch(action: RpeComponentAction): Promise<RpeComponentState> {
+    await this.ready;
+    if (action.type === 'state' || this.opts.development || this.mutating) return this.view();
+    if (action.type === 'daily') {
+      const age = Date.now() - this.prefs.attemptedAt;
+      if (!this.prefs.autoCheck || (age >= 0 && age < 86_400_000)) return this.view();
+    }
+    this.mutating = true;
+    this.problem = null;
+    try {
+      switch (action.type) {
+        case 'daily':
+        case 'check':
+          await this.check();
+          break;
+        case 'pin':
+          this.save({ pinned: action.value });
+          break;
+        case 'autoCheck':
+          this.save({ autoCheck: action.value });
+          break;
+        case 'channel':
+          this.save({ channel: action.channel });
+          this.refresh();
+          break;
+        case 'dismiss':
+          this.save({ dismissed: this.candidates[0]?.sha256 ?? null });
+          break;
+        default:
+          await this.switchBuild(action);
+      }
+    } catch (error) {
+      this.problem = problemOf(error);
+    } finally {
+      this.mutating = false;
+      this.emit('idle');
+    }
+    return this.view();
+  }
+}

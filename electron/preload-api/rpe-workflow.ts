@@ -1,9 +1,15 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import { ch } from '../shared/ipc-channels';
-import type { RpeWorkflowApi } from '../shared/rpe-workflow';
+import type { RpeWorkflowApi, RpeComponentState } from '../shared/rpe-workflow';
 
 export function createRpeWorkflowApi(ipcRenderer: IpcRenderer): Required<RpeWorkflowApi> {
   return {
+    component: (action) => ipcRenderer.invoke(ch('rpe-workflow:component'), action),
+    onComponentChanged(callback) {
+      const listener = (_event: IpcRendererEvent, state: RpeComponentState) => callback(state);
+      ipcRenderer.on(ch('rpe-workflow:component-changed'), listener);
+      return () => ipcRenderer.removeListener(ch('rpe-workflow:component-changed'), listener);
+    },
     getStatus: () => ipcRenderer.invoke(ch('rpe-workflow:get-status')),
     setEnabled: (input) => ipcRenderer.invoke(ch('rpe-workflow:set-enabled'), input),
     listTasks: () => ipcRenderer.invoke(ch('rpe-workflow:list')),

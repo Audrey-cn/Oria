@@ -1,7 +1,9 @@
 import { ipcMain } from 'electron';
 import { z } from 'zod';
 import { ch } from '../../shared/ipc-channels';
-import { getRpeWorkflowService } from './default-service';
+import { isMainWindowSender } from '../window-registry';
+import { channel, sha } from './component-catalog';
+import { getRpeComponents, getRpeWorkflowService } from './default-service';
 import type { RpeWorkflowService } from './service';
 import { isRpeHostIdentifier } from './runner';
 
@@ -141,6 +143,15 @@ const startSchema = z
       workbookExecutionSchema.safeParse(draft.execution).success
     );
   }, 'Invalid RPE contract execution options.');
+
+const componentAction = z.union([
+  z.strictObject({
+    type: z.enum(['state', 'daily', 'check', 'dismiss', 'restore', 'rollback', 'import']),
+  }),
+  z.strictObject({ type: z.literal('install'), sha256: sha }),
+  z.strictObject({ type: z.literal('channel'), channel }),
+  z.strictObject({ type: z.enum(['autoCheck', 'pin']), value: z.boolean() }),
+]);
 
 function ownerFor(event: Electron.IpcMainInvokeEvent): number {
   const sender = event?.sender;
@@ -290,4 +301,9 @@ export function registerRpeWorkflowIpc(service?: RpeWorkflowService): void {
       return getService().setRuleSharing(owner, input);
     }
   );
+  ipcMain.handle(ch('rpe-workflow:component'), (event, raw: unknown, ...extra: unknown[]) => {
+    if (!isMainWindowSender(event)) throw new Error('Main window access required.');
+    noExtraArguments(extra);
+    return getRpeComponents().dispatch(componentAction.parse(raw));
+  });
 }

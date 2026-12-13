@@ -82,7 +82,8 @@ describe('RPE Host process boundary', () => {
     const runner = createRpeHostCliRunner({ managedDbPath: dbPath });
     await runner.runHostCommand(['capabilities'], { timeoutMs: 999_999 });
     const [, args, options] = subprocess.execFile.mock.calls[0];
-    expect(args).not.toContain('--db');
+    expect(subprocess.probe.mock.calls[0][1]).not.toContain('--db');
+    expect(args.slice(-3)).toEqual(['capabilities', '--db', dbPath]);
     expect(options.timeout).toBeGreaterThan(55_000);
     expect(options.timeout).toBeLessThanOrEqual(60_000);
     for (const name of ['PYTHONHOME', 'PYTHONPATH', 'OPENAI_API_KEY', 'NODE_OPTIONS']) {

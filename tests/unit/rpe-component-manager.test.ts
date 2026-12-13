@@ -1,0 +1,309 @@
+// @vitest-environment node
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
+import {
+  RpeComponentManager,
+  type ComponentOptions,
+} from '../../electron/modules/rpe-workflow/component-manager';
+import {
+  BUNDLED,
+  CHANNEL_URL,
+  RELEASE_URL,
+  hash,
+  readCatalog,
+  releaseURL,
+  ComponentFailure,
+  type Release,
+} from '../../electron/modules/rpe-workflow/component-catalog';
+import { retainRpeRuntime } from '../../electron/modules/rpe-workflow/component-activity';
+
+const keys = generateKeyPairSync('ed25519');
+const publicKey = keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+const wheel = Buffer.from('signed fixture wheel');
+const candidate: Release = {
+  version: '2.4.0',
+  size: wheel.length,
+  sha256: hash(wheel),
+  revision: 'a'.repeat(40),
+  track: 'verified',
+  notes: 'Release notes',
+  host: 'rpe.host/v1',
+  base: BUNDLED.sha256,
+  database: 'bidirectional-v1',
+};
+function signed(entries: Release[] = [candidate], sequence = 1) {
+  const b = Buffer.from(JSON.stringify({ schema: 1, sequence, entries }));
+  return {
+    payload: b.toString('base64'),
+    signature: sign(null, b, keys.privateKey).toString('base64'),
+  };
+}
+function portable() {
+  return { catalog: signed(), sha256: candidate.sha256, wheel: wheel.toString('base64') };
+}
+let root: string, opts: ComponentOptions, manager: RpeComponentManager;
+let index: ReturnType<typeof signed>;
+const change = vi.fn(),
+  activate = vi.fn(),
+  confirm = vi.fn(),
+  prepare = vi.fn(),
+  snapshot = vi.fn(),
+  chooseFile = vi.fn();
+const download = vi.fn();
+const check = () => manager.dispatch({ type: 'check' });
+const install = () => manager.dispatch({ type: 'install', sha256: candidate.sha256 });
+const state = () => manager.dispatch({ type: 'state' });
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'oria-update-'));
+  index = signed();
+  vi.resetAllMocks();
+  confirm.mockResolvedValue(true);
+  chooseFile.mockResolvedValue(null);
+  prepare.mockResolvedValue('/trusted/python');
+  snapshot.mockResolvedValue('ready');
+  download.mockImplementation(
+    async (url: string, limit: number, progress?: (n: number) => void) => {
+      if (url === CHANNEL_URL) return Buffer.from(JSON.stringify(index));
+      if (url === RELEASE_URL) return Buffer.from('{"tag_name":"v2.4.0"}');
+      expect(url).toBe(releaseURL(candidate));
+      expect(limit).toBe(wheel.length);
+      progress?.(76);
+      return wheel;
+    }
+  );
+  opts = {
+    basePython: '/bundled/python',
+    dbPath: join(root, 'host.sqlite'),
+    development: false,
+    changed: change,
+    activate,
+    publicKey,
+    download,
+    prepare,
+    snapshot,
+    confirm,
+    chooseFile,
+  };
+  manager = new RpeComponentManager(opts);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+describe('RPE component identity and update transaction', () => {
+  it('pins the shipped wheel and validates the actual channel key', () => {
+    const artifact = readFileSync(
+      `runtime/rpe-wheels/rpe_harness-${BUNDLED.version}-py3-none-any.whl`
+    );
+    expect(hash(artifact)).toBe(BUNDLED.sha256);
+    const official = JSON.parse(readFileSync('runtime/rpe-wheels/channel.json', 'utf8'));
+    expect(readCatalog(official).schema).toBe(1);
+    expect(() => readCatalog(signed())).toThrow();
+  });
+  it('never equates a release number with a build or trusts an unsigned discovery', async () => {
+    index = signed([{ ...candidate, version: '2.3.2' }]);
+    expect(await check()).toMatchObject({
+      upstream: '2.4.0',
+      current: BUNDLED,
+      available: [],
+      notice: false,
+    });
+    expect((await install()).problem).toBe('incompatible');
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(activate).not.toHaveBeenCalled();
+  });
+  it('sorts numerically, isolates experimental channels and rejects mismatched base builds', async () => {
+    const variant = (version: string, track: Release['track'], base = BUNDLED.sha256) => ({
+      ...candidate,
+      version,
+      track,
+      base,
+      sha256: hash(Buffer.from(version)),
+    });
+    index = signed([
+      candidate,
+      variant('2.10.0', 'verified'),
+      variant('3.0.0rc2', 'preview'),
+      variant('2.11.0', 'upstream'),
+      variant('9.1.0', 'verified', '0'.repeat(64)),
+    ]);
+    expect((await check()).available.map((x) => x.version)).toEqual(['2.10.0', '2.4.0']);
+    expect(
+      (await manager.dispatch({ type: 'channel', channel: 'upstream' })).available[0].version
+    ).toBe('2.11.0');
+    expect(
+      (await manager.dispatch({ type: 'channel', channel: 'preview' })).available[0].version
+    ).toBe('3.0.0rc2');
+    expect((await manager.dispatch({ type: 'dismiss' })).notice).toBe(false);
+    manager = new RpeComponentManager(opts);
+    expect(await state()).toMatchObject({ notice: false, channel: 'preview' });
+  });
+  it('pin survives restart, never downloads automatically and cancellation preserves state', async () => {
+    await check();
+    await manager.dispatch({ type: 'pin', value: true });
+    await manager.dispatch({ type: 'autoCheck', value: false });
+    manager = new RpeComponentManager(opts);
+    expect(await install()).toMatchObject({
+      pinned: true,
+      problem: 'pinned',
+      notice: false,
+      autoCheck: false,
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    await manager.dispatch({ type: 'pin', value: false });
+    confirm.mockResolvedValue(false);
+    expect((await install()).current).toEqual(BUNDLED);
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it('rejects a changed catalog, replays and a changed wheel before execution', async () => {
+    index = signed([candidate], 2);
+    await check();
+    index = signed([], 1);
+    expect((await check()).problem).toBe('untrusted');
+    index = signed([], 2);
+    expect((await check()).problem).toBe('untrusted');
+    index = { ...signed([candidate], 3), signature: signed().signature };
+    expect((await check()).problem).toBe('untrusted');
+    download.mockResolvedValue(Buffer.from('tampered'));
+    expect((await install()).problem).toBe('untrusted');
+    expect(prepare).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  });
+  it('keeps a verified list and the current build offline', async () => {
+    await check();
+    download.mockRejectedValue(new ComponentFailure('offline'));
+    expect(await check()).toMatchObject({
+      available: [{ version: '2.4.0' }],
+      current: BUNDLED,
+      problem: 'offline',
+    });
+    expect((await install()).problem).toBe('offline');
+  });
+  it('activates and restores atomically, rechecks cached bytes on restart and offline rollback', async () => {
+    await check();
+    const result = await install();
+    expect(result).toMatchObject({
+      current: { version: '2.4.0' },
+      previous: BUNDLED,
+      notice: false,
+      phase: 'idle',
+      problem: null,
+    });
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'downloading', percent: 76 })
+    );
+    expect(activate).toHaveBeenCalledWith('/trusted/python');
+    expect(snapshot).toHaveBeenCalledOnce();
+    manager = new RpeComponentManager(opts);
+    await manager.use(async () => expect(activate).toHaveBeenCalledTimes(2));
+    await manager.dispatch({ type: 'restore' });
+    expect((await state()).current).toEqual(BUNDLED);
+    expect(activate).toHaveBeenLastCalledWith('/bundled/python');
+    expect((await manager.dispatch({ type: 'rollback' })).current.version).toBe('2.4.0');
+    expect(prepare).toHaveBeenCalledTimes(3);
+    expect(download).toHaveBeenCalledTimes(3);
+  });
+  it('skips a corrupted installation on next start without ever running its interpreter', async () => {
+    await check();
+    await install();
+    activate.mockClear();
+    prepare.mockClear();
+    writeFileSync(join(root, 'components', candidate.sha256 + '.oria-rpe'), '{}');
+    manager = new RpeComponentManager(opts);
+    expect(await state()).toMatchObject({ current: BUNDLED, problem: 'recovered' });
+    expect(activate).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it('rejects failed preflight and activation without persisting the candidate', async () => {
+    await check();
+    prepare.mockRejectedValueOnce(new Error('import'));
+    expect((await install()).problem).toBe('failed');
+    activate.mockImplementationOnce(() => {
+      throw new Error('launch');
+    });
+    expect((await install()).problem).toBe('failed');
+    manager = new RpeComponentManager(opts);
+    expect((await state()).current).toEqual(BUNDLED);
+  });
+  it('vetoes active turns, pending approvals, and work arriving during the SQLite snapshot', async () => {
+    await check();
+    const release = retainRpeRuntime();
+    try {
+      expect((await install()).problem).toBe('busy');
+    } finally {
+      release();
+    }
+    expect(prepare).not.toHaveBeenCalled();
+    snapshot.mockResolvedValueOnce('busy');
+    expect((await install()).problem).toBe('busy');
+    snapshot.mockImplementationOnce(async () => {
+      await manager.use(async () => true);
+      return 'ready';
+    });
+    expect((await install()).problem).toBe('busy');
+    expect(activate).not.toHaveBeenCalled();
+  });
+  it('allows only a signed portable update via native picker and tolerates cancellation', async () => {
+    expect((await manager.dispatch({ type: 'import' })).current).toEqual(BUNDLED);
+    const file = join(root, 'offline.oria-rpe');
+    chooseFile.mockResolvedValue(file);
+    writeFileSync(file, JSON.stringify({ ...portable(), url: 'bad' }));
+    expect((await manager.dispatch({ type: 'import' })).problem).toBe('untrusted');
+    writeFileSync(file, JSON.stringify(portable()));
+    expect((await manager.dispatch({ type: 'import' })).current.version).toBe('2.4.0');
+    expect(download).not.toHaveBeenCalled();
+  });
+  it('cannot overlap installation and another window changing settings', async () => {
+    await check();
+    await Promise.all([install(), install(), manager.dispatch({ type: 'pin', value: true })]);
+    expect(activate).toHaveBeenCalledOnce();
+    expect((await state()).pinned).toBe(false);
+  });
+  it('keeps local development overrides untouched and offline', async () => {
+    manager = new RpeComponentManager({ ...opts, development: true });
+    expect((await check()).problem).toBe('development');
+    expect(download).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('limits background checks even across offline restarts and respects the user switch', async () => {
+    download.mockRejectedValue(new ComponentFailure('offline'));
+    await manager.dispatch({ type: 'daily' });
+    manager = new RpeComponentManager(opts);
+    await manager.dispatch({ type: 'daily' });
+    expect(download).toHaveBeenCalledTimes(2);
+    await check();
+    expect(download).toHaveBeenCalledTimes(4);
+    await manager.dispatch({ type: 'autoCheck', value: false });
+    manager = new RpeComponentManager(opts);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 2 * 86400000);
+    try {
+      await manager.dispatch({ type: 'daily' });
+      expect(download).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('keeps old approvals blocked across fallback and restart until the ledger settles', async () => {
+    await check();
+    await install();
+    writeFileSync(opts.dbPath, 'pending fixture');
+    writeFileSync(join(root, 'components', candidate.sha256 + '.oria-rpe'), '{}');
+    snapshot.mockResolvedValue('busy');
+    manager = new RpeComponentManager(opts);
+    expect((await state()).problem).toBe('review-required');
+    const command = vi.fn().mockResolvedValue('done');
+    await expect(manager.use(command, 'execute')).rejects.toThrow('review-required');
+    manager = new RpeComponentManager(opts);
+    await expect(manager.use(command, 'confirm')).rejects.toThrow('review-required');
+    await expect(manager.use(command)).rejects.toThrow('review-required');
+    expect(command).not.toHaveBeenCalled();
+    snapshot.mockResolvedValue('ready');
+    await expect(manager.use(command, 'cancel')).resolves.toBe('done');
+    await expect(manager.use(command, 'start')).resolves.toBe('done');
+    expect((await state()).problem).toBeNull();
+  });
+});

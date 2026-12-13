@@ -10,6 +10,7 @@ import type { RpeTaskDraft } from '../../electron/modules/rpe-workflow/types';
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   defaultService: vi.fn(),
+  dispatch: vi.fn(),
   getBotTask: vi.fn(),
   checkBotReceipt: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../../electron/modules/rpe-workflow/default-service', () => ({
   getRpeWorkflowService: mocks.defaultService,
+  getRpeComponents: () => ({ dispatch: mocks.dispatch }),
 }));
 
 vi.mock('../../electron/modules/bot-task-ledger/ipc', () => ({
@@ -46,6 +48,7 @@ const channels = [
   'rpe-workflow:withdraw-rule',
   'rpe-workflow:get-rule-sharing',
   'rpe-workflow:set-rule-sharing',
+  'rpe-workflow:component',
 ] as const;
 const sharingInput = {
   operationId: 'operation-1',
@@ -537,6 +540,37 @@ describe('RPE workflow IPC', () => {
     expect(service.startTask).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts component commands only from the main frame and never accepts paths or URLs', async () => {
+    const { registerRpeWorkflowIpc } = await import('../../electron/modules/rpe-workflow/ipc');
+    const { windowRegistryService } = await import('../../electron/modules/window-registry');
+    registerRpeWorkflowIpc(createService() as unknown as RpeWorkflowService);
+    const command = handler(channels[17]);
+    const frame = {};
+    const sender = { ...event.sender, mainFrame: frame };
+    const main = { sender, senderFrame: frame };
+    expect(() => command(main, { type: 'check' })).toThrow();
+    const registered = windowRegistryService.register('main-test', sender.id, 'main');
+    try {
+      expect(() =>
+        command({ ...main, senderFrame: {} }, { type: 'install', sha256: '0'.repeat(64) })
+      ).toThrow();
+      for (const bad of [
+        { type: 'import', path: '/x' },
+        { type: 'install', sha256: 'a'.repeat(64), url: 'fake' },
+        { type: 'pin', value: 1 },
+        { type: 'install', sha256: '../bad' },
+        { type: 'channel', channel: 'custom' },
+      ])
+        expect(() => command(main, bad)).toThrow();
+      expect(() => command(main, { type: 'restore' }, {})).toThrow();
+      expect(mocks.dispatch).not.toHaveBeenCalled();
+      command(main, { type: 'check' });
+      expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'check' });
+    } finally {
+      registered.dispose();
+    }
+  });
+
   it('maps the preload API to the fixed registered channel contracts', async () => {
     const { createRpeWorkflowApi } = await import('../../electron/preload-api/rpe-workflow');
     const { INVOKE_CHANNELS } = await import('../../electron/shared/ipc-channels');
@@ -548,6 +582,7 @@ describe('RPE workflow IPC', () => {
       },
     };
     const api = createRpeWorkflowApi(ipcRenderer as unknown as IpcRenderer);
+    await api.component({ type: 'state' });
     await api.getStatus();
     await api.setEnabled({ enabled: false });
     await api.listTasks();
@@ -565,6 +600,7 @@ describe('RPE workflow IPC', () => {
     await api.setRuleSharing(sharingInput);
     await api.setRuleSharing({ ...sharingInput, recipientToken: null });
     expect(calls).toEqual([
+      [channels[17], { type: 'state' }],
       [channels[0]],
       [channels[1], { enabled: false }],
       [channels[2]],

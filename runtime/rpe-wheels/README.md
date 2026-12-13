@@ -1,17 +1,19 @@
 # Offline RPE runtime
 
+[Independent RPE updates and release verification](UPDATES.md) covers optional signed components. The steps below replace the fallback built into Oria.
+
 These universal Python wheels are build inputs. Oria installs the exact files
 listed in [requirements.txt](requirements.txt) into a private staging Python
 with index access, dependency builds, Python downloads and caches disabled.
 The prepared runtime and packaged runtime checks require each import to come
 from the selected interpreter's prefix. Runtime startup never runs uv or pip.
 
-| Distribution      | Provenance                                                                                                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Distribution      | Provenance                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | rpe-harness 2.3.2 | Local source revision `e8dd019fb16c43fe750ee9ac23054a6cf5650bdc`, built with the repository's slim wheel script and Hatchling 1.33.0 |
-| cloudpickle 3.1.3 | Cached PyPI universal wheel contents, including BSD license                                                                                                               |
-| openpyxl 3.1.5    | Cached PyPI universal wheel contents, including MIT license                                                                                                               |
-| et_xmlfile 2.0.0  | Cached PyPI universal wheel contents, including LICENCE.rst and LICENCE.python                                                                                            |
+| cloudpickle 3.1.3 | Cached PyPI universal wheel contents, including BSD license                                                                          |
+| openpyxl 3.1.5    | Cached PyPI universal wheel contents, including MIT license                                                                          |
+| et_xmlfile 2.0.0  | Cached PyPI universal wheel contents, including LICENCE.rst and LICENCE.python                                                       |
 
 The dependency wheels were re-zipped from the local uv cache in original
 `RECORD` order. Each member's SHA-256 and size were checked against that

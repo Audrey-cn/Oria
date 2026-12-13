@@ -50,6 +50,15 @@ export const INVOKE_CHANNELS = {
   'memory:vault-delete': { type: 'invoke' as const, preloadParamCount: 1 },
   'memory:vault-open-folder': { type: 'invoke' as const, preloadParamCount: 0 },
   'memory:vault-set-path': { type: 'invoke' as const, preloadParamCount: 1 },
+  // External Markdown folders are independent of the native vault.
+  'knowledge:list': { type: 'invoke' as const, preloadParamCount: 1 },
+  'knowledge:preview': { type: 'invoke' as const, preloadParamCount: 1 },
+  'knowledge:discard': { type: 'invoke' as const, preloadParamCount: 1 },
+  'knowledge:attach': { type: 'invoke' as const, preloadParamCount: 3 },
+  'knowledge:detach': { type: 'invoke' as const, preloadParamCount: 2 },
+  'knowledge:search': { type: 'invoke' as const, preloadParamCount: 3 },
+  'knowledge:read': { type: 'invoke' as const, preloadParamCount: 3 },
+  'knowledge:create': { type: 'invoke' as const, preloadParamCount: 4 },
   // Workspace migration (full-workspace multi-agent source import)
   'workspace-migration:scan': { type: 'invoke' as const, preloadParamCount: 0 },
   'workspace-migration:import': { type: 'invoke' as const, preloadParamCount: 1 },
@@ -77,6 +86,7 @@ export const INVOKE_CHANNELS = {
   'cli-agent-bot:run': { type: 'invoke' as const, preloadParamCount: 1 },
   'cli-agent-bot:cancel': { type: 'invoke' as const, preloadParamCount: 1 },
   // ── RPE workflow ──────────────────────────────────────────────────────
+  'rpe-workflow:component': { type: 'invoke' as const, preloadParamCount: 1 },
   'rpe-workflow:get-status': { type: 'invoke' as const, preloadParamCount: 0 },
   'rpe-workflow:set-enabled': { type: 'invoke' as const, preloadParamCount: 1 },
   'rpe-workflow:list': { type: 'invoke' as const, preloadParamCount: 0 },
@@ -329,6 +339,8 @@ export const INVOKE_CHANNELS = {
   'connector:preview-install': { type: 'invoke' as const, preloadParamCount: 1 },
   'connector:get-disabled-tools': { type: 'invoke' as const, preloadParamCount: 1 },
   'connector:set-disabled-tools': { type: 'invoke' as const, preloadParamCount: 2 },
+  'connector:discover-local-sources': { type: 'invoke' as const, preloadParamCount: 1 },
+  'connector:check-codex-apps': { type: 'invoke' as const, preloadParamCount: 0 },
   'connector:load-registry-sources': { type: 'invoke' as const, preloadParamCount: 1 },
 
   // ── Context Engine ───────────────────────────────────────────────────
@@ -1067,7 +1079,9 @@ export const SEND_CHANNELS = {
 } as const;
 
 export const ON_CHANNELS = {
+  'rpe-workflow:component-changed': { type: 'on' as const },
   'memory:vault-dream-changed': { type: 'on' as const },
+  'knowledge:changed': { type: 'on' as const },
   'store:settings:changed': { type: 'on' as const },
   'companion:genie-collapse': { type: 'on' as const },
   'companion:home-dive': { type: 'on' as const },

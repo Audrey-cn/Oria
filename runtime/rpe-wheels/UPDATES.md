@@ -1,0 +1,46 @@
+# RPE 独立组件更新
+
+## 在 Oria 里选择版本
+
+在安装版的连接器列表打开 **RPE-Harness → 详情**。打开「版本管理」可以选择渠道、固定当前版本、回退上一个版本、恢复应用内置版，或用系统文件选择器导入已签名的 `.oria-rpe` 文件。开发环境继续使用本地配置，禁止通过此入口换包。
+
+默认每天检查一次。只有可安装的版本会出现角标和应用内通知。检查不会下载引擎，安装需在本机确认。更新只影响 RPE，所有本机配置共享这项选择。固定版本会关闭安装和回退，仍可查看更新。离线时保留上一次验证通过的列表。
+
+| 渠道           | 可以选择的构建                                               |
+| -------------- | ------------------------------------------------------------ |
+| 已验证（推荐） | Oria 签名并通过 macOS、Windows 和 Linux 兼容验证的正式版     |
+| 上游稳定       | 另含已由维护者验证和签名的上游正式版，可能缺少其他平台的结果 |
+| 预览实验       | 另含维护者签名的实验构建和候选版                             |
+
+上游 GitHub Release 只提供版本发现与下载。Oria 检查签名清单的构建来源、基础包摘要、协议和数据库兼容声明后才提供安装。版本号相同的构建不能覆盖当前版本。内置 2.3.2 源自 `e8dd019fb`，比同号 GitHub 标签更新。
+
+有未完成的工作流时，请先处理审批或取消任务，等待进行中的回合结束后再试。安装会在独立环境验证 MCP 和真实文件交付，不会用真实任务做测试。切换前在用户数据目录的 `rpe-workflow/components` 中创建一致的 SQLite 备份。支持双向读取的版本复用原数据库，回退不会用旧备份覆盖新记录。备份包含用户数据，应按原数据库的隐私等级保管。
+
+启动时会重新核签并从本机缓存重建受管环境。若失败则尝试上一版和内置版。若涉及旧审批，在任务核对完毕前仅允许查看、取消和核对，禁止沿用旧批准。数据结构未知时暂停切换，保留原库以便排查。
+
+## 维护者流程
+
+1. 在 [RPE 上游](https://github.com/Audrey-cn/rpe-harness/releases) 发布递增且唯一的 `vX.Y.Z`，预览版使用 `vX.Y.ZrcN`。保留 `rpe_harness-X.Y.Z-py3-none-any.whl`、来源提交、SHA-256、Host 协议、依赖变化和数据库双向兼容说明。不要重打旧标签。涉及数据库迁移、解释器或依赖变更时先发布新的 Oria 基础包。
+2. [兼容性工作流](../../.github/workflows/rpe-component.yml) 每日查找新正式版，也可以手动指定候选版。独立运行器仅有仓库读取权限。每个平台用仓库锁定的依赖验证 Host、工具清单、提案摘要、单独确认与执行、JSON 和 CSV 交付、旧版 → 候选版 → 旧版的数据库往返。工作流不持有签名密钥。
+3. 对照上游提交审阅改动，核实该版本包含内置版已采用的本地改进，核对数据库和依赖变化。只从已核对的同一次工作流下载各平台的 `rpe-*.json`，放在同一目录。运行器会执行上游代码，报告仅供审核。禁止在持有私钥的机器上执行待审查的候选包。
+4. 在受信任的发行工作站运行签名命令。`ORIA_RPE_SIGNING_KEY_FILE` 指向与 [内置公钥](../../electron/modules/rpe-workflow/component-key.ts) 配对的 Ed25519 私钥文件。私钥保留在仓库之外，禁止提交、输出到日志或上传为构建产物。
+
+```sh
+npm run typecheck
+node tools/rpe-component-release.mjs discover
+node tools/rpe-component-release.mjs sign "$VERSION" verified "$NOTES_FILE" "$REPORT_DIR"
+```
+
+签名脚本重新核对官方发行文件的摘要和标签提交，校验报告所对应的基础构建和平台。`upstream` 与 `preview` 至少需要发行工作站同平台的隔离运行器报告。`verified` 要求三个平台的报告。脚本不会自动推送。
+
+5. 复核 `dist/rpe-channel/channel.json` 后，将其替换到 `runtime/rpe-wheels/channel.json`，通过正常代码审核合入 Oria 的 `master`。已集成组件管理的客户端从该固定路径读取清单，从 RPE 的 GitHub Release 下载签名清单指定的 wheel。可按需转发同目录生成的 `.oria-rpe` 离线包。私钥轮换需通过新的 Oria 安装包分发受信公钥。
+
+## 本地回归
+
+```sh
+npx vitest run tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component-sandbox.test.ts tests/unit/rpe-version-panel.test.tsx tests/unit/rpe-update-notice.test.ts
+```
+
+本地完整回放使用 `ORIA_VERIFY_RPE_PYTHON` 指向带锁定依赖的打包解释器，或从已准备的开发运行时创建临时副本。没有可用解释器时，涉及真实 Python 的测试会跳过。默认往返样本仅在临时目录改写内置 wheel 的测试版本号并使用临时密钥。该样本不代表上游已发布新的 RPE，也不作为正式发行凭据。
+
+更新基础包时同步更新 [构建标识](../../electron/modules/rpe-workflow/component-catalog.ts)、锁文件、来源说明和回归样本。清单中的每个构建都绑定基础包 SHA-256。签发下一个序号前确认远端清单未发生变化。

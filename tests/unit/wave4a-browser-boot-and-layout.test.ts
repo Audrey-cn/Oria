@@ -337,6 +337,7 @@ describe('Wave 4A browser routing and built-in debugger bridge', () => {
       await import('../../electron/modules/browser/service');
     const { sessionStore } = await import('../../electron/modules/session-store/service');
     vi.stubEnv('NEW_CC_PLAYWRIGHT_EXECUTABLE_PATH', process.execPath);
+    vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', root);
     browserHarness.launch.mockRejectedValue(new Error('standalone launch reached'));
     service.configure({ policy: { tier: 'builtin' }, resolveBuiltinTarget: async () => null });
     try {
@@ -403,7 +404,10 @@ describe('Wave 4A browser routing and built-in debugger bridge', () => {
     { tier: 'builtin' as const, allowPlaywrightAutoDownload: true },
   ])('permits a standalone launch only after explicit opt-in: $tier', async (policy) => {
     const { CDPClient } = await import('../../electron/modules/browser/CDPClient');
+    const emptyCache = await mkdtemp(path.join(tmpdir(), 'oria-playwright-empty-'));
+    roots.push(emptyCache);
     vi.stubEnv('NEW_CC_PLAYWRIGHT_EXECUTABLE_PATH', process.execPath);
+    vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', emptyCache);
     browserHarness.launch.mockRejectedValue(new Error('explicit launch reached'));
     const client = new CDPClient({ policy, resolveBuiltinTarget: async () => null });
     await expect(client.connect()).rejects.toThrow('explicit launch reached');

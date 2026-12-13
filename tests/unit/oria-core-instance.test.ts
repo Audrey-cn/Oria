@@ -92,13 +92,32 @@ describe('NewCC Hermes instance', () => {
   });
   it('derives platform production roots', () => {
     expect(
-      resolveNewCCOriaCoreInstance({ platform: 'darwin', homeDirectory: '/Users/test' }).home
+      resolveNewCCOriaCoreInstance({
+        platform: 'darwin',
+        homeDirectory: '/Users/test',
+        environment: {},
+      }).home
     ).toBe('/Users/test/Library/Application Support/Oria/oria-core');
     expect(
-      resolveNewCCOriaCoreInstance({ platform: 'linux', homeDirectory: '/home/test' }).home
+      resolveNewCCOriaCoreInstance({
+        platform: 'linux',
+        homeDirectory: '/home/test',
+        environment: {},
+      }).home
     ).toBe('/home/test/.config/Oria/oria-core');
     expect(
-      resolveNewCCOriaCoreInstance({ platform: 'win32', homeDirectory: 'C:\\Users\\test' }).home
+      resolveNewCCOriaCoreInstance({
+        platform: 'linux',
+        homeDirectory: '/home/test',
+        environment: { XDG_CONFIG_HOME: '/custom/xdg' },
+      }).home
+    ).toBe('/custom/xdg/Oria/oria-core');
+    expect(
+      resolveNewCCOriaCoreInstance({
+        platform: 'win32',
+        homeDirectory: 'C:\\Users\\test',
+        environment: {},
+      }).home
     ).toBe('C:\\Users\\test\\AppData\\Roaming\\Oria\\oria-core');
   });
   it('keeps every path unchanged when upgrading an existing New CC userData', () => {

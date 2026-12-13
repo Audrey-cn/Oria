@@ -101,7 +101,7 @@ jobs:
       matrix:
         os: [macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -110,7 +110,9 @@ jobs:
           cache: 'npm'
       - run: node tools/install-locked.mjs
       - run: npm run ensure:electron
-      - run: npm run test:coverage && npm run test:core
+      # Coverage is collected and uploaded by ubuntu-oria-core; skip v8 coverage
+      # overhead on macOS runners so the full unit + core matrix finishes reliably.
+      - run: npm run test && npm run test:core
         env:
           NODE_OPTIONS: --max-old-space-size=8192
 

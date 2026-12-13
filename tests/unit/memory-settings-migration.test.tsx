@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OnboardingWizard } from '../../src/Onboarding';
 import { OriaCoreImportSettings } from '../../src/modules/oria-shell/components/OriaCoreInitialization';
@@ -88,8 +88,15 @@ it('onboarding imports detected tools from Step 2 and stays open to show results
   });
   expect(screen.getByRole('heading', { name: '认识 Oria' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '下一步' }));
-  fireEvent.click(await screen.findByText(/检测到本机 Cursor/));
-  fireEvent.click(screen.getByRole('button', { name: '一键导入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '选择要带入的资料' }));
+  const sourceGroup = screen.getByRole('group', { name: '来源' });
+  const categoryGroup = screen.getByRole('group', { name: '资料类别' });
+  fireEvent.click(within(sourceGroup).getByRole('checkbox', { name: /Cursor/ }));
+  fireEvent.click(within(categoryGroup).getByRole('checkbox', { name: /配置/ }));
+  fireEvent.click(within(categoryGroup).getByRole('checkbox', { name: /历史对话/ }));
+  fireEvent.click(within(categoryGroup).getByRole('checkbox', { name: /记忆/ }));
+  fireEvent.click(within(categoryGroup).getByRole('checkbox', { name: /任务与技能/ }));
+  fireEvent.click(screen.getByRole('button', { name: '导入所选内容' }));
   await waitFor(() =>
     expect(migrate).toHaveBeenCalledWith({
       sourceIds: ['cursor'],

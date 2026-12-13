@@ -78,7 +78,9 @@ export function scanSource(file, source) {
         message,
       });
     // Match POSIX, Windows, file URLs, and backslashes escaped in source literals.
-    const homes = /(?:\/Users\/|[A-Z]:[\\/]+Users[\\/]+)([\p{L}\p{N}_.@-]+)/giu;
+    // Require a non-path-segment boundary before POSIX /Users/ so REST API routes
+    // like /api/users/0 or contact/users/me do not false-positive as macOS home dirs.
+    const homes = /(?:(?<![\p{L}\p{N}_.-])\/Users\/|[A-Z]:[\\/]+Users[\\/]+)([\p{L}\p{N}_.@-]+)/giu;
     for (const match of line.matchAll(homes)) {
       if (!/^\.+$/.test(match[1]) && !NEUTRAL_HOME_NAMES.has(match[1].toLowerCase())) {
         add(

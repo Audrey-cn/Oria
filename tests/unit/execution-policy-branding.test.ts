@@ -197,8 +197,8 @@ describe('unified execution policy branding and migration documentation', () => 
 
     expect(notice).toContain(REQUIRED_MIT_LICENSE);
     expect(notice).toContain(
-      'New CC also contains an earlier independent TypeScript adaptation of selected permission-safety'
+      'Oria also contains an earlier independent TypeScript adaptation of selected permission-safety'
     );
-    expect(notice).toContain('New CC includes a bundled, version-pinned distribution');
+    expect(notice).toContain('Oria includes a bundled, version-pinned distribution');
   });
 });

@@ -23,6 +23,8 @@ describe('open-source hygiene gate', () => {
           '// Windows path template: C:\\Users\\...',
           'const dynamic = `/Users/${username}/project`;',
           "const environment = 'C:\\\\Users\\\\%USERNAME%\\\\project';",
+          "const apiUrl = 'https://api.example.com/v1.0/contact/users/me';",
+          "const localApi = 'http://127.0.0.1:23119/api/users/0/items/top';",
           "const placeholder = 'Bearer github_pat_…';",
         ].join('\n')
       )

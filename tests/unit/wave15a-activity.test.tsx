@@ -223,7 +223,7 @@ describe('Wave 15A activity controls', () => {
       />
     );
     expect(within(dialog).getByRole('region', { name: 'Needs attention' }).textContent).toContain(
-      'Verification failed'
+      'Check failed'
     );
     expect(trigger.getAttribute('aria-label')).toBe('Activity · 1');
   });

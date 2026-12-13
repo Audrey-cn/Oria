@@ -440,7 +440,7 @@ describe('Wave 2A runtime process exits', () => {
           ownerId: 9,
           type: 'host.runtime-exit',
           session_id: 's1',
-          payload: { status: 'interrupted' },
+          payload: { status: state === 'restarting' ? 'reconnecting' : 'interrupted' },
           transportFailure: processExit,
         }),
       ]);

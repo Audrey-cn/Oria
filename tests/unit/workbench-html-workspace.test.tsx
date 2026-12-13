@@ -149,9 +149,16 @@ describe('Workbench HTML and live change count integration', () => {
     }));
     Object.assign(window.electronAPI.oriaCore, { resolvePreviewTarget });
     const onOpenPreview = vi.fn(async () => {});
-    render(<OriaCoreDesktopWorkspace {...props} onOpenPreview={onOpenPreview} />);
+    render(
+      <OriaCoreDesktopWorkspace
+        {...props}
+        cwd="/workspace"
+        workspaceAvailable
+        onOpenPreview={onOpenPreview}
+      />
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open in Browser' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open project preview' }));
     await waitFor(() => expect(onOpenPreview).toHaveBeenCalledWith(url));
     expect(resolvePreviewTarget).toHaveBeenCalledExactlyOnceWith({
       sessionId: 's',

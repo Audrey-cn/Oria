@@ -698,25 +698,29 @@ it.each(['auto', 'curated'] as const)(
 );
 
 it('extracts PDF attachment text into the submitted prompt', async () => {
-  using warnings = vi.spyOn(console, 'warn');
-  const root = await useIsolatedAttachmentStore();
-  const bytes = await readFile('tests/fixtures/oria-core/text-and-jpeg2000.pdf');
-  const ref = await storeLocalAttachmentBytes(bytes, 'receipt.pdf');
-  const stub = stubSupervisor();
-  const service = createOriaCoreRuntimeService(stub.port, undefined, undefined, root);
-  formattingServices.push(service);
-  await service.createSession(7, { workspaceKind: 'projectless' });
-  await service.submitPrompt(7, {
-    sessionId: 's1',
-    text: 'Review the attachment',
-    attachmentIds: [ref.id],
-  });
-  expect(stub.requests.find(({ method }) => method === 'prompt.submit')?.params.text).toContain(
-    'File "receipt.pdf":\nOria PDF receipt\nEnd of file "receipt.pdf"'
-  );
-  expect(warnings.mock.calls.flat().join(' ')).not.toMatch(
-    /standardFontDataUrl|Unable to load font data/
-  );
+  const warnings = vi.spyOn(console, 'warn');
+  try {
+    const root = await useIsolatedAttachmentStore();
+    const bytes = await readFile('tests/fixtures/oria-core/text-and-jpeg2000.pdf');
+    const ref = await storeLocalAttachmentBytes(bytes, 'receipt.pdf');
+    const stub = stubSupervisor();
+    const service = createOriaCoreRuntimeService(stub.port, undefined, undefined, root);
+    formattingServices.push(service);
+    await service.createSession(7, { workspaceKind: 'projectless' });
+    await service.submitPrompt(7, {
+      sessionId: 's1',
+      text: 'Review the attachment',
+      attachmentIds: [ref.id],
+    });
+    expect(stub.requests.find(({ method }) => method === 'prompt.submit')?.params.text).toContain(
+      'File "receipt.pdf":\nOria PDF receipt\nEnd of file "receipt.pdf"'
+    );
+    expect(warnings.mock.calls.flat().join(' ')).not.toMatch(
+      /standardFontDataUrl|Unable to load font data/
+    );
+  } finally {
+    warnings.mockRestore();
+  }
 });
 
 it('submits stored image bytes through the owning Hermes image cache and removes staging', async () => {

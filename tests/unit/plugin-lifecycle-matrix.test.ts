@@ -284,18 +284,33 @@ describe('plugin lifecycle matrix', () => {
   }, 60_000);
 
   it('keeps built-in state out of the local plugin registry', async () => {
-    writePlugin(
-      join(
-        electronMock.userDataPath,
-        'app',
-        'resources',
-        'plugins',
-        'builtin',
-        'skills-collection'
-      ),
-      '1.0.0',
+    const builtinRoot = join(
+      electronMock.userDataPath,
+      'app',
+      'resources',
+      'plugins',
+      'builtin',
+      'skills-collection',
       '1.0.0'
     );
+    mkdirSync(join(builtinRoot, '.codex-plugin'), { recursive: true });
+    mkdirSync(join(builtinRoot, 'skills'), { recursive: true });
+    writeFileSync(
+      join(builtinRoot, '.codex-plugin', 'plugin.json'),
+      JSON.stringify({
+        name: 'skills-collection',
+        version: '1.0.0',
+        skills: './skills',
+        interface: {
+          displayName: 'skills-collection 1.0.0',
+          shortDescription: 'skills-collection lifecycle fixture',
+          category: 'automation',
+          capabilities: ['Read'],
+        },
+        tools: ['skills_collection.run'],
+      })
+    );
+    writeFileSync(join(builtinRoot, 'skills', 'SKILL.md'), '# Skills Collection\n');
     const registryFile = join(electronMock.userDataPath, 'plugins.json');
     const { pluginRegistryService } = await import('@electron/modules/plugins/service');
 

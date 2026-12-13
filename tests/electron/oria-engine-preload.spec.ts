@@ -163,6 +163,7 @@ test('exposes only the fixed Oria Core renderer surface', async () => {
       'reassignSessionWorkspace',
       'reconcileProfileHandoffs',
       'recordProfileHandoffTombstone',
+      'redeliverHubCronJob',
       'removeHubMcpServer',
       'removeProject',
       'removeQueuedTurn',
@@ -191,6 +192,7 @@ test('exposes only the fixed Oria Core renderer surface', async () => {
       'revokeMessagingPairing',
       'rewriteComposerPrompt',
       'runCurator',
+      'runOncePausedHubCronJob',
       'saveAdvancedConfig',
       'saveAuxiliaryModel',
       'saveChatConfig',
@@ -247,7 +249,11 @@ test('exposes only the fixed Oria Core renderer surface', async () => {
       await launched.page.evaluate(() => window.electronAPI.oriaCore.getIpcProtocol!())
     ).toEqual({
       version: 1,
-      capabilities: { nullableSessionListProfile: true },
+      capabilities: {
+        nullableSessionListProfile: true,
+        promptReceipt: true,
+        resolveUnknownPrompt: true,
+      },
     });
     for (const forbidden of ['request', 'spawn', 'setExecutable', 'setEnvironment', 'setRoot']) {
       expect(keys).not.toContain(forbidden);

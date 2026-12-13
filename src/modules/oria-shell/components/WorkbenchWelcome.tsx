@@ -1,6 +1,17 @@
 import { LocalExample } from '../../../shared/ui/LocalExample';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Bell, Clock3 } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bell,
+  ChevronRight,
+  Clock3,
+  CornerLeftDown,
+  FolderOpen,
+  ListChecks,
+  PackageCheck,
+  Sparkles,
+} from 'lucide-react';
 import { getActiveDreamMode } from '../../../../electron/shared/desktop-preferences';
 import type { BotTaskRecord } from '../../../../electron/modules/bot-task-ledger/types';
 import {
@@ -73,9 +84,16 @@ const labels = {
     append: '追加到下方输入框',
     folder: '选择工作文件夹',
     model: '连接模型',
-    start: '从一个任务开始',
     setup: '连接模型即可开始第一次对话，也可以先选择工作文件夹。',
     example: '把一段笔记整理成待办',
+    quickStart: '快速开始',
+    step1: '第一步',
+    workspace: '本地工作区',
+    exampleDesc: '粘贴零散记录，自动梳理为清晰待办并标出需确认项。',
+    folderDesc: '绑定一个本机项目或资料目录，让 Oria 在明确边界内协作。',
+    setupCue: '前往配置',
+    folderCue: '浏览本机目录',
+    exampleSubtitle: '无需模型与文件权限，离线试看笔记如何整理为待办',
     examplePrompt: '请把下面的笔记整理成待办事项，并标出需要确认的问题。',
     more: (n: number) => `另有 ${n} 项`,
     keep: '保留草稿',
@@ -97,9 +115,16 @@ const labels = {
     append: 'Append to current draft',
     folder: 'Choose a work folder',
     model: 'Connect model',
-    start: 'Start with a task',
     setup: 'Connect a model to start a conversation, or choose a work folder first.',
     example: 'Turn notes into a to-do list',
+    quickStart: 'Quick start',
+    step1: 'Step 1',
+    workspace: 'Workspace',
+    exampleDesc: 'Paste rough notes to build a clear checklist and flag open questions.',
+    folderDesc: 'Open a local project or notes folder so Oria works within clear boundaries.',
+    setupCue: 'Set up provider',
+    folderCue: 'Browse folder',
+    exampleSubtitle: 'Offline preview — no key or file access needed',
     examplePrompt: 'Turn the following notes into a to-do list and flag any open questions.',
     more: (n: number) => `${n} more ${n === 1 ? 'item' : 'items'}`,
     keep: 'Keep draft',
@@ -243,7 +268,13 @@ export function WorkbenchWelcome({
     const session = 'session' in entry ? entry.session : null;
     const approval = entry.type === 'approval' ? entry.approval : null;
     const heading = entry.type === 'session' ? t.last : t.attention;
-    const Icon = entry.type === 'session' ? Clock3 : Bell;
+    const tone =
+      entry.type === 'session'
+        ? 'session'
+        : task && !hasPendingApproval(task)
+          ? 'delivery'
+          : 'attention';
+    const Icon = tone === 'session' ? Clock3 : tone === 'delivery' ? PackageCheck : Bell;
     const title = task?.title || task?.prompt || session?.title || t.untitled;
     const detail =
       approval?.description ||
@@ -263,13 +294,18 @@ export function WorkbenchWelcome({
         className={primary ? 'wb-welcome-primary' : 'wb-welcome-row'}
         key={id}
         data-welcome-entry={entry.type}
+        data-welcome-tone={tone}
       >
-        <div className="wb-welcome-source">
-          <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
-          {heading}
+        <div className="wb-welcome-entry-main">
+          <div className="wb-welcome-source">
+            <span className="wb-welcome-source-badge" aria-hidden="true">
+              <Icon size={primary ? 15 : 13} strokeWidth={1.75} />
+            </span>
+            <span>{heading}</span>
+          </div>
+          <h2>{title}</h2>
+          {detail && <p className="wb-welcome-detail">{detail}</p>}
         </div>
-        <h2>{title}</h2>
-        {detail && <p className="wb-welcome-detail">{detail}</p>}
         <button
           className="wb-welcome-action"
           type="button"
@@ -280,7 +316,7 @@ export function WorkbenchWelcome({
           }}
         >
           {action}
-          <ArrowRight size={14} aria-hidden="true" />
+          <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </article>
     );
@@ -304,33 +340,89 @@ export function WorkbenchWelcome({
           !idea &&
           !awaitingSuggestions && (
             <section className="wb-welcome-start">
-              <h2>{modelConfigured === true ? t.example : t.start}</h2>
-              {modelConfigured === false && <p>{t.setup}</p>}
               <div className="wb-welcome-actions">
-                {modelConfigured === false && (
-                  <button type="button" className="wb-welcome-action" onClick={onOpenModel}>
-                    {t.model}
-                  </button>
-                )}
                 {modelConfigured === true && (
                   <button
                     type="button"
-                    className="wb-welcome-action"
+                    className="wb-welcome-card wb-welcome-card--example"
+                    aria-label={hasDraft ? t.append : t.fill}
                     onClick={() => onFillDraft(t.examplePrompt)}
                   >
-                    {hasDraft ? t.append : t.fill}
+                    <span className="wb-welcome-card-top">
+                      <span className="wb-welcome-card-badge">
+                        <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" />
+                      </span>
+                      <span className="wb-welcome-card-eyebrow">{t.quickStart}</span>
+                      <CornerLeftDown
+                        className="wb-welcome-card-trailing"
+                        size={14}
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="wb-welcome-card-title">{t.example}</span>
+                    <span className="wb-welcome-card-desc">{t.exampleDesc}</span>
+                    <span className="wb-welcome-card-cue">{hasDraft ? t.append : t.fill}</span>
                   </button>
                 )}
-                <button type="button" className="wb-welcome-link" onClick={onOpenFolder}>
-                  {t.folder}
+                {modelConfigured === false && (
+                  <button
+                    type="button"
+                    className="wb-welcome-card"
+                    aria-label={t.model}
+                    onClick={onOpenModel}
+                  >
+                    <span className="wb-welcome-card-top">
+                      <span className="wb-welcome-card-badge">
+                        <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
+                      </span>
+                      <span className="wb-welcome-card-eyebrow">{t.step1}</span>
+                      <ArrowUpRight
+                        className="wb-welcome-card-trailing"
+                        size={14}
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="wb-welcome-card-title">{t.model}</span>
+                    <span className="wb-welcome-card-desc">{t.setup}</span>
+                    <span className="wb-welcome-card-cue">{t.setupCue}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="wb-welcome-card wb-welcome-card--folder"
+                  aria-label={t.folder}
+                  onClick={onOpenFolder}
+                >
+                  <span className="wb-welcome-card-top">
+                    <span className="wb-welcome-card-badge">
+                      <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <span className="wb-welcome-card-eyebrow">{t.workspace}</span>
+                    <ArrowUpRight
+                      className="wb-welcome-card-trailing"
+                      size={14}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="wb-welcome-card-title">{t.folder}</span>
+                  <span className="wb-welcome-card-desc">{t.folderDesc}</span>
+                  <span className="wb-welcome-card-cue">{t.folderCue}</span>
                 </button>
               </div>
-              <LocalExample language={language} />
+              <LocalExample language={language} subtitle={t.exampleSubtitle} />
             </section>
           )}
       {more.length > 0 && (
         <details className="wb-welcome-more">
-          <summary>{t.more(more.length)}</summary>
+          <summary>
+            <ChevronRight
+              className="wb-welcome-more-chevron"
+              size={14}
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>{t.more(more.length)}</span>
+          </summary>
           {more.map((entry) => renderEntry(entry, false))}
         </details>
       )}

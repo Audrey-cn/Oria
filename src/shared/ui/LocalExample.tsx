@@ -15,6 +15,8 @@ export interface LocalExampleProps {
   language: LocalExampleLanguage;
   /** Start expanded (first-run screens open it from a button). */
   defaultOpen?: boolean;
+  /** Quiet inline hint beside the toggle label; keeps the toggle's accessible name. */
+  subtitle?: string;
   className?: string;
 }
 
@@ -132,7 +134,12 @@ async function writeClipboard(text: string): Promise<boolean> {
  * file or send action and can be reused in empty states on both surfaces.
  * Clipboard writes only happen on an explicit user action and report success.
  */
-export function LocalExample({ language, defaultOpen = false, className }: LocalExampleProps) {
+export function LocalExample({
+  language,
+  defaultOpen = false,
+  subtitle,
+  className,
+}: LocalExampleProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<LocalListEntry[]>([]);
@@ -200,6 +207,7 @@ export function LocalExample({ language, defaultOpen = false, className }: Local
         type="button"
         className="local-example-toggle"
         aria-expanded={open}
+        aria-label={subtitle ? (open ? copy.close : copy.open) : undefined}
         onClick={() => {
           setSeen(true);
           setOpen((current) => !current);
@@ -207,6 +215,11 @@ export function LocalExample({ language, defaultOpen = false, className }: Local
       >
         <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
         <span className="local-example-toggle-label">{open ? copy.close : copy.open}</span>
+        {subtitle && (
+          <span className="local-example-toggle-subtitle" aria-hidden="true">
+            {subtitle}
+          </span>
+        )}
         <ChevronDown
           size={14}
           strokeWidth={1.75}

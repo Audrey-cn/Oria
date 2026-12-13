@@ -338,3 +338,12 @@
 .bot-clear-context:disabled {
   opacity: 0.5;
 }
+
+.bot-empty-inner > .local-example {
+  margin-top: 14px;
+  text-align: start;
+}
+
+.bot-empty-inner > .local-example > .local-example-toggle {
+  align-self: center;
+}

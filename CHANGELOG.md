@@ -1,4 +1,24 @@
-# Oria Beta 1.0
+# Oria Beta 1.0 (1.0.0-beta.5)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.5) · 1.0.0-beta.5
+
+## 本次更新
+
+- **连接器与本机接入生态**：新增 7 个直连 OAuth 连接器（X、GitHub、Gmail、Google Calendar/Docs/Drive/Sheets）与 15 个原生只读 MCP 连接器（Apple Notes、Bilibili、钉钉、Discord、Microsoft 365、OneDrive、Reddit、RSS、思源、WebDAV、企微、微博、小红书、YouTube、Zotero），补齐本机连接、搜索连接与设置页连接器商店。
+- **外部知识目录与记忆星图**：支持只读挂载本地 Markdown / Obsidian 文件夹（可选仅新建顶层 `.md`），并同步接入记忆星图与设置页。
+- **RPE 独立组件更新与隔离沙箱**：新增版本管理面板、签名通道、隔离 venv 校验与只读 SQLite 快照保护。
+- **桌面端交互打磨 & Intel Mac 支持**：优化 Bot 窄窗折叠、长审批命令滚动、输入框聚焦与桌面伙伴对比度；新增 macOS Intel (x64) 安装包构建。
+
+## What's new in 1.0.0-beta.5
+
+- **Connector & local source ecosystem**: Added 7 direct OAuth connectors (X, GitHub, Gmail, Google Calendar/Docs/Drive/Sheets), 15 native read-only MCP connectors, local/search discovery, and an updated Connectors storefront.
+- **External Markdown / Obsidian knowledge folders**: Mount local Markdown vaults read-only (with optional top-level new-note creation) from Memory Starmap and Settings.
+- **Isolated RPE component updates**: Added the RPE version panel, signed update channels, sandboxed verification, and read-only SQLite safety snapshots.
+- **Desktop refinement & Intel Mac support**: Improved narrow Bot layout, long approval command scrolling, composer focus/contrast, and added macOS Intel (x64) installers.
+
+---
+
+# Oria Beta 1.0 (1.0.0-beta.4)
 
 [首次公测 · First public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.4) · 1.0.0-beta.4
 

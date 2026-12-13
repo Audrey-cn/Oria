@@ -29,11 +29,7 @@ export function resolveOriaCoreHome(input: {
   homeDirectory?: string;
 }): OriaCoreHomeResolution {
   const environment = input.environment ?? process.env;
-  const envValue = (
-    readOriaEnv('ENGINE_HOME', environment) ??
-    environment.ORIA_CORE_HOME ??
-    environment.HERMES_HOME
-  )?.trim();
+  const envValue = (readOriaEnv('ENGINE_HOME', environment) ?? environment.ORIA_CORE_HOME)?.trim();
   if (envValue) {
     return { path: envValue, fromEnv: true, isolatedDefault: false };
   }

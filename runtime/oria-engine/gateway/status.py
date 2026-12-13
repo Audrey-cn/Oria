@@ -704,7 +704,7 @@ def oria_core_home_assignments(command: str) -> list[str]:
     """Values of every ``ORIA_CORE_HOME=<value>`` assignment in ``command`` (the caller lowercases
     and normalizes separators). Values are token-bounded, quotes stripped: the substring test
     this replaces let ``ORIA_CORE_HOME=/root/profiles/ops`` claim a ``/root/profiles/ops2`` gateway.
-    The name is token-bounded too (``FOO=hermes_home=/x`` is not an assignment), and a trailing
+    The name is token-bounded too (``FOO=oria_core_home=/x`` is not an assignment), and a trailing
     separator on the value is stripped -- ``ORIA_CORE_HOME=/root/.oria-core/`` (systemd ``Environment=``
     or a shell wrapper spelling) is the same home as ``/root/.oria-core``; callers strip the profile
     home the same way."""
@@ -721,7 +721,7 @@ def command_line_names_oria_core_home(command_lc: str, home_lc: str) -> bool:
     token-bounded literal match of the whole home recovers that spelling."""
     if home_lc in oria_core_home_assignments(command_lc):
         return True
-    return re.search(rf"(?:^|\s)hermes_home={re.escape(home_lc)}/?(?=\s|$)", command_lc) is not None
+    return re.search(rf"(?:^|\s)oria_core_home={re.escape(home_lc)}/?(?=\s|$)", command_lc) is not None
 
 
 def _command_line_belongs_to_profile(command: str, profile_home: Path) -> bool:

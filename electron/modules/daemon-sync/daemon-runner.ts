@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
 import {
   parseDaemonDescriptor,
   readDaemonDescriptor,
@@ -52,17 +53,41 @@ export async function startHeadlessDaemon(options: HeadlessDaemonOptions): Promi
   }
   mkdirSync(instanceDir, { recursive: true, mode: 0o700 });
   const descriptorPath = join(instanceDir, 'daemon.json');
-  const env: NodeJS.ProcessEnv = {
-    ...(options.environment ?? process.env),
+  const { gatewayLockDir } = resolveNewCCOriaCoreInstance({
+    userDataPath: instanceDir,
+    environment: {},
+  });
+  const isolatedEnv = {
     ORIA_CORE_HOME: engineHome,
+    ORIA_CORE_HOME_MODE: '700',
+    ORIA_CORE_GATEWAY_LOCK_DIR: gatewayLockDir,
     ORIA_CORE_GATEWAY_DETACHED: '1',
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONNOUSERSITE: '1',
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
   };
-  delete env.ORIA_CORE_PARENT_PID;
-  delete env.ORIA_CORE_PARENT_START_MARKER;
-  delete env.ORIA_CORE_PARENT_NONCE;
-  delete env.ORIA_CORE_SPAWN;
-  delete env.ORIA_CORE_DESKTOP_READY_FILE;
-  delete env.ORIA_CORE_PROFILE;
+  const removed = new Set([
+    ...Object.keys(isolatedEnv),
+    'ORIA_CORE_PARENT_PID',
+    'ORIA_CORE_PARENT_START_MARKER',
+    'ORIA_CORE_PARENT_NONCE',
+    'ORIA_CORE_SPAWN',
+    'ORIA_CORE_DESKTOP_READY_FILE',
+    'ORIA_CORE_PROFILE',
+    'PYTHONHOME',
+    'PYTHONPATH',
+    'PYTHONUSERBASE',
+    'VIRTUAL_ENV',
+    'CONDA_PREFIX',
+    'UV_PROJECT_ENVIRONMENT',
+  ]);
+  const env = { ...(options.environment ?? process.env) };
+  for (const key of Object.keys(env)) {
+    const name = key.toUpperCase();
+    if (removed.has(name) || /^(?:_?HERMES_|NEW_CC_HERMES_)/.test(name)) delete env[key];
+  }
+  Object.assign(env, isolatedEnv);
   const startedAt = Date.now();
   const profileArgs = basename(dirname(engineHome)) === 'profiles' ? [] : ['--profile', 'default'];
   const child = (options.spawn ?? spawn)(

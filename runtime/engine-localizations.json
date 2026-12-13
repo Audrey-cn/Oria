@@ -9781,7 +9781,7 @@
     {
       "path": "gateway/restart.py",
       "upstreamSha256": "aa6faec1459cb5cc4c5f0e41a06a6fa977e7c0d6a4a8c87a1aabb0bdfebfa7dc",
-      "currentSha256": "edd4e049478a385decb5152163d6f6864c3911f04917dafe1f6147e960105cdf",
+      "currentSha256": "91414430e53e0150616e92600096c7f569acdee057dbaec74e06f3ff5b59b159",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -9817,7 +9817,7 @@
     {
       "path": "gateway/run_bootstrap.py",
       "upstreamSha256": "a84874f85de715a4b55ae5826e62275bf2b6d9a8b8a1f0373b600902502964bb",
-      "currentSha256": "9567e5e411f2b9eccd8f87c54179d924e6d961b1af507fa6be0e0f5be09bb2fb",
+      "currentSha256": "a3980e184a0250c421d62087c7a71026b8a771c516c82ad4a0445bc31fc522c8",
       "reason": "newcc-runtime-integration"
     },
     {
@@ -9955,7 +9955,7 @@
     {
       "path": "gateway/run_shutdown.py",
       "upstreamSha256": "5d70838f6fd448bcf472631e706f67b75b21c97805925b41c207245e087c4d96",
-      "currentSha256": "24dfeb605b8d3fc240ca82435d943a2f0e1c4497572cc1108411b6c559d14d67",
+      "currentSha256": "24e72be407d87ca0ea5ec2ab83651427c371ca908fb430d5a1641ad9b3d15b4e",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -10801,7 +10801,7 @@
     {
       "path": "gateway/status.py",
       "upstreamSha256": "56a9c945d1c73a9419353fb3d063ec44584ea84fbcf618236e8fb9926053bf23",
-      "currentSha256": "dc7c42bebc6f57a066ddc15c705fa1cddacbf1d18c2a54dec2091faa67e074af",
+      "currentSha256": "cbc83b86dc3b005155a719d4ccf6655e2a7a067a826134e4d5e2d766c4f933e6",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -21715,7 +21715,7 @@
     {
       "path": "tests/gateway/test_clean_shutdown_marker.py",
       "upstreamSha256": "be6f9a706d25f809cda65b8db7e2ecac9247533e5412e0024415db5b7e4d7afe",
-      "currentSha256": "e6174cd2e2ab015f363e31c404a60e54312621b8f2f1105bd787c4d3569aa28b",
+      "currentSha256": "b4bd82a01f0cb844fe94feb12d19fff41637d531ce901ea26c45f4dcf0751107",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -25897,7 +25897,7 @@
     {
       "path": "tests/gateway/test_shutdown_runtime_ownership.py",
       "upstreamSha256": "445268f74af3ef76eab403eaf2529922d7ab9d28d3885426e0616fedaeb4304a",
-      "currentSha256": "a57f3ce8f46533729ab8c985535bdc1d7a248e7eca5abf226c12c66175c46a88",
+      "currentSha256": "1772f8de7da4cc48907b379706efa726799e35671e58259fd7a5b8a1fdf35903",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -45182,7 +45182,7 @@
     },
     {
       "path": "oria_core_cli/stderr_timestamp.py",
-      "currentSha256": "5e9189f311af2ee2081a0025d8b69ae826ab944745d3fd652d34973f18f33b7e",
+      "currentSha256": "642d26c4811171af636868fc6f767e51c8e6aaad0f770ae39c683f3805a01fd3",
       "executable": false,
       "reason": "oria-core-runtime-names"
     },
@@ -45752,7 +45752,7 @@
     },
     {
       "path": "oria_core_cli/update_cmd_fleet.py",
-      "currentSha256": "d06466c513da1d552d9dc7079655a433d35aec9bc2220fc9965b8827bc5cc229",
+      "currentSha256": "fa1c5a8488b843aedd2196055a091e1419d5f114547ad11cef89cc853a9c7c72",
       "executable": false,
       "reason": "oria-core-runtime-names"
     },
@@ -45890,7 +45890,7 @@
     },
     {
       "path": "oria_core_cli/update_lock.py",
-      "currentSha256": "a38600412509e027255ed3da738c2763aa6a3956c426a28f29f6a344fabc3cfd",
+      "currentSha256": "00471d279b61f3b223273550d60559fbce51e338e0323a270a4e4ed0e3621622",
       "executable": false,
       "reason": "oria-core-runtime-names"
     },
@@ -46592,7 +46592,7 @@
     },
     {
       "path": "oria_core_environment.py",
-      "currentSha256": "f1f61302396c3dadc493551a960ba3e1587aa287107c359f012bbcc268928e28",
+      "currentSha256": "63f9196ce891bf11cc78826eaba5392e1e59866db3ac7b249be96e74e68754e8",
       "executable": false,
       "reason": "oria-core-runtime-names"
     },
@@ -47156,7 +47156,7 @@
     },
     {
       "path": "oria_desktop_gateway.py",
-      "currentSha256": "4007ae394fb75d624166a2093c73760b8554b79442a6535acecba73147337fb4",
+      "currentSha256": "f289e7120f8daba005c5a5beae30ac553e0c14700f445cadc9f94ec5a641980a",
       "executable": false,
       "reason": "oria-core-runtime-names"
     },

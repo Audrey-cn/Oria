@@ -182,6 +182,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin):
         started_at: Optional[float] = None
         active_agents: dict = dataclasses.field(default_factory=dict)
         timed_out: bool = False
+        failed: bool = False
         drain_elapsed: float = 0.0
         # API-server runs still live when the adapters were released; the adapter map is empty by the
         # time the SessionDB close gate runs, so the count has to be taken before ``adapters.clear()``.
@@ -189,6 +190,14 @@ class GatewayShutdownMixin(GatewaySessionEndMixin):
 
         def elapsed(self) -> float:
             return time.monotonic() - self.started_at
+
+        @contextmanager
+        def phase(self, name: str):
+            try:
+                yield
+            except Exception:
+                self.failed = True
+                logger.exception("Gateway shutdown phase failed: %s", name)
 
     # Active-work accounting
     def _active_work_count(self) -> int:
@@ -2017,7 +2026,6 @@ class GatewayShutdownMixin(GatewaySessionEndMixin):
         for _attr in ("_active_session_leases", "_busy_ack_ts"):  # absent on bare shutdown-path doubles
             if hasattr(self, _attr):
                 getattr(self, _attr).clear()
-        self._shutdown_event.set()
         # Global catch-all subprocess kill (safe to repeat) for the graceful path and late respawns.
         # Off-loop: same blocking sweep as the post-interrupt kill (#116327).
         await GatewayRunner._stop_kill_tool_subprocesses_off_loop("final-cleanup")
@@ -2128,9 +2136,11 @@ class GatewayShutdownMixin(GatewaySessionEndMixin):
             return _shutdown_gateway_health_export(self)
         # Clean-shutdown marker skips crash-turn recovery next boot; a timed-out drain left
         # half-finished sessions, so no marker — the next startup recovers their turn markers.
-        if not ctx.timed_out:
+        if not ctx.timed_out and not ctx.failed:
             with suppress(Exception):
                 (_oria_core_home / ".clean_shutdown").touch()
+        elif ctx.failed:
+            logger.info("Skipping .clean_shutdown marker after a failed shutdown phase")
         else:
             logger.info("Skipping .clean_shutdown marker — drain timed out with interrupted agents; "
                         "next startup will recover their interrupted turns.")
@@ -2197,7 +2207,6 @@ class GatewayShutdownMixin(GatewaySessionEndMixin):
 
     async def _stop_impl(self) -> None:
         """Run every ``_stop_*`` phase under the thread-based shutdown watchdog."""
-        from gateway.run import GatewayRunner
         # Thread-based watchdog (asyncio timeouts cannot recover a frozen loop): dumps stacks and
         # os._exit past drain+grace so the service manager revives us. Skipped under pytest.
         # Arm a plain OS thread at the start of stop(); if teardown never finishes within drain+grace it
@@ -2205,34 +2214,50 @@ class GatewayShutdownMixin(GatewaySessionEndMixin):
         # stop()-driving unit tests don't get a delayed hard-exit in the worker. See #66892.
         _watchdog_done = threading.Event()
         self._shutdown_watchdog_done = _watchdog_done
-        # Shutdown-path doubles may lack the deferred-worker counter.
-        ctx = GatewayShutdownMixin._StopContext(
-            deferred_count=getattr(self, "_active_deferred_agent_worker_count", lambda: 0)
-        )
-        if not os.environ.get("PYTEST_CURRENT_TEST"):
-            arm_shutdown_watchdog(
-                _effective_watchdog_leash(self), done_event=_watchdog_done,
-                snapshot_fn=lambda: GatewayRunner._shutdown_watchdog_snapshot(self, ctx), exit_code=1,
-            )
         try:
-            await GatewayRunner._stop_begin_teardown(self, ctx)
-            timeout = effective_stop_drain_timeout(self)
-            if timeout < self._restart_drain_timeout:
-                logger.warning(
-                    "Shutdown drain capped to %.0fs (configured %.0fs) to fit the live launchd exit "
-                    "timeout of %.0fs — launchd SIGKILLs past it",
-                    timeout, self._restart_drain_timeout, self._launchd_exit_timeout_s,
+            from gateway.run import GatewayRunner
+
+            ctx = GatewayShutdownMixin._StopContext(
+                deferred_count=getattr(self, "_active_deferred_agent_worker_count", lambda: 0),
+                started_at=time.monotonic(),
+            )
+            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                with ctx.phase("arm watchdog"):
+                    arm_shutdown_watchdog(
+                        _effective_watchdog_leash(self), done_event=_watchdog_done,
+                        snapshot_fn=lambda: GatewayRunner._shutdown_watchdog_snapshot(self, ctx), exit_code=1,
+                    )
+            with ctx.phase("begin teardown"):
+                await GatewayRunner._stop_begin_teardown(self, ctx)
+            timeout = 0.0
+            with ctx.phase("drain active work"):
+                timeout = effective_stop_drain_timeout(self)
+                if timeout < self._restart_drain_timeout:
+                    logger.warning(
+                        "Shutdown drain capped to %.0fs (configured %.0fs) to fit the live launchd exit "
+                        "timeout of %.0fs — launchd SIGKILLs past it",
+                        timeout, self._restart_drain_timeout, self._launchd_exit_timeout_s,
+                    )
+                await GatewayRunner._stop_drain_active_work(self, timeout, ctx)
+                if ctx.timed_out:
+                    await GatewayRunner._stop_interrupt_remaining_work(self, ctx)
+            with ctx.phase("settle runtime"):
+                from gateway.run_runtime import settle_gateway_runtime
+                await settle_gateway_runtime(
+                    self, _effective_watchdog_leash(self) - ctx.elapsed(), GatewayRunner._shutdown_interrupt_reason(self)
                 )
-            await GatewayRunner._stop_drain_active_work(self, timeout, ctx)
-            if ctx.timed_out:
-                await GatewayRunner._stop_interrupt_remaining_work(self, ctx)
-            from gateway.run_runtime import settle_gateway_runtime  # within what the leash has left
-            await settle_gateway_runtime(self, _effective_watchdog_leash(self) - ctx.elapsed(), GatewayRunner._shutdown_interrupt_reason(self))
-            await GatewayRunner._stop_finalize_agents_and_adapters(self, ctx)
-            await GatewayRunner._stop_release_runtime_state(self, ctx)
-            GatewayRunner._stop_quiesce_and_close_session_dbs(self, timeout, ctx)
-            await GatewayRunner._stop_persist_exit_state(self, ctx)
+            with ctx.phase("finalize agents and adapters"):
+                await GatewayRunner._stop_finalize_agents_and_adapters(self, ctx)
+            with ctx.phase("release runtime state"):
+                await GatewayRunner._stop_release_runtime_state(self, ctx)
+            with ctx.phase("quiesce session databases"):
+                GatewayRunner._stop_quiesce_and_close_session_dbs(self, timeout, ctx)
+            with ctx.phase("persist exit state"):
+                await GatewayRunner._stop_persist_exit_state(self, ctx)
         finally:
+            shutdown_event = getattr(self, "_shutdown_event", None)
+            if shutdown_event is not None:
+                shutdown_event.set()
             _watchdog_done.set()
 
     async def stop(

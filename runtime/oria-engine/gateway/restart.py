@@ -90,25 +90,25 @@ def parse_launchd_exit_timeout(print_output: object) -> float | None:
 
 
 def launchd_job_label(environ: Mapping[str, str] | None = None) -> str | None:
-    """The ``ai.hermes.*`` launchd job label in *environ*, or ``None`` (no darwin gate).
+    """The ``app.oria.core.*`` launchd job label in *environ*, or ``None`` (no darwin gate).
 
     launchd stamps ``XPC_SERVICE_NAME`` only on the job process it spawns. The generated plist
     runs the stderr-timestamp wrapper there, so the gateway grandchild reads ``XPC_SERVICE_NAME=0``
     and finds its label only in the wrapper's re-export, ``ORIA_CORE_LAUNCHD_LABEL``. Both go through
-    the same ``ai.hermes`` predicate: app-coalition labels (``application.<bundle>…``, exported
+    the same ``app.oria.core.`` predicate: app-coalition labels (``application.<bundle>…``, exported
     into IDE integrated terminals) are not our job. ONE seam for every reader of launchd identity
     (drain cap, restart route, control-socket supervisor declaration).
     """
     env = os.environ if environ is None else environ
     for var in ("XPC_SERVICE_NAME", LAUNCHD_LABEL_ENV):
         label = str(env.get(var, "") or "").strip()
-        if label.startswith("ai.hermes"):
+        if label.startswith("app.oria.core."):
             return label
     return None
 
 
 def launchd_service_label(environ: Mapping[str, str] | None = None, *, platform: str = sys.platform) -> str | None:
-    """Return this process's ``ai.hermes.*`` launchd job label, or ``None`` off darwin.
+    """Return this process's ``app.oria.core.*`` launchd job label, or ``None`` off darwin.
 
     ``launchctl print`` reports ``exit timeout = 1`` for app-coalition labels — treating those as
     a budget would cap the drain to 0 for a gateway Ctrl+C'd in an IDE terminal, hence the
@@ -131,8 +131,8 @@ def read_launchd_exit_timeout_s(
     """Live ``ExitTimeOut`` (seconds) launchd enforces for this gateway's job.
 
     Returns ``None`` — meaning "no launchd budget applies" — when the process
-    is not launchd-owned (non-darwin, or no ``ai.hermes`` job label — see :func:`launchd_job_label`), ``launchctl`` is missing
-    or fails, or the print output carries no ``exit timeout`` line. Callers
+    is not launchd-owned (see :func:`launchd_service_label`), ``launchctl`` is missing or fails, or the
+    print output carries no ``exit timeout`` line. Callers
     must treat ``None`` as fail-open: the configured drain stands unchanged.
     """
     label = label or launchd_service_label(environ, platform=platform)

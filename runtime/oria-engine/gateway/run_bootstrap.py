@@ -1,6 +1,7 @@
 """Process startup phases; diagnostics remain in the gateway facade."""
 from __future__ import annotations
 
+import importlib
 import logging
 import threading
 import time
@@ -26,6 +27,50 @@ def _start_deferred_state_db_integrity_check(evidence: dict) -> None:
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
+
+STOP_PATH_MODULES = (
+    "cron.jobs",
+    "cron.scheduler",
+    "gateway.config_loader",
+    "gateway.drain_control",
+    "gateway.host_rendezvous",
+    "gateway.lifecycle_ledger",
+    "gateway.restart",
+    "gateway.restart_loop_guard",
+    "gateway.restart_notice",
+    "gateway.run_api",
+    "gateway.run_runtime",
+    "gateway.run_shutdown_session_end",
+    "gateway.session_acp_lifecycle",
+    "gateway.session_hosted_service",
+    "gateway.session_llm_oneshot",
+    "gateway.shutdown_flush",
+    "gateway.shutdown_watchdog",
+    "gateway.status",
+    "gateway.stuck_loop_counts",
+    "oria_core_cli._launchers",
+    "oria_core_cli.nous_auth_keepalive",
+    "oria_core_cli.observability.shared_metrics_process",
+    "oria_core_cli.update_pause_record",
+    "agent.auxiliary_client",
+    "agent.terminal_env_registry",
+    "tools.async_delegation",
+    "tools.browser_session_lifecycle",
+    "tools.environments.local",
+    "tools.process_registry",
+    "tools.terminal_tool_lifecycle",
+    "tui_gateway.launch_profile_policy",
+)
+
+
+def preload_stop_path_modules() -> None:
+    """Keep shutdown dependencies available during an in-place source update."""
+    for name in STOP_PATH_MODULES:
+        try:
+            importlib.import_module(name)
+        except Exception:
+            logger.warning("Could not preload gateway shutdown module %s", name, exc_info=True)
+
 
 async def _start_gateway_replace_existing_instance(existing_pid: int, replace: bool) -> bool:
     """Handle a live gateway PID under this ORIA_CORE_HOME: replace it (``--replace``) or refuse.
@@ -886,6 +931,7 @@ async def start_gateway(config: Optional[GatewayConfig] = None, replace: bool = 
         _unclean_exit = _best_effort(_lifecycle_record_startup, "Lifecycle ledger startup record failed: %s")
         _best_effort(_start_keepalive, "Nous auth keepalive did not start: %s")
         _ensure_windows_gateway_venv_imports()
+        preload_stop_path_modules()
 
         _early_verdict = await _start_gateway_run_runner(runner, _signal_initiated_shutdown, idle_exit=idle_exit)
         startup.mark("runner_and_required_warmup")

@@ -14,6 +14,7 @@ import {
 } from '../../electron/modules/daemon-sync/daemon-probe';
 import { startHeadlessDaemon } from '../../electron/modules/daemon-sync/daemon-runner';
 import { registerDaemonSyncIpc } from '../../electron/modules/daemon-sync/ipc';
+import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { createDaemonSyncApi } from '../../electron/preload-api/daemon-sync';
 import { DaemonSettingsCard } from '../../src/widgets/settings-shell/ui/DaemonSettingsCard';
 
@@ -297,6 +298,56 @@ describe('headless daemon', () => {
       },
     };
   }
+
+  it('isolates the gateway lock directory and scrubs inherited Python and legacy selectors', async () => {
+    const { endpoint, options, spawn } = fixture();
+    const inherited = {
+      HERMES_HOME: '~/.hermes',
+      HERMES_GATEWAY_LOCK_DIR: '~/.local/state/hermes/gateway-locks',
+      Hermes_Profile: 'native',
+      _Hermes_Gateway: '1',
+      New_CC_Hermes_Runtime_Extras: '/legacy/extras',
+      PythonHome: '/foreign/python',
+      PYTHONPATH: '/foreign/packages',
+      PYTHONUSERBASE: '/foreign/userbase',
+      Virtual_Env: '/foreign/venv',
+      CONDA_PREFIX: '/foreign/conda',
+      UV_PROJECT_ENVIRONMENT: '/foreign/uv',
+      ORIA_CORE_SPAWN: 'desktop',
+      ORIA_CORE_DESKTOP_READY_FILE: '/foreign/ready',
+      ORIA_CORE_PROFILE: 'foreign',
+    };
+    const daemon = await startHeadlessDaemon({
+      ...options,
+      environment: {
+        ...options.environment,
+        ...inherited,
+        ORIA_CORE_GATEWAY_LOCK_DIR: '/foreign/locks',
+        PATH: '/usr/bin',
+      },
+      waitForReady: async () => endpoint,
+    });
+    try {
+      const env = spawn.mock.calls[0][2].env;
+      for (const key of Object.keys(inherited)) expect(env).not.toHaveProperty(key);
+      expect(env).toMatchObject({
+        PATH: '/usr/bin',
+        ORIA_CORE_HOME: options.engineHome,
+        ORIA_CORE_HOME_MODE: '700',
+        ORIA_CORE_GATEWAY_LOCK_DIR: resolveNewCCOriaCoreInstance({
+          userDataPath: root,
+          environment: {},
+        }).gatewayLockDir,
+        ORIA_CORE_GATEWAY_DETACHED: '1',
+        PYTHONDONTWRITEBYTECODE: '1',
+        PYTHONNOUSERSITE: '1',
+        PYTHONUTF8: '1',
+        PYTHONIOENCODING: 'utf-8',
+      });
+    } finally {
+      await daemon.shutdown();
+    }
+  });
 
   it.each(['SIGINT', 'SIGTERM'] as const)(
     'publishes after readiness and cleans up on %s',

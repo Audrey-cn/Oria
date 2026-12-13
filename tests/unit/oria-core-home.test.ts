@@ -34,6 +34,17 @@ describe('resolveOriaCoreHome', () => {
     });
   });
 
+  it('ignores the native Hermes home inherited from a shell', () => {
+    const userDataPath = '/tmp/user-data';
+    expect(
+      resolveOriaCoreHome({ environment: { HERMES_HOME: '~/.hermes' }, userDataPath })
+    ).toEqual({
+      path: join(userDataPath, 'oria-core'),
+      fromEnv: false,
+      isolatedDefault: true,
+    });
+  });
+
   it('keeps the legacy home until the engine home exists', () => {
     const userDataPath = mkdtempSync(join(tmpdir(), 'oria-engine-home-'));
     try {

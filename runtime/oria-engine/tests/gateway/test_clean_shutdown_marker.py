@@ -8,6 +8,7 @@ crash-turn recovery is skipped and orphan turn markers are discarded.
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 
 from gateway.config import GatewayConfig, Platform
 from gateway.session import SessionSource, SessionStore
@@ -33,9 +34,15 @@ def _make_store(tmp_path):
 class TestCleanShutdownMarker:
     """Test that the marker file controls session suspension on startup."""
 
-    def test_marker_written_on_graceful_stop(self, tmp_path, monkeypatch):
-        """stop() should write .clean_shutdown marker."""
+    @pytest.mark.parametrize("settle_fails", [False, True])
+    def test_marker_written_on_graceful_stop(self, tmp_path, monkeypatch, settle_fails):
+        """A failed teardown leaves interrupted-turn recovery enabled."""
         monkeypatch.setattr("gateway.run._oria_core_home", tmp_path)
+        if settle_fails:
+            monkeypatch.setattr(
+                "gateway.run_runtime.settle_gateway_runtime",
+                AsyncMock(side_effect=ModuleNotFoundError("module removed during upgrade")),
+            )
         marker = tmp_path / ".clean_shutdown"
         assert not marker.exists()
 
@@ -73,7 +80,7 @@ class TestCleanShutdownMarker:
             import asyncio
             asyncio.get_event_loop().run_until_complete(runner.stop())
 
-        assert marker.exists(), ".clean_shutdown marker should exist after graceful stop"
+        assert marker.exists() is not settle_fails
 
 
 # ---------------------------------------------------------------------------

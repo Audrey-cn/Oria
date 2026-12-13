@@ -114,7 +114,7 @@
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
-    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@novnc/novnc": "1.7.0",
     "@repomix/tree-sitter-wasms": "0.1.17",
     "@sentry/electron": "8.5.0",

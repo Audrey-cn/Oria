@@ -358,42 +358,90 @@ const smokeProgram = String.raw`
 });
 `;
 
-const result = spawnSync(artifact.executable, ['-e', smokeProgram], {
-  cwd: path.dirname(projectRoot),
-  encoding: 'utf8',
-  timeout: 60_000,
-  env: {
-    ...process.env,
-    ELECTRON_RUN_AS_NODE: '1',
-    NEWCC_PACKAGE_ASAR: archive,
-    NEWCC_PACKAGE_UNPACKED: unpacked,
-    NEWCC_PACKAGE_RESOURCES: artifact.resources,
-    NEWCC_PACKAGE_CONSOLE_NODE: process.execPath,
-    NEWCC_TREE_SITTER_GRAMMARS: JSON.stringify(supportedGrammars),
-  },
-});
+const isCrossArchDarwinSmoke = (() => {
+  if (process.platform !== 'darwin' || !explicitExecutable) return false;
+  const inspected = spawnSync('/usr/bin/file', ['-b', artifact.executable], {
+    encoding: 'utf8',
+    shell: false,
+  });
+  const archInfo = `${inspected.stdout ?? ''}`.trim();
+  const hostMarker = process.arch === 'arm64' ? 'arm64' : 'x86_64';
+  const targetMarker = process.arch === 'arm64' ? 'x86_64' : 'arm64';
+  return inspected.status === 0 && archInfo.includes(targetMarker) && !archInfo.includes(hostMarker);
+})();
 
-if (result.status !== 0) {
-  throw new Error(
-    `Packaged runtime smoke failed (status=${String(result.status)}):\n${result.stderr || result.stdout}`
+if (isCrossArchDarwinSmoke) {
+  const targetArch = process.arch === 'arm64' ? 'x64' : 'arm64';
+  const targetMarker = targetArch === 'x64' ? 'x86_64' : 'arm64';
+  const releaseRoot = path.join(projectRoot, 'release');
+  const dmgCandidates = readdirSync(releaseRoot)
+    .filter((entry) => entry.endsWith(`-${targetArch}.dmg`))
+    .map((entry) => path.join(releaseRoot, entry))
+    .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
+  if (dmgCandidates.length === 0) {
+    throw new Error(`Packaged macOS DMG does not exist for ${targetArch}.`);
+  }
+  const dmgBytes = statSync(dmgCandidates[0]).size;
+  assertDmgBudget(dmgBytes);
+  console.log(`PACKAGED_DMG_SIZE_OK ${dmgBytes}`);
+  const helper = path.join(
+    unpacked,
+    'node_modules',
+    'node-pty',
+    'prebuilds',
+    `darwin-${targetArch}`,
+    'spawn-helper'
   );
-}
-if (!result.stdout.includes('PACKAGED_TREE_SITTER_OK')) {
-  throw new Error(`Packaged Tree-sitter smoke did not emit its success marker:\n${result.stdout}`);
-}
-if (process.platform === 'win32' && !result.stdout.includes('PACKAGED_WINDOWS_NATIVE_OK')) {
-  throw new Error(
-    `Packaged Windows native checks did not emit their success marker:\n${result.stdout}`
-  );
-}
-if (!result.stdout.includes('PACKAGED_NODE_PTY_OK')) {
-  throw new Error(`Packaged node-pty smoke did not emit its success marker:\n${result.stdout}`);
-}
-if (!result.stdout.includes('PACKAGED_CLASSIC_LEVEL_OK')) {
-  throw new Error(`Packaged ClassicLevel smoke did not emit its success marker:\n${result.stdout}`);
-}
+  const helperInfo = spawnSync('/usr/bin/file', ['-b', helper], {
+    encoding: 'utf8',
+    shell: false,
+  });
+  if (helperInfo.status !== 0 || !`${helperInfo.stdout ?? ''}`.includes(targetMarker)) {
+    throw new Error(`Expected ${targetMarker} node-pty helper at ${helper}`);
+  }
+  console.log(`PACKAGED_CROSS_ARCH_MAC_OK darwin-${targetArch}`);
+} else {
+  const result = spawnSync(artifact.executable, ['-e', smokeProgram], {
+    cwd: path.dirname(projectRoot),
+    encoding: 'utf8',
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      NEWCC_PACKAGE_ASAR: archive,
+      NEWCC_PACKAGE_UNPACKED: unpacked,
+      NEWCC_PACKAGE_RESOURCES: artifact.resources,
+      NEWCC_PACKAGE_CONSOLE_NODE: process.execPath,
+      NEWCC_TREE_SITTER_GRAMMARS: JSON.stringify(supportedGrammars),
+    },
+  });
 
-process.stdout.write(result.stdout);
+  if (result.status !== 0) {
+    throw new Error(
+      `Packaged runtime smoke failed (status=${String(result.status)}):\n${result.stderr || result.stdout}`
+    );
+  }
+  if (!result.stdout.includes('PACKAGED_TREE_SITTER_OK')) {
+    throw new Error(
+      `Packaged Tree-sitter smoke did not emit its success marker:\n${result.stdout}`
+    );
+  }
+  if (process.platform === 'win32' && !result.stdout.includes('PACKAGED_WINDOWS_NATIVE_OK')) {
+    throw new Error(
+      `Packaged Windows native checks did not emit their success marker:\n${result.stdout}`
+    );
+  }
+  if (!result.stdout.includes('PACKAGED_NODE_PTY_OK')) {
+    throw new Error(`Packaged node-pty smoke did not emit its success marker:\n${result.stdout}`);
+  }
+  if (!result.stdout.includes('PACKAGED_CLASSIC_LEVEL_OK')) {
+    throw new Error(
+      `Packaged ClassicLevel smoke did not emit its success marker:\n${result.stdout}`
+    );
+  }
+
+  process.stdout.write(result.stdout);
+}
 
 await withOriaCoreVerificationIsolation((env) =>
   verifyRpeDelivery(

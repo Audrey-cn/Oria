@@ -2,3 +2,4 @@ tools/run-experience-parity.mjs text eol=lf
 tools/newcc-experience-adapter.mjs text eol=lf
 tools/oria-core-experience-adapter.mjs text eol=lf
 docker/shared-desktop/start-desktop.sh text eol=lf
+runtime/oria-engine/** -text

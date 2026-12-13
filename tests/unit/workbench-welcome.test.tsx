@@ -447,6 +447,7 @@ describe('Workbench welcome', () => {
     const { container } = render(home({ sessions: [session] }));
     await screen.findByText(approval.title);
     expect(container.querySelector('[data-welcome-entry]')).toHaveTextContent(approval.title);
+    expect(container.querySelector('.wb-welcome-more')).not.toHaveAttribute('open');
     fireEvent.click(screen.getByText('2 more items'));
     expect(
       [...container.querySelectorAll('[data-welcome-entry]')].map((node) =>

@@ -1,4 +1,4 @@
-import { CornerLeftDown, Files, GitCompareArrows, MessagesSquare } from 'lucide-react';
+import { Files, GitCompareArrows, MessagesSquare } from 'lucide-react';
 import type { WelcomeRecommendation } from '../model/welcomeRecommendations';
 
 const icons = { followUp: MessagesSquare, change: GitCompareArrows, review: Files };
@@ -48,7 +48,6 @@ export function WelcomeRecommendations({
               <span className="wb-context-meta" data-kind={card.kind}>
                 <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
                 {categories[card.kind]}
-                <CornerLeftDown size={14} strokeWidth={1.75} aria-hidden />
               </span>
               <strong>{card.title}</strong>
               <span className="wb-context-hint">{card.hint}</span>

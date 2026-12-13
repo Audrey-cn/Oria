@@ -124,9 +124,6 @@
   font-size: var(--oria-text-micro);
   letter-spacing: 0.02em;
 }
-.wb-welcome-card-trailing {
-  margin-inline-start: auto;
-}
 .wb-welcome-card-title {
   font-size: var(--oria-text-header);
   font-weight: 560;
@@ -138,13 +135,6 @@
   font-size: var(--oria-text-ui);
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-.wb-welcome-card-cue {
-  margin-top: auto;
-  padding-top: 10px;
-  color: var(--oria-text-secondary);
-  font-size: var(--oria-text-caption);
-  font-weight: 500;
 }
 @media (prefers-reduced-motion: reduce) {
   .wb-welcome * {
@@ -413,9 +403,6 @@
 .wb-context-meta {
   width: 100%;
 }
-.wb-context-meta svg:last-child {
-  margin-inline-start: auto;
-}
 .wb-context-card strong {
   font-size: var(--oria-text-body);
   font-weight: 560;
@@ -475,14 +462,45 @@
   background: var(--oria-card-surface);
   padding: 16px;
   box-shadow: var(--oria-card-top-sheen);
+  transition:
+    border-color 160ms var(--oria-ease-out),
+    background-color 160ms var(--oria-ease-out);
+}
+.wb-night:has(.wb-night-spark-insert:hover) {
+  border-color: var(--oria-card-border-hover);
+  background-color: var(--oria-surface-card-hover);
 }
 .wb-night:has([data-welcome-entry='spark']) .wb-night-toggle {
   padding: 2px 4px 2px 0;
 }
 .wb-night article[data-welcome-entry='spark'] {
+  position: relative;
   margin-top: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--oria-border-hairline);
+}
+.wb-night-spark:has(.wb-night-spark-insert:focus-visible) {
+  outline: 2px solid var(--oria-focus-border);
+  outline-offset: 4px;
+  border-radius: var(--oria-card-radius-control);
+}
+.wb-night-spark-insert {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.wb-welcome .wb-night-spark-insert:enabled:hover {
+  background-color: transparent;
+}
+.wb-night-spark-insert:focus-visible {
+  outline: none;
+}
+.wb-night-spark-notes {
+  position: relative;
+  z-index: 1;
 }
 .wb-night article[data-welcome-entry='spark'] h3 {
   font-size: 15px;
@@ -533,27 +551,19 @@
   min-width: var(--oria-card-action-height);
   justify-content: center;
 }
-.wb-night-toggle > svg:last-child,
 .wb-night-actions .wb-welcome-link > svg:last-child {
   transition: transform 160ms var(--oria-ease-out);
 }
-.wb-night-toggle[aria-expanded='true'] > svg:last-child {
-  transform: rotate(90deg);
-}
 .wb-night-actions {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 .wb-night-actions .wb-welcome-link {
   padding-inline: 6px;
   margin-inline-start: -6px;
-}
-.wb-night-actions .wb-welcome-action {
-  border: 0;
-  background: transparent;
-  color: var(--oria-text-primary);
-  padding-inline: 8px;
-  margin-inline-end: -8px;
 }
 .wb-night-actions .wb-welcome-link[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);

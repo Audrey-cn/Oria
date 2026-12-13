@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, CornerLeftDown, Moon, Settings2 } from 'lucide-react';
+import { ChevronDown, Moon, Settings2 } from 'lucide-react';
 import { dreamOutcome } from '../../../shared/lib/dreamOutcome';
 import {
   getCachedMemoryVaultList,
@@ -82,8 +82,22 @@ function IdeaBody({
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const count = new Set(idea.linkedNodeIds).size;
+  const insertLabel = hasDraft
+    ? zh
+      ? '追加到下方输入框'
+      : 'Append to current draft'
+    : zh
+      ? '把请求填入下方输入框'
+      : 'Insert request into message';
   return (
-    <article data-welcome-entry="spark">
+    <article className="wb-night-spark" data-welcome-entry="spark">
+      <button
+        className="wb-night-spark-insert"
+        type="button"
+        aria-label={insertLabel}
+        title={idea.actionPrompt}
+        onClick={() => onInsert(idea)}
+      />
       <h3>{idea.title}</h3>
       <p className="wb-welcome-insight">{idea.insight}</p>
       <div className="wb-night-actions">
@@ -94,27 +108,11 @@ function IdeaBody({
           aria-controls={detailsId}
           onClick={() => setExpanded(!expanded)}
         >
-          <BookOpen size={14} strokeWidth={1.75} aria-hidden />
           {zh ? `关联的 ${count} 条记录` : `${count} linked notes`}
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
         </button>
-        <button
-          className="wb-welcome-action"
-          type="button"
-          title={idea.actionPrompt}
-          onClick={() => onInsert(idea)}
-        >
-          <CornerLeftDown size={14} strokeWidth={1.75} aria-hidden />
-          {hasDraft
-            ? zh
-              ? '追加到下方输入框'
-              : 'Append to current draft'
-            : zh
-              ? '把请求填入下方输入框'
-              : 'Insert request into message'}
-        </button>
       </div>
-      <div id={detailsId} hidden={!expanded}>
+      <div id={detailsId} hidden={!expanded} className="wb-night-spark-notes">
         {expanded && <LinkedNotes idea={idea} zh={zh} />}
       </div>
     </article>
@@ -201,7 +199,6 @@ export function WelcomeNightIdeas({
           <Moon size={15} strokeWidth={1.75} aria-hidden />
           <strong>{label}</strong>
           {statusText && <span>{statusText}</span>}
-          <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
         </button>
         {enabled && (
           <button

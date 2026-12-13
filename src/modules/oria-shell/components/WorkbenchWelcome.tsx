@@ -1,11 +1,9 @@
 import { LocalExample } from '../../../shared/ui/LocalExample';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpRight,
   Bell,
   ChevronRight,
   Clock3,
-  CornerLeftDown,
   FolderOpen,
   ListChecks,
   PackageCheck,
@@ -92,8 +90,6 @@ const labels = {
     workspace: '本地工作区',
     exampleDesc: '粘贴零散记录，自动梳理为清晰待办并标出需确认项。',
     folderDesc: '绑定一个本机项目或资料目录，让 Oria 在明确边界内协作。',
-    setupCue: '前往配置',
-    folderCue: '浏览本机目录',
     exampleSubtitle: '无需模型与文件权限，离线试看笔记如何整理为待办',
     examplePrompt: '请把下面的笔记整理成待办事项，并标出需要确认的问题。',
     more: (n: number) => `另有 ${n} 项`,
@@ -125,8 +121,6 @@ const labels = {
     workspace: 'Workspace',
     exampleDesc: 'Paste rough notes to build a clear checklist and flag open questions.',
     folderDesc: 'Open a local project or notes folder so Oria works within clear boundaries.',
-    setupCue: 'Set up provider',
-    folderCue: 'Browse folder',
     exampleSubtitle: 'Offline preview — no key or file access needed',
     examplePrompt: 'Turn the following notes into a to-do list and flag any open questions.',
     more: (n: number) => `${n} more ${n === 1 ? 'item' : 'items'}`,
@@ -347,21 +341,15 @@ export function WorkbenchWelcome({
                     type="button"
                     className="wb-welcome-card wb-welcome-card--example"
                     aria-label={hasDraft ? t.append : t.fill}
+                    title={hasDraft ? t.append : t.fill}
                     onClick={() => onFillDraft(t.examplePrompt)}
                   >
                     <span className="wb-welcome-card-top">
                       <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" />
                       <span className="wb-welcome-card-eyebrow">{t.quickStart}</span>
-                      <CornerLeftDown
-                        className="wb-welcome-card-trailing"
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
                     </span>
                     <span className="wb-welcome-card-title">{t.example}</span>
                     <span className="wb-welcome-card-desc">{t.exampleDesc}</span>
-                    <span className="wb-welcome-card-cue">{hasDraft ? t.append : t.fill}</span>
                   </button>
                 )}
                 {modelConfigured === false && (
@@ -374,16 +362,9 @@ export function WorkbenchWelcome({
                     <span className="wb-welcome-card-top">
                       <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
                       <span className="wb-welcome-card-eyebrow">{t.step1}</span>
-                      <ArrowUpRight
-                        className="wb-welcome-card-trailing"
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
                     </span>
                     <span className="wb-welcome-card-title">{t.model}</span>
                     <span className="wb-welcome-card-desc">{t.setup}</span>
-                    <span className="wb-welcome-card-cue">{t.setupCue}</span>
                   </button>
                 )}
                 <button
@@ -395,16 +376,9 @@ export function WorkbenchWelcome({
                   <span className="wb-welcome-card-top">
                     <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
                     <span className="wb-welcome-card-eyebrow">{t.workspace}</span>
-                    <ArrowUpRight
-                      className="wb-welcome-card-trailing"
-                      size={14}
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
                   </span>
                   <span className="wb-welcome-card-title">{t.folder}</span>
                   <span className="wb-welcome-card-desc">{t.folderDesc}</span>
-                  <span className="wb-welcome-card-cue">{t.folderCue}</span>
                 </button>
               </div>
               {modelConfigured === false && (

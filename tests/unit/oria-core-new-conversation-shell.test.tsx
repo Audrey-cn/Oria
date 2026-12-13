@@ -1816,24 +1816,37 @@ describe('Hermes renderer-only new conversation shell', () => {
     expect(shellMocks.inputAreaProps.current!.attachmentConsumeNonce).toBe(beforeSwitch + 1);
   });
 
-  it('opens the original conversation by ID and protects an unsent draft', async () => {
+  it('opens the original conversation by ID from the inbox and protects an unsent draft', async () => {
     const electronAPI = window.electronAPI;
     vi.stubGlobal('window', browserWindow);
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: electronAPI });
     shellMocks.projection.activeSessionId = null;
-    render(<OriaCoreChatShell />);
-    await act(async () => shellMocks.sidebarProps.current!.onNew());
-    await act(async () => shellMocks.inputAreaProps.current!.onInputChange('My original draft'));
-    fireEvent.click(screen.getByRole('button', { name: 'Resume conversation' }));
-    expect(shellMocks.chat.activateSession).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep draft' }));
-    expect(shellMocks.inputAreaProps.current!.input).toBe('My original draft');
-    fireEvent.click(screen.getByRole('button', { name: 'Resume conversation' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Discard draft and open' }));
-    expect(shellMocks.chat.activateSession).toHaveBeenCalledWith('durable-1');
+    shellMocks.projection.pendingPromptBuffer = {
+      'durable-1': {
+        sessionId: 'durable-1',
+        kind: 'clarify',
+        requestId: 'req-draft-text',
+        payload: { question: 'Confirm release target?' },
+      },
+    };
+    try {
+      render(<OriaCoreChatShell />);
+      await act(async () => shellMocks.sidebarProps.current!.onNew());
+      await act(async () => shellMocks.inputAreaProps.current!.onInputChange('My original draft'));
+      fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }));
+      expect(shellMocks.chat.activateSession).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep draft' }));
+      expect(shellMocks.inputAreaProps.current!.input).toBe('My original draft');
+      fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard draft and open' }));
+      expect(shellMocks.chat.activateSession).toHaveBeenCalledWith('durable-1');
+    } finally {
+      shellMocks.projection.pendingPromptBuffer = {};
+    }
   });
 
-  it('protects an attachment-only draft when resuming, and keeps attachments when picking the first folder', async () => {
+  it('protects an attachment-only draft when opening from inbox, and keeps attachments when picking the first folder', async () => {
     const electronAPI = window.electronAPI;
     vi.stubGlobal('window', browserWindow);
     Object.defineProperty(window, 'electronAPI', {
@@ -1847,17 +1860,37 @@ describe('Hermes renderer-only new conversation shell', () => {
       },
     });
     shellMocks.projection.activeSessionId = null;
-    render(<OriaCoreChatShell />);
-    await act(async () => shellMocks.inputAreaProps.current!.onDraftAttachmentsChange(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Resume conversation' }));
-    expect(shellMocks.chat.activateSession).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep draft' }));
-    const nonce = shellMocks.inputAreaProps.current!.attachmentConsumeNonce;
-    await act(async () => shellMocks.inputAreaProps.current!.identityControls.props.onAddProject());
-    expect(
-      shellMocks.inputAreaProps.current!.identityControls.props.selectedWorkspace.name.toLowerCase()
-    ).toBe('picked');
-    expect(shellMocks.inputAreaProps.current!.attachmentConsumeNonce).toBe(nonce);
+    shellMocks.projection.pendingPromptBuffer = {
+      'durable-1': {
+        sessionId: 'durable-1',
+        kind: 'clarify',
+        requestId: 'req-draft-att',
+        payload: { question: 'Confirm attachment target?' },
+      },
+    };
+    try {
+      render(<OriaCoreChatShell />);
+      await act(async () => shellMocks.inputAreaProps.current!.onDraftAttachmentsChange(true));
+      fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }));
+      expect(shellMocks.chat.activateSession).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep draft' }));
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Inbox' })).getByRole('button', {
+          name: /Close|关闭/,
+        })
+      );
+      const nonce = shellMocks.inputAreaProps.current!.attachmentConsumeNonce;
+      await act(async () =>
+        shellMocks.inputAreaProps.current!.identityControls.props.onAddProject()
+      );
+      expect(
+        shellMocks.inputAreaProps.current!.identityControls.props.selectedWorkspace.name.toLowerCase()
+      ).toBe('picked');
+      expect(shellMocks.inputAreaProps.current!.attachmentConsumeNonce).toBe(nonce);
+    } finally {
+      shellMocks.projection.pendingPromptBuffer = {};
+    }
   });
 
   it.each([

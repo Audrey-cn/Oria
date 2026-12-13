@@ -80,8 +80,8 @@ const props = {
   language: 'en' as const,
   hasDraft: false,
   modelConfigured: true,
-  projects: [project],
-  sessions: [],
+  projects: [] as (typeof project)[],
+  sessions: [] as OriaCoreSessionView[],
   sessionsReady: true,
   approvals: {},
   onOpenMemory: openMemory,
@@ -130,6 +130,7 @@ describe('Workbench welcome', () => {
     });
     const params = {
       language: 'zh' as const,
+      projects: [project],
       sessions: [session, { ...session, sessionId: 'other', profile: 'other', title: 'Other' }],
       hasDraft: true,
     };
@@ -161,13 +162,17 @@ describe('Workbench welcome', () => {
     expect(screen.getByText('K234 排期与提醒')).toBeVisible();
     expect(selectPrompt).not.toHaveBeenCalled();
   });
-  it('reports a settled empty vault even with a non-authoritative catalog', async () => {
+  it('stays completely silent when nightly inspirations have no verified discovery', async () => {
     enableDream();
     vi.stubGlobal('electronAPI', { memoryVault: { listSparks: async () => [] } });
-    render(home({ sessions: [session], sessionsReady: false }));
+    const { container } = render(
+      home({ projects: [project], sessions: [session], sessionsReady: false })
+    );
     await act(async () => {});
-    expect(screen.getByText('No new discoveries')).toBeVisible();
-    expect(screen.queryByText(/Reading inspirations|Review the release notes/)).toBeNull();
+    expect(container.querySelector('.wb-night')).toBeNull();
+    expect(
+      screen.queryByText(/No new discoveries|Reading inspirations|Review the release notes/)
+    ).toBeNull();
   });
   it.each(['getDreamSnapshot', 'listSparks'])(
     'bounds a stalled %s read and ignores late results after focus recovery',
@@ -184,10 +189,8 @@ describe('Workbench welcome', () => {
       const runDream = vi.fn();
       vi.stubGlobal('electronAPI', { memoryVault: { [method]: read, runDream } });
       render(home());
-      expect(screen.getByText('Reading inspirations…')).toBeVisible();
+      expect(screen.queryByText('Fresh')).toBeNull();
       await act(() => vi.advanceTimersByTimeAsync(5000));
-      expect(screen.getByText('Could not read nightly inspirations')).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible();
       await act(async () => {
         fireEvent.focus(window);
       });
@@ -199,10 +202,23 @@ describe('Workbench welcome', () => {
       expect(runDream).not.toHaveBeenCalled();
     }
   );
-  it('revokes an open discard-draft action when its session loses authority', () => {
-    const params = { hasDraft: true, sessions: [session] };
+  it('revokes an open inbox modal when its session loses catalog authority', () => {
+    const params = {
+      hasDraft: true,
+      projects: [project],
+      sessions: [session],
+      prompts: {
+        [session.sessionId]: {
+          sessionId: session.sessionId,
+          kind: 'clarify' as const,
+          requestId: 'q-draft',
+          payload: { question: 'Confirm release target?' },
+        },
+      },
+    };
     const { rerender } = render(home(params));
-    fireEvent.click(screen.getByRole('button', { name: 'Resume conversation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }));
     expect(screen.getByRole('button', { name: 'Discard draft and open' })).toBeVisible();
     rerender(home({ ...params, sessionsReady: false }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -295,6 +311,7 @@ describe('Workbench welcome', () => {
       home({
         language: 'zh',
         hasDraft: true,
+        projects: [project],
         workspacePath: '/repos/Atlas',
         sessions: [
           session,
@@ -335,6 +352,7 @@ describe('Workbench welcome', () => {
     vi.stubGlobal('electronAPI', { oriaCore: { prefetchHistoryWindow }, gitPanel: { getStatus } });
     const params = {
       language: 'zh' as const,
+      projects: [project],
       sessions: [session, { ...session, sessionId: 'other', cwd: '/repos/Other', title: 'Other' }],
     };
     const { rerender } = render(home({ ...params, workspacePath: session.cwd! }));
@@ -371,60 +389,45 @@ describe('Workbench welcome', () => {
     }
   });
 
-  it('offers offline folder selection before connecting the first model', async () => {
+  it('offers offline folder selection on cold start before connecting the first model', async () => {
     const listSparks = vi.fn();
     vi.stubGlobal('electronAPI', { memoryVault: { listSparks } });
-    render(home({ modelConfigured: false }));
+    const { container } = render(home({ modelConfigured: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Choose a work folder' }));
     fireEvent.click(screen.getByRole('button', { name: 'Connect model' }));
     expect(props.onOpenFolder).toHaveBeenCalledOnce();
     expect(props.onOpenModel).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'See a local example' })).toBeVisible();
     expect(listSparks).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /Nightly inspirations.*two notes/ })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    );
-    expect(screen.queryByRole('button', { name: 'Memory settings' })).toBeNull();
+    expect(container.querySelector('.wb-night')).toBeNull();
   });
-  it('provides a real draft example without history', () => {
-    render(home());
+  it('provides a real draft example on cold start and hides folder starter once projects or workspace exist', () => {
+    const { rerender } = render(home());
     expect(screen.queryByRole('button', { name: 'See a local example' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Choose a work folder' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
     expect(selectPrompt).toHaveBeenCalledWith(expect.stringContaining('notes into a to-do list'));
+
+    rerender(home({ projects: [project] }));
+    expect(screen.queryByRole('button', { name: 'Choose a work folder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fill draft' })).toBeNull();
+
+    rerender(home({ projects: [], workspacePath: '/repos/Atlas' }));
+    expect(screen.queryByRole('button', { name: 'Choose a work folder' })).toBeNull();
   });
-  it('returns to the most recent openable session in the current profile', () => {
-    const later = new Date().toISOString();
-    render(
-      home({
-        modelConfigured: false,
-        sessions: [
-          session,
-          ...[
-            { source: 'tool' },
-            { archived: true },
-            { profile: 'another' },
-            { source: 'cron', workspaceKind: 'projectless' as const },
-          ].map((change, i) => ({
-            ...session,
-            sessionId: 'hidden-' + i,
-            updatedAt: later,
-            ...change,
-          })),
-        ],
-      })
-    );
-    expect(screen.getByRole('heading', { name: session.title! })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Resume conversation' }));
-    expect(props.onOpenSession).toHaveBeenCalledWith(session.sessionId);
-    expect(selectPrompt).not.toHaveBeenCalled();
+  it('does not mix the last normal conversation into the unified inbox', () => {
+    render(home({ projects: [project], sessions: [session] }));
+    expect(screen.queryByText(session.title!)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open inbox' })).toBeNull();
+    expect(props.onOpenSession).not.toHaveBeenCalled();
   });
-  it('opens the exact pending task before a newer delivery, the last conversation and an inspiration', async () => {
+  it('consolidates pending tasks and deliveries into one inbox entry card and floating master-detail modal', async () => {
     enableDream();
     const delivery: BotTaskRecord = {
       ...approval,
       id: 'delivery-2',
       title: 'Receive notes',
+      cwd: '/repos/Atlas',
       status: 'completed',
       approvals: [],
       updatedAt: Date.now() + 100,
@@ -438,34 +441,90 @@ describe('Workbench welcome', () => {
         pendingApprovals: [],
       },
     };
-    const resolveApproval = vi.fn(),
-      acknowledge = vi.fn();
+    const resolveApproval = vi.fn();
+    const acknowledge = vi.fn(async (id: string) => ({
+      ...delivery,
+      id,
+      delivery: { ...delivery.delivery!, acknowledgedAt: Date.now() },
+    }));
     vi.stubGlobal('electronAPI', {
       botTaskLedger: { list: async () => [delivery, approval], resolveApproval, acknowledge },
       memoryVault: { listSparks: async () => [spark('Trace sources')] },
     });
-    const { container } = render(home({ sessions: [session] }));
+    const { container } = render(home({ projects: [project], sessions: [session] }));
     await screen.findByText(approval.title);
-    expect(container.querySelector('[data-welcome-entry]')).toHaveTextContent(approval.title);
-    expect(container.querySelector('.wb-welcome-more')).not.toHaveAttribute('open');
-    fireEvent.click(screen.getByText('2 more items'));
-    expect(
-      [...container.querySelectorAll('[data-welcome-entry]')].map((node) =>
-        node.getAttribute('data-welcome-entry')
-      )
-    ).toEqual(['task', 'task', 'session', 'spark']);
-    fireEvent.click(screen.getByRole('button', { name: 'Review decision' }));
+    // Single entry card previews highest-priority item and hides nightly sparks while inbox is active.
+    expect(container.querySelectorAll('[data-welcome-entry]')).toHaveLength(1);
+    expect(screen.getByText('Inbox · 2 items')).toBeVisible();
+    expect(container.querySelector('.wb-welcome-more')).toBeNull();
+    expect(screen.queryByText('Trace sources')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
     const modal = screen.getByRole('dialog');
+    expect(within(modal).getByRole('tab', { name: /All.*2/ })).toBeVisible();
     expect(within(modal).getByText('Save the build?')).toBeVisible();
-    expect(within(modal).queryByText(delivery.title)).toBeNull();
     expect(resolveApproval).not.toHaveBeenCalled();
     expect(acknowledge).not.toHaveBeenCalled();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: 'Review delivery' }));
-    expect(within(screen.getByRole('dialog')).getByText('notes.md')).toBeVisible();
-    expect(acknowledge).not.toHaveBeenCalled();
+
+    // Switch to the delivery item in the left rail and verify "Continue in chat" auto-acknowledges & binds workspace.
+    fireEvent.click(within(modal).getByRole('option', { name: /Receive notes/ }));
+    expect(within(modal).getByText('notes.md')).toBeVisible();
+    await act(async () => {
+      fireEvent.click(within(modal).getByRole('button', { name: 'Continue in chat' }));
+    });
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith('delivery-2');
+    expect(selectPrompt).toHaveBeenCalledWith(
+      expect.stringContaining('notes.md'),
+      expect.objectContaining({ workspacePath: '/repos/Atlas', workspaceName: 'Atlas' })
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
-  it('opens the owning session for a buffered clarification before suggesting recent work', () => {
+  it('renders single-column adaptive modal for 1 item and supports bulk acknowledge for pure deliveries only', async () => {
+    const deliveryA: BotTaskRecord = {
+      ...approval,
+      id: 'deliv-a',
+      title: 'Brief A',
+      tier: 'interactive',
+      status: 'completed',
+      approvals: [],
+      delivery: {
+        summary: 'Summary A',
+        artifacts: ['a.md'],
+        durationMs: 2,
+        tokenUsage: approval.tokenUsage,
+        deliveredAt: Date.now() - 1_000,
+        acknowledgedAt: null,
+        pendingApprovals: [],
+      },
+    };
+    const deliveryB: BotTaskRecord = {
+      ...deliveryA,
+      id: 'deliv-b',
+      title: 'Brief B',
+      delivery: { ...deliveryA.delivery!, summary: 'Summary B', deliveredAt: Date.now() },
+    };
+    const acknowledged = new Set<string>();
+    const acknowledge = vi.fn(async (id: string) => {
+      acknowledged.add(id);
+      const base = id === 'deliv-a' ? deliveryA : deliveryB;
+      return { ...base, eventSeq: 5, delivery: { ...base.delivery!, acknowledgedAt: Date.now() } };
+    });
+    vi.stubGlobal('electronAPI', {
+      botTaskLedger: { list: async () => [approval, deliveryA, deliveryB], acknowledge },
+    });
+    render(home());
+    await screen.findByText(approval.title);
+    fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
+    const modal = screen.getByRole('dialog');
+    await act(async () => {
+      fireEvent.click(within(modal).getByRole('button', { name: 'Acknowledge all' }));
+    });
+    expect(acknowledged).toEqual(new Set(['deliv-a', 'deliv-b']));
+    // Only the blocking approval remains -> modal smoothly narrows to single-column with no filter tabs!
+    expect(modal).toHaveClass('wb-inbox-modal--single');
+    expect(within(modal).queryByRole('tablist')).toBeNull();
+  });
+  it('opens a buffered clarification inside the single-item inbox and jumps to the owning session', () => {
     const earlier = {
       ...session,
       sessionId: 'older',
@@ -474,12 +533,16 @@ describe('Workbench welcome', () => {
     };
     render(
       home({
+        projects: [project],
         sessions: [session, earlier],
         prompts: { older: { sessionId: 'older', kind: 'clarify', requestId: 'q1', payload: {} } },
       })
     );
     expect(screen.getByRole('heading', { name: 'Needs a date' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Review decision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
+    const modal = screen.getByRole('dialog');
+    expect(modal).toHaveClass('wb-inbox-modal--single');
+    fireEvent.click(within(modal).getByRole('button', { name: 'Open conversation' }));
     expect(props.onOpenSession).toHaveBeenCalledWith('older');
   });
   it('keeps the cached idea alongside a source-specific error when refreshing fails', async () => {
@@ -507,8 +570,8 @@ describe('Workbench welcome', () => {
       status: 'pending' as const,
     };
     const approvals = { [session.sessionId]: { [record.approvalId]: record } };
-    render(home({ approvals, sessions: [session] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review decision' }));
+    render(home({ approvals, projects: [project], sessions: [session] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open inbox' }));
     expect(
       screen.getByRole('dialog').querySelector('[data-oria-core-approval-card]')
     ).toHaveAttribute('data-oria-core-approval-card', record.approvalId);
@@ -536,7 +599,7 @@ describe('Workbench welcome', () => {
         ],
       },
     });
-    render(home({ hasDraft: true }));
+    render(home({ hasDraft: true, projects: [project] }));
     expect(await screen.findByRole('heading', { name: 'Check sources' })).toBeVisible();
     expect(screen.queryByText('Release checklist')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '2 linked notes' }));
@@ -553,34 +616,6 @@ describe('Workbench welcome', () => {
       'Explore Check sources',
       expect.objectContaining({ projectId: project.id })
     );
-  });
-  it('keeps the recent conversation available after a failed idea read and retries without starting a model', async () => {
-    enableDream();
-    const listSparks = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Unavailable'))
-      .mockResolvedValue([]);
-    const runDream = vi
-      .fn()
-      .mockResolvedValue({ ok: true, generationError: 'model-call', scannedNotes: 2 });
-    vi.stubGlobal('electronAPI', { memoryVault: { listSparks, runDream } });
-    render(home({ sessions: [session] }));
-    await screen.findByText('Could not read nightly inspirations');
-    expect(screen.getByRole('button', { name: 'Resume conversation' })).toBeVisible();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    });
-    expect(screen.queryByText('Could not read nightly inspirations')).toBeNull();
-    expect(runDream).not.toHaveBeenCalled();
-    expect(screen.queryByText('Memory settings', { selector: 'summary' })).toBeNull();
-    fireEvent.click(
-      screen.getByRole('button', { name: /Nightly inspirations.*No new discoveries/ })
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Run consolidation' }));
-    });
-    await screen.findByText('Consolidation did not finish. You can try again.');
-    expect(runDream).toHaveBeenCalledOnce();
   });
   it('updates the open welcome page after background Dream without polling or sending', async () => {
     enableDream();
@@ -610,12 +645,9 @@ describe('Workbench welcome', () => {
         },
       },
     });
-    const { unmount } = render(home({ language: 'zh' }));
-    const summary = await screen.findByRole('button', { name: /夜间灵感.*未通过质量核验/ });
-    expect(screen.getByRole('button', { name: '记忆设置' })).toBeVisible();
-    fireEvent.click(summary);
-    expect(screen.getByText(/扫描 7 条记忆，配对 2 组，返回 1 条候选/)).toBeVisible();
-    fireEvent.click(summary);
+    const { container, unmount } = render(home({ language: 'zh' }));
+    await act(async () => {});
+    expect(container.querySelector('.wb-night')).toBeNull();
     await act(async () => notify());
     expect(
       await screen.findByRole('heading', { name: 'Compare shipping manifests' })
@@ -633,7 +665,7 @@ describe('Workbench welcome', () => {
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
-  it('explains overlap separately from a rejected Dream proposal', async () => {
+  it('hides an overlapping spark silently when the suggestion above already covers it', async () => {
     enableDream();
     vi.stubGlobal('electronAPI', {
       oriaCore: {
@@ -646,53 +678,11 @@ describe('Workbench welcome', () => {
       },
       memoryVault: { listSparks: async () => [spark('K234 排期与提醒')] },
     });
-    render(home({ language: 'zh', sessions: [session] }));
-    expect(await screen.findByText('最新发现已包含在上方推荐中')).toBeVisible();
+    const { container } = render(
+      home({ language: 'zh', projects: [project], sessions: [session] })
+    );
+    expect(await screen.findByText('K234 的日期是 04-02 还是 04-03？')).toBeVisible();
     expect(screen.queryByText('K234 排期与提醒')).toBeNull();
-  });
-  it.each([
-    ['model-empty', 0, /夜间灵感.*模型没有发现/],
-    ['reasoning-only', 1, /夜间灵感.*未给出最终答案/],
-  ] as const)(
-    'shows the manual run outcome %s without publishing rejected content',
-    async (outcome, recoveries, label) => {
-      enableDream();
-      const runDream = vi.fn(async () => ({
-        ok: true,
-        runStatus: {
-          ranAt: new Date().toISOString(),
-          scannedNotes: 7,
-          candidatePairs: 2,
-          proposals: 0,
-          calls: 2,
-          repairs: 0,
-          outcome,
-          recoveries,
-        },
-      }));
-      vi.stubGlobal('electronAPI', { memoryVault: { listSparks: async () => [], runDream } });
-      render(home({ language: 'zh' }));
-      fireEvent.click(await screen.findByRole('button', { name: /夜间灵感.*最近没有新发现/ }));
-      fireEvent.click(screen.getByRole('button', { name: '立即整理一次' }));
-      expect(await screen.findByRole('button', { name: label })).toBeVisible();
-      if (recoveries) expect(screen.getByText(/补答 1 次/)).toBeVisible();
-      expect(runDream).toHaveBeenCalledExactlyOnceWith('zh');
-      expect(screen.getByText(/调用 2 次，其中纠错 0 次/)).toBeVisible();
-      expect(screen.queryByRole('button', { name: '把请求填入下方输入框' })).toBeNull();
-    }
-  );
-  it('explains where memory excerpts go before opening opt-in settings', () => {
-    render(home({ sessions: [session] }));
-    fireEvent.click(screen.getByRole('button', { name: /Nightly inspirations.*two notes/ }));
-    const benefit = screen.getByText(/connections between notes in different categories/);
-    expect(benefit).toBeVisible();
-    const disclosure = screen.getByText(/related note titles, categories and summaries/);
-    expect(disclosure).toBeVisible();
-    expect(disclosure).toHaveTextContent('up to 4 calls');
-    expect(benefit.nextElementSibling).toBe(disclosure);
-    fireEvent.click(screen.getByRole('button', { name: 'Memory settings' }));
-    expect(openMemory).toHaveBeenCalledOnce();
-    expect(useAppStore.getState().settings.autoDreamEnabled).toBe(false);
-    expect(sessionStorage.getItem('oria:settings-guide')).toBe('dream');
+    expect(container.querySelector('.wb-night')).toBeNull();
   });
 });

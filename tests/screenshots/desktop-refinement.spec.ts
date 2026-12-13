@@ -112,7 +112,7 @@ test('new chat separates the navigation and example controls and shows empty inp
   const welcome = page.locator('.wb-welcome-start');
   await expect(welcome.locator('.wb-welcome-card')).toHaveCount(2);
   await expect(welcome.locator('.local-example')).toHaveCount(0);
-  await expectVerticalGap(welcome, page.locator('.wb-night'), 18);
+  await expect(page.locator('.wb-night')).toHaveCount(0);
   const composer = page.locator('.task-canvas-composer[data-composer-empty]');
   const input = composer.locator('textarea');
   await newChat.focus();

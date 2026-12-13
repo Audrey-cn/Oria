@@ -54,8 +54,7 @@
   min-width: 0;
 }
 .wb-welcome-source,
-.wb-welcome-status,
-.wb-welcome-more > summary {
+.wb-welcome-status {
   color: var(--oria-text-secondary);
   font-size: var(--oria-text-caption);
 }
@@ -209,8 +208,7 @@
   background: var(--oria-control-bg);
   border: 1px solid var(--oria-card-border);
 }
-.wb-welcome-primary .wb-welcome-action,
-.wb-welcome-more .wb-welcome-row .wb-welcome-action {
+.wb-welcome-primary .wb-welcome-action {
   flex: none;
   min-height: 0;
   padding-inline: 0;
@@ -220,84 +218,30 @@
   color: var(--oria-text-secondary);
   transition: color 160ms var(--oria-ease-out);
 }
-.wb-welcome-primary .wb-welcome-action::after,
-.wb-welcome-more .wb-welcome-row .wb-welcome-action::after {
+.wb-welcome-primary .wb-welcome-action::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
 }
-.wb-welcome-primary .wb-welcome-action:enabled:hover,
-.wb-welcome-more .wb-welcome-row .wb-welcome-action:enabled:hover {
+.wb-welcome-primary .wb-welcome-action:enabled:hover {
   background-color: transparent;
 }
 .wb-welcome-primary:hover .wb-welcome-action,
-.wb-welcome-primary:hover .wb-welcome-action svg,
-.wb-welcome-more .wb-welcome-row:hover .wb-welcome-action,
-.wb-welcome-more .wb-welcome-row:hover .wb-welcome-action svg {
+.wb-welcome-primary:hover .wb-welcome-action svg {
   color: var(--oria-text-primary);
 }
-.wb-welcome-primary .wb-welcome-action:focus-visible,
-.wb-welcome-more .wb-welcome-row .wb-welcome-action:focus-visible {
+.wb-welcome-primary .wb-welcome-action:focus-visible {
   outline: none;
 }
-.wb-welcome button:enabled:hover,
-.wb-welcome summary:hover {
+.wb-welcome button:enabled:hover {
   color: var(--oria-text-primary);
   background-color: var(--oria-surface-card-hover);
 }
-.wb-welcome :is(button, summary):focus-visible,
+.wb-welcome button:focus-visible,
 .wb-welcome-actions button:focus-visible {
   outline: 2px solid var(--oria-focus-border);
   outline-offset: 2px;
-}
-.wb-welcome-more {
-  border: 1px solid var(--oria-card-border);
-  border-radius: var(--oria-card-radius);
-  background: var(--oria-card-surface);
-  box-shadow: var(--oria-card-top-sheen);
-  overflow: hidden;
-}
-.wb-welcome-more > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 14px;
-  list-style: none;
-  cursor: pointer;
-}
-.wb-welcome-more > summary::-webkit-details-marker {
-  display: none;
-}
-/* The card clips its overflow, so the focus ring sits inside the summary. */
-.wb-welcome-more > summary:focus-visible {
-  outline-offset: -2px;
-}
-.wb-welcome-more-chevron {
-  flex: none;
-  transition: transform 160ms var(--oria-ease-out);
-}
-.wb-welcome-more[open] > summary .wb-welcome-more-chevron {
-  transform: rotate(90deg);
-}
-.wb-welcome-more .wb-welcome-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--oria-border-hairline);
-  cursor: pointer;
-  transition: background-color 160ms var(--oria-ease-out);
-}
-.wb-welcome-more .wb-welcome-row:hover {
-  background-color: var(--oria-surface-card-hover);
-}
-.wb-welcome-more .wb-welcome-row:has(.wb-welcome-action:focus-visible) {
-  outline: 2px solid var(--oria-focus-border);
-  outline-offset: -2px;
 }
 .wb-welcome-status {
   flex-wrap: wrap;
@@ -447,20 +391,13 @@
   }
 }
 
-/* Quiet row by default; an active spark elevates it to a card. */
+/* Active verified spark card (silent when no discovery exists). */
 .wb-night {
-  border: 0;
-  border-top: 1px solid var(--oria-border-hairline);
-  border-radius: 0;
-  background: transparent;
-  padding: 12px 0 0;
-  min-width: 0;
-}
-.wb-night:has([data-welcome-entry='spark']) {
   border: 1px solid var(--oria-card-border);
   border-radius: var(--oria-card-radius);
   background: var(--oria-card-surface);
   padding: 16px;
+  min-width: 0;
   box-shadow: var(--oria-card-top-sheen);
   transition:
     border-color 160ms var(--oria-ease-out),
@@ -470,7 +407,7 @@
   border-color: var(--oria-card-border-hover);
   background-color: var(--oria-surface-card-hover);
 }
-.wb-night:has([data-welcome-entry='spark']) .wb-night-toggle {
+.wb-night .wb-night-toggle {
   padding: 2px 4px 2px 0;
 }
 .wb-night article[data-welcome-entry='spark'] {

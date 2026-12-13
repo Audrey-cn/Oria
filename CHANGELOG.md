@@ -1,6 +1,22 @@
+# Oria Beta 1.0 (1.0.0-beta.6)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.6) · 1.0.0-beta.6
+
+## 本次更新
+
+- **Oria Core 网关与环境隔离加固**：修复在应用热覆盖更新或后台启动时可能与系统独立代理服务争抢网关锁、状态文件或后台服务标签的问题；收敛 headless 后台启动环境变量、实例级锁目录与 `app.oria.core.*` 服务标识，彻底消除跨应用网关冲突。
+- **网关停机防僵死与优雅收敛**：在网关启动阶段预加载停机关键路径模块，防止应用覆盖升级期间延迟导入失败导致停机挂起；重构停机阶段容错与看门狗收敛逻辑，确保单步异常时仍可靠退出，并在 `--drain` 切换时按严格归属校验执行超时递进收敛。
+
+## What's new in 1.0.0-beta.6
+
+- **Oria Core gateway and environment isolation**: Fixed edge cases where in-place app updates or headless daemon startup could contend with standalone local agent services over gateway lock files, state directories, or service labels. Scoped headless daemon environment variables, per-instance lock directories, and `app.oria.core.*` service prefixes cleanly.
+- **Fail-safe gateway shutdown and owner drain**: Preloaded shutdown-path modules at gateway startup so in-place upgrades cannot break teardown with lazy import errors, hardened shutdown phase isolation and watchdog completion, and added ownership-verified escalation to `--drain` for unresponsive Oria gateway processes.
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.5)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.5) · 1.0.0-beta.5
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.5) · 1.0.0-beta.5
 
 ## 本次更新
 

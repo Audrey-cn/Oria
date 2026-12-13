@@ -385,33 +385,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   flex: none;
   padding: 14px 24px;
   border-top: 1px solid var(--oria-border-hairline);
-}
-
-.wb-inbox-nav-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
-  margin-inline-start: -8px;
-  border: 0;
-  border-radius: var(--oria-card-radius-control);
-  background: transparent;
-  color: var(--oria-text-secondary);
-  font-size: var(--oria-text-caption);
-  cursor: pointer;
-  transition:
-    background-color 140ms var(--oria-ease-out),
-    color 140ms var(--oria-ease-out);
-}
-
-.wb-inbox-nav-link:hover {
-  background: var(--oria-control-hover);
-  color: var(--oria-text-primary);
 }
 
 .wb-inbox-actions {

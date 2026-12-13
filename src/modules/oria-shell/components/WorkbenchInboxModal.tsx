@@ -38,8 +38,7 @@ const copy = {
     clarifyEyebrow: '待澄清',
     deliveryEyebrow: '待你签收',
     openThread: '前往原对话',
-    openCompanion: '在伙伴中查看',
-    openGoalStage: '前往群目标处理',
+    openGoalStage: '前往伙伴处理',
     openProposal: '前往伙伴查看详情',
     approveStep: '批准一次',
     rejectStep: '拒绝',
@@ -75,8 +74,7 @@ const copy = {
     clarifyEyebrow: 'Needs input',
     deliveryEyebrow: 'Ready to review',
     openThread: 'Open conversation',
-    openCompanion: 'View in Companions',
-    openGoalStage: 'Open group goal stage',
+    openGoalStage: 'Open in Companions',
     openProposal: 'Review in Companions',
     approveStep: 'Approve once',
     rejectStep: 'Reject',
@@ -505,33 +503,16 @@ export function WorkbenchInboxModal({
           </div>
 
           <footer className="wb-inbox-footer">
-            {selected.kind === 'approval' && (
-              <button
-                type="button"
-                className="wb-inbox-nav-link"
-                onClick={() => requestSessionJump(selected.session.sessionId)}
-              >
-                {t.openThread}
-              </button>
-            )}
-            {(selected.kind === 'task-approval' || selected.kind === 'task-delivery') && (
-              <button
-                type="button"
-                className="wb-inbox-nav-link"
-                onClick={() => {
-                  onClose();
-                  onOpenBot({
-                    botId: selected.task.botId,
-                    groupId: selected.task.groupId,
-                    drawerTab: 'tasks',
-                  });
-                }}
-              >
-                {t.openCompanion}
-              </button>
-            )}
-
             <div className="wb-inbox-actions">
+              {selected.kind === 'approval' && (
+                <button
+                  type="button"
+                  className="wb-inbox-btn wb-inbox-btn--secondary"
+                  onClick={() => requestSessionJump(selected.session.sessionId)}
+                >
+                  {t.openThread}
+                </button>
+              )}
               {selected.kind === 'task-approval' &&
                 taskApprovalMeta &&
                 (taskApprovalMeta.activeApproval ? (
@@ -570,22 +551,13 @@ export function WorkbenchInboxModal({
                   </button>
                 ))}
               {selected.kind === 'prompt' && (
-                <>
-                  <button
-                    type="button"
-                    className="wb-inbox-btn wb-inbox-btn--secondary"
-                    onClick={() => handleSendToChat(selected)}
-                  >
-                    {t.sendToChat}
-                  </button>
-                  <button
-                    type="button"
-                    className="wb-inbox-btn wb-inbox-btn--primary"
-                    onClick={() => requestSessionJump(selected.session.sessionId)}
-                  >
-                    {t.openThread}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="wb-inbox-btn wb-inbox-btn--primary"
+                  onClick={() => requestSessionJump(selected.session.sessionId)}
+                >
+                  {t.openThread}
+                </button>
               )}
               {selected.kind === 'task-delivery' && (
                 <>

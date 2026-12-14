@@ -35,6 +35,7 @@ export interface BotShellController {
   scope: BotScope;
   setScope: (scope: BotScope) => void;
   activeSessionId: string | null;
+  activeDurableSessionId?: string | null;
   activeHistoryPrefetched: boolean;
   activeSessionEpoch: number | null;
   workspace?: string | null;

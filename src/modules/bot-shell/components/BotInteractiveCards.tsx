@@ -23,6 +23,19 @@ import type {
   BotTaskRecovery,
   GroupDraft,
 } from '../model/botInteractiveCards';
+import {
+  botDraftFingerprintKey,
+  groupDraftFingerprintKey,
+  isBotAlreadyExistsError,
+  lookupDraftConfirmation,
+  normalizeBotProfileKey,
+  readBotDraftReceipts,
+  reconcileBotDraftCard,
+  reconcileGroupDraftCard,
+  saveBotDraftReceipt,
+  subscribeBotDraftReceipts,
+  type DraftConfirmation,
+} from '../model/botInteractiveCardReceipts';
 import { groupCandidates, resolveTaskBotTarget } from '../model/groupCandidates';
 import type { BotGroupMemberInput } from '../model/groupTypes';
 import type { BotCardView, BotLanguage } from '../model/types';
@@ -31,23 +44,59 @@ import { BotMarkdown } from './BotMarkdown';
 import { ApprovalCard, type ApprovalDecision } from '../../../shared/ui/ApprovalCard';
 import './bot-interactive-cards.css';
 
-type DraftConfirmation =
-  | { kind: 'bot'; profile: string | null; name: string }
-  | { kind: 'group'; id: string | null; name: string };
 const DraftConfirmationsContext = createContext<{
   confirmations: Readonly<Record<string, DraftConfirmation>>;
-  confirm: (id: string, value: DraftConfirmation) => void;
+  confirm: (
+    memoryKeys: readonly (string | undefined)[],
+    value: DraftConfirmation,
+    persistKeys?: readonly (string | undefined)[]
+  ) => void;
   fields: Readonly<Record<string, unknown>>;
   setField: (id: string, value: unknown) => void;
 } | null>(null);
 
-/** Keep creation receipts across conversation navigation for this mounted shell. */
+/** Keep creation receipts across conversation navigation and app restarts. */
 export function BotInteractiveCardsProvider({ children }: { children: ReactNode }) {
-  const [confirmations, setConfirmations] = useState<Record<string, DraftConfirmation>>({});
+  const [confirmations, setConfirmations] = useState<Record<string, DraftConfirmation>>(() =>
+    readBotDraftReceipts()
+  );
   const [fields, setFields] = useState<Record<string, unknown>>({});
-  const confirm = useCallback((id: string, value: DraftConfirmation) => {
-    setConfirmations((previous) => ({ ...previous, [id]: value }));
+
+  useEffect(() => {
+    return subscribeBotDraftReceipts((stored) => {
+      setConfirmations((previous) => ({ ...previous, ...stored }));
+    });
   }, []);
+
+  const confirm = useCallback(
+    (
+      memoryKeys: readonly (string | undefined)[],
+      value: DraftConfirmation,
+      persistKeys?: readonly (string | undefined)[]
+    ) => {
+      const normalizedMemoryKeys = [
+        ...new Set(
+          [...memoryKeys, ...(persistKeys ?? [])].filter(
+            (key): key is string => typeof key === 'string' && key.trim().length > 0
+          )
+        ),
+      ];
+      if (!normalizedMemoryKeys.length) return;
+      const stamped: DraftConfirmation = {
+        ...value,
+        confirmedAt: value.confirmedAt ?? Date.now(),
+      };
+      if (persistKeys?.length) {
+        saveBotDraftReceipt(persistKeys, stamped);
+      }
+      setConfirmations((previous) => {
+        const next = { ...previous };
+        for (const key of normalizedMemoryKeys) next[key] = stamped;
+        return next;
+      });
+    },
+    []
+  );
   const setField = useCallback((id: string, value: unknown) => {
     setFields((previous) => ({ ...previous, [id]: value }));
   }, []);
@@ -141,16 +190,20 @@ export function BotDraftCard({
   draft,
   controller: c,
   cardId,
+  sessionId,
 }: {
   language: BotLanguage;
   draft: BotDraft;
   controller: BotShellController;
   cardId?: string;
+  sessionId?: string;
 }) {
   const zh = language === 'zh';
   const initialName = draft.displayName?.trim() || draft.name?.trim() || '';
   const [displayName, setDisplayName] = useDraftField(cardId, 'displayName', initialName);
   const [editingName, setEditingName] = useState(false);
+  const initialSlug = suggestSlug(draft.name?.trim() || initialName);
+  const isEdited = editingName || displayName !== initialName;
   const slug = suggestSlug(
     displayName === initialName ? draft.name?.trim() || displayName : displayName
   );
@@ -166,12 +219,64 @@ export function BotDraftCard({
   const [error, setError] = useState('');
   const [attempted, setAttempted] = useState(false);
   const receipts = useContext(DraftConfirmationsContext);
-  const receipt = cardId ? receipts?.confirmations[cardId] : undefined;
+  const durableSessionId = sessionId?.trim() || undefined;
+  const fingerprintKey = useMemo(
+    () => botDraftFingerprintKey(durableSessionId, draft),
+    [durableSessionId, draft]
+  );
+  const receiptKeys = useMemo(() => [fingerprintKey, cardId] as const, [cardId, fingerprintKey]);
+  const persistedReceipt = useMemo(() => {
+    const fromContext = lookupDraftConfirmation(receipts?.confirmations, receiptKeys, 'bot');
+    if (fromContext) return fromContext;
+    if (!receipts && fingerprintKey) {
+      return lookupDraftConfirmation(readBotDraftReceipts(), [fingerprintKey], 'bot');
+    }
+    return undefined;
+  }, [fingerprintKey, receiptKeys, receipts]);
   const [localCreated, setCreated] = useState<{ profile: string | null; name: string } | null>(
     null
   );
-  const created = receipt?.kind === 'bot' ? receipt : localCreated;
+  const [everSeenLive, setEverSeenLive] = useState(false);
+  const localProfileKey = localCreated?.profile ? normalizeBotProfileKey(localCreated.profile) : '';
+  const localSeenNow = Boolean(
+    localProfileKey &&
+    Array.isArray(c.allCards) &&
+    c.allCards.some(
+      (card) =>
+        card.kind === 'direct' &&
+        !card.sessionId &&
+        normalizeBotProfileKey(card.profile) === localProfileKey
+    )
+  );
+  useEffect(() => {
+    if (localSeenNow && !everSeenLive) setEverSeenLive(true);
+  }, [everSeenLive, localSeenNow]);
+
+  const created = useMemo(
+    () =>
+      reconcileBotDraftCard({
+        persistedReceipt,
+        localCreated,
+        everSeenLive,
+        allCards: c.allCards,
+        loading: c.loading,
+        initialName,
+        initialSlug,
+        isEdited,
+      }),
+    [
+      c.allCards,
+      c.loading,
+      everSeenLive,
+      initialName,
+      initialSlug,
+      isEdited,
+      localCreated,
+      persistedReceipt,
+    ]
+  );
   const busy = pending;
+  const rosterLoading = Boolean(c.loading);
   const catalog = c.modelState.catalog;
   const providers = catalog?.providers.filter((provider) => provider.available) ?? [];
   const models = providers.flatMap((provider) => provider.models);
@@ -193,7 +298,8 @@ export function BotDraftCard({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pendingRef.current || awaitingCatalog || !c.canCreateBot || created) return;
+    if (pendingRef.current || awaitingCatalog || rosterLoading || !c.canCreateBot || created)
+      return;
     setAttempted(true);
     if (!displayName.trim()) {
       setError(zh ? '请输入显示名称。' : 'Enter a display name.');
@@ -225,7 +331,12 @@ export function BotDraftCard({
       );
       if (success) {
         const confirmation = { profile: actualProfile, name: displayName.trim() };
-        if (cardId) receipts?.confirm(cardId, { kind: 'bot', ...confirmation });
+        const persistKeys = fingerprintKey ? [fingerprintKey] : undefined;
+        if (receipts) {
+          receipts.confirm([cardId], { kind: 'bot', ...confirmation }, persistKeys);
+        } else if (persistKeys) {
+          saveBotDraftReceipt(persistKeys, { kind: 'bot', ...confirmation });
+        }
         setCreated(confirmation);
       } else
         setError(
@@ -234,7 +345,11 @@ export function BotDraftCard({
             : 'Could not create the Bot. Review your details and try again.'
         );
     } catch (cause) {
-      setError(formatBotUserError(cause, language));
+      const formatted = formatBotUserError(cause, language);
+      setError(formatted);
+      if (!isEdited && isBotAlreadyExistsError(cause, formatted)) {
+        void c.refresh?.({ silent: true });
+      }
     } finally {
       pendingRef.current = false;
       setPending(false);
@@ -246,6 +361,7 @@ export function BotDraftCard({
         className="ncc-proposal-receipt"
         data-interactive-card="bot-draft"
         data-confirmed="true"
+        data-removed={created.removed ? 'true' : undefined}
       >
         <span aria-hidden="true">✓</span>
         <span>{zh ? '已创建伙伴' : 'Teammate created'}</span>
@@ -254,9 +370,13 @@ export function BotDraftCard({
           {created.name}
         </span>
         <span aria-hidden="true">·</span>
-        <button type="button" onClick={() => c.selectProfile(created.profile)}>
-          {zh ? '前往对话' : 'Open Chat'} <ArrowUpRight size={13} aria-hidden="true" />
-        </button>
+        {created.removed ? (
+          <span>{zh ? '已移除' : 'Removed'}</span>
+        ) : (
+          <button type="button" onClick={() => c.selectProfile(created.profile)}>
+            {zh ? '前往对话' : 'Open Chat'} <ArrowUpRight size={13} aria-hidden="true" />
+          </button>
+        )}
       </section>
     );
   return (
@@ -323,7 +443,7 @@ export function BotDraftCard({
           <button
             type="submit"
             className="bot-interactive-primary"
-            disabled={busy || awaitingCatalog || !c.canCreateBot}
+            disabled={busy || awaitingCatalog || rosterLoading || !c.canCreateBot}
           >
             {busy ? (zh ? '正在创建…' : 'Creating…') : zh ? '确认创建' : 'Create Bot'}
           </button>
@@ -340,6 +460,7 @@ export function GroupDraftCard({
   cards,
   onOpenGroup,
   cardId,
+  sessionId,
 }: {
   language: BotLanguage;
   draft: GroupDraft;
@@ -347,6 +468,7 @@ export function GroupDraftCard({
   cards: readonly BotCardView[];
   onOpenGroup?: (id: string) => void;
   cardId?: string;
+  sessionId?: string;
 }) {
   const zh = language === 'zh';
   const radioId = useId();
@@ -370,9 +492,55 @@ export function GroupDraftCard({
   const pendingRef = useRef(false);
   const [error, setError] = useState('');
   const receipts = useContext(DraftConfirmationsContext);
-  const receipt = cardId ? receipts?.confirmations[cardId] : undefined;
+  const durableSessionId = sessionId?.trim() || undefined;
+  const fingerprintKey = useMemo(
+    () => groupDraftFingerprintKey(durableSessionId, draft),
+    [durableSessionId, draft]
+  );
+  const receiptKeys = useMemo(() => [fingerprintKey, cardId] as const, [cardId, fingerprintKey]);
+  const persistedReceipt = useMemo(() => {
+    const fromContext = lookupDraftConfirmation(receipts?.confirmations, receiptKeys, 'group');
+    if (fromContext) return fromContext;
+    if (!receipts && fingerprintKey) {
+      return lookupDraftConfirmation(readBotDraftReceipts(), [fingerprintKey], 'group');
+    }
+    return undefined;
+  }, [fingerprintKey, receiptKeys, receipts]);
   const [localCreated, setCreated] = useState<{ id: string | null; name: string } | null>(null);
-  const created = receipt?.kind === 'group' ? receipt : localCreated;
+  const [everSeenLive, setEverSeenLive] = useState(false);
+  const localGroupSeenNow = Boolean(
+    localCreated?.id &&
+    Array.isArray(c.groups) &&
+    c.groups.some((room) => room.room_id === localCreated.id && !room.disbanded_at)
+  );
+  useEffect(() => {
+    if (localGroupSeenNow && !everSeenLive) setEverSeenLive(true);
+  }, [everSeenLive, localGroupSeenNow]);
+
+  const isEdited = name !== (draft.name ?? '') || selected !== null || chosenLead !== null;
+  const created = useMemo(
+    () =>
+      reconcileGroupDraftCard({
+        persistedReceipt,
+        localCreated,
+        everSeenLive,
+        groups: c.groups,
+        available: c.available,
+        loading: c.loading,
+        draft,
+        isEdited,
+      }),
+    [
+      c.available,
+      c.groups,
+      c.loading,
+      draft,
+      everSeenLive,
+      isEdited,
+      localCreated,
+      persistedReceipt,
+    ]
+  );
   const members = candidates
     .filter((member) => selectedIds.includes(member.member_id))
     .sort((a, b) => Number(b.profile === 'default') - Number(a.profile === 'default'));
@@ -403,10 +571,12 @@ export function GroupDraftCard({
           ? '尚未提供服务'
           : 'Not served';
   const busy = pending;
+  const groupsLoading = Boolean(c.loading);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (
       pendingRef.current ||
+      groupsLoading ||
       !c.available ||
       created ||
       !name.trim() ||
@@ -436,7 +606,12 @@ export function GroupDraftCard({
       );
       if (success) {
         const confirmation = { id: roomId, name: name.trim() };
-        if (cardId) receipts?.confirm(cardId, { kind: 'group', ...confirmation });
+        const persistKeys = fingerprintKey ? [fingerprintKey] : undefined;
+        if (receipts) {
+          receipts.confirm([cardId], { kind: 'group', ...confirmation }, persistKeys);
+        } else if (persistKeys) {
+          saveBotDraftReceipt(persistKeys, { kind: 'group', ...confirmation });
+        }
         setCreated(confirmation);
       } else setError(zh ? '创建群聊失败，请重试。' : 'Group creation failed. Try again.');
     } catch (cause) {
@@ -452,6 +627,7 @@ export function GroupDraftCard({
         className="ncc-proposal-receipt"
         data-interactive-card="group-draft"
         data-confirmed="true"
+        data-removed={created.removed ? 'true' : undefined}
       >
         <span aria-hidden="true">✓</span>
         <span>{zh ? '已创建群聊' : 'Group created'}</span>
@@ -460,15 +636,19 @@ export function GroupDraftCard({
           {created.name}
         </span>
         <span aria-hidden="true">·</span>
-        <button
-          type="button"
-          disabled={!created.id}
-          onClick={() => {
-            if (created.id) (onOpenGroup ?? c.selectGroup)(created.id);
-          }}
-        >
-          {zh ? '进入群聊' : 'Open Group'} <ArrowUpRight size={13} aria-hidden="true" />
-        </button>
+        {created.removed ? (
+          <span>{zh ? '已解散' : 'Disbanded'}</span>
+        ) : (
+          <button
+            type="button"
+            disabled={!created.id}
+            onClick={() => {
+              if (created.id) (onOpenGroup ?? c.selectGroup)(created.id);
+            }}
+          >
+            {zh ? '进入群聊' : 'Open Group'} <ArrowUpRight size={13} aria-hidden="true" />
+          </button>
+        )}
       </section>
     );
   return (
@@ -621,7 +801,12 @@ export function GroupDraftCard({
             type="submit"
             className="bot-interactive-primary"
             disabled={
-              busy || !c.available || !name.trim() || members.length < 2 || members.length > 6
+              busy ||
+              groupsLoading ||
+              !c.available ||
+              !name.trim() ||
+              members.length < 2 ||
+              members.length > 6
             }
           >
             {busy ? (zh ? '正在创建…' : 'Creating…') : zh ? '创建群聊' : 'Create Group'}

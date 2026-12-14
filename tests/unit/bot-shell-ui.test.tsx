@@ -232,6 +232,7 @@ function installVoiceInput() {
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.removeItem('new-cc-bot-panels:v1');
+  localStorage.removeItem('oria:bot-draft-receipts:v1');
   botComposerDrafts.clear();
   useAppStore.setState((state) => ({
     settings: { ...state.settings, voiceDictationEnabled: true, voiceTranscriptionEndpoint: '' },
@@ -4193,7 +4194,7 @@ describe('standalone Bot Shell', () => {
       {
         role: 'assistant' as const,
         rowId: 1,
-        content: '```newcc-bot-draft\n{"displayName":"Alpha","name":"alpha"}\n```',
+        content: '```newcc-bot-draft\n{"displayName":"Beta","name":"beta"}\n```',
       },
     ]);
     vi.mocked(api.createProfile!).mockRejectedValueOnce(new Error('Profile already exists'));
@@ -4208,6 +4209,36 @@ describe('standalone Bot Shell', () => {
     );
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(timeline().getByRole('button', { name: 'Edit name' })).toHaveProperty('disabled', false);
+  });
+  it('reconciles historical in-chat Bot drafts that already exist on the live roster into receipts', async () => {
+    api.listModelOptions = vi.fn(async () => ({
+      profile: null,
+      current: null,
+      sessionCurrent: null,
+      deferred: null,
+      refreshedAt: '2026-11-28',
+      providers: [],
+    }));
+    api.getProfileCatalog = vi.fn(async () => ({
+      activeProfile: null,
+      profiles: [profile('Chief', null), profile('Alpha', 'alpha')],
+    }));
+    api.listSessions = vi.fn(async () => [
+      { ...session('chief', null), title: 'Bot Chat' },
+      session('a', 'alpha'),
+    ]);
+    api.getHistory = vi.fn(async () => [
+      {
+        role: 'assistant' as const,
+        rowId: 1,
+        content: '```oria-bot-draft\n{"displayName":"Alpha","name":"alpha"}\n```',
+      },
+    ]);
+    await mount();
+    choose('Chief');
+    expect(await timeline().findByText('Teammate created')).toBeTruthy();
+    expect(timeline().queryByRole('button', { name: 'Create Bot' })).toBeNull();
+    expect(timeline().getByRole('button', { name: 'Open Chat' })).toHaveProperty('disabled', false);
   });
   it('reports and retries profile settings failures without preventing conversation', async () => {
     const describeProfile = vi

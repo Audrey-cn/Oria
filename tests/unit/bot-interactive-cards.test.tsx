@@ -19,6 +19,11 @@ import {
 } from '../../src/modules/bot-shell/model/botInteractiveCards';
 import { defaultObjectCompanion } from '../../src/modules/bot-shell/model/botAppearance';
 import type { BotApprovalRequest } from '../../src/modules/bot-shell/model/botInteractiveCards';
+import {
+  BOT_DRAFT_RECEIPTS_STORAGE_KEY,
+  botDraftFingerprintKey,
+} from '../../src/modules/bot-shell/model/botInteractiveCardReceipts';
+import type { BotGroupRoom } from '../../src/modules/bot-shell/model/groupTypes';
 import type { BotCardView, BotModelState } from '../../src/modules/bot-shell/model/types';
 
 const card = (profile: string | null, displayName = profile ?? 'Chief'): BotCardView => ({
@@ -135,6 +140,7 @@ const approval: BotApprovalRequest = {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -690,6 +696,393 @@ describe('Group draft card', () => {
     await act(async () => finish(true));
     clickCreate('Open Group');
     expect(c.selectGroup).toHaveBeenCalledWith('returned-room');
+  });
+});
+
+describe('draft card persistence and live roster reconciliation', () => {
+  const makeGroupRoom = (patch: Partial<BotGroupRoom> = {}): BotGroupRoom => ({
+    room_id: 'room-content',
+    name: '内容团队',
+    members: [
+      { member_id: 'default', profile: 'default', handle: 'chief', display_name: 'Oria' },
+      { member_id: 'scout', profile: 'scout', handle: 'scout', display_name: '侦察员' },
+      { member_id: 'scribe', profile: 'scribe', handle: 'scribe', display_name: '主笔' },
+    ],
+    authority_gateway_id: 'gw-1',
+    authority_epoch: 1,
+    revision: 1,
+    created_at: 1000,
+    updated_at: 1000,
+    ...patch,
+  });
+
+  it('persists BotDraftCard confirmation across full shell restart even when streaming cardId changes after SQLite reload', async () => {
+    const draft = { name: 'scout', displayName: '侦察员', description: '资料检索' };
+    const createBot = vi.fn<BotShellController['createBot']>(async (_input, options) => {
+      options?.onCreated?.('scout');
+      return true;
+    });
+    const first = render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="stored-session-chief"
+          cardId="stored-session-chief:turn:1:0:0"
+          draft={draft}
+          controller={botController({ createBot })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    clickCreate('确认创建');
+    await screen.findByText('已创建伙伴');
+    expect(window.localStorage.getItem(BOT_DRAFT_RECEIPTS_STORAGE_KEY)).toContain('scout');
+    first.unmount();
+
+    // Simulate app restart: new provider, empty loading roster on frame 1, and SQLite reload message UID.
+    const selectProfile = vi.fn();
+    const restarted = render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="stored-session-chief"
+          cardId="stored-session-chief:sqlite-uid-42:0"
+          draft={draft}
+          controller={botController({
+            loading: true,
+            allCards: [],
+            selectProfile,
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    expect(screen.getByText('已创建伙伴')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '确认创建' })).toBeNull();
+    clickCreate('前往对话');
+    expect(selectProfile).toHaveBeenCalledWith('scout');
+    restarted.unmount();
+  });
+
+  it('reconciles pre-fix historical BotDraftCards immediately from live roster with zero stored receipts', () => {
+    const selectProfile = vi.fn();
+    const liveRoster = [
+      card(null, 'Oria'),
+      card('scout', '侦察员'),
+      card('scribe', '主笔'),
+      card('forge', '工程师'),
+    ];
+    const controller = botController({
+      selectedProfile: null,
+      activeSessionId: 'chief-session',
+      allCards: liveRoster,
+      loading: false,
+      selectProfile,
+    });
+    const transcript = [
+      '```oria-bot-draft\n{"name":"scout","displayName":"侦察员","description":"资料检索"}\n```',
+      '```oria-bot-draft\n{"name":"scribe","displayName":"主笔","description":"文章草稿"}\n```',
+      '```oria-bot-draft\n{"name":"forge","displayName":"工程师","description":"代码开发"}\n```',
+    ].join('\n\n');
+
+    const { container } = render(
+      <BotInteractiveCardsProvider>
+        <BotAssistantContent
+          language="zh"
+          controller={controller}
+          message={{ id: 'historical-msg' }}
+          text={transcript}
+        />
+      </BotInteractiveCardsProvider>
+    );
+
+    expect(screen.queryByRole('button', { name: '确认创建' })).toBeNull();
+    const receipts = container.querySelectorAll(
+      '[data-interactive-card="bot-draft"][data-confirmed="true"]'
+    );
+    expect(receipts).toHaveLength(3);
+    expect(screen.getByText('侦察员')).toBeTruthy();
+    expect(screen.getByText('主笔')).toBeTruthy();
+    expect(screen.getByText('工程师')).toBeTruthy();
+    const openButtons = screen.getAllByRole('button', { name: '前往对话' });
+    fireEvent.click(openButtons[0]);
+    fireEvent.click(openButtons[2]);
+    expect(selectProfile.mock.calls).toEqual([['scout'], ['forge']]);
+  });
+
+  it('shows honest removed state without broken navigation when a previously confirmed Bot was deleted', async () => {
+    const draft = { name: 'scout', displayName: '侦察员' };
+    const createBot = vi.fn<BotShellController['createBot']>(async (_input, options) => {
+      options?.onCreated?.('scout');
+      return true;
+    });
+    const first = render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="session-del-bot"
+          cardId="session-del-bot:msg-1:0"
+          draft={draft}
+          controller={botController({ createBot })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    clickCreate('确认创建');
+    await screen.findByText('已创建伙伴');
+    first.unmount();
+
+    // After restart, roster has hydrated with Chief only — 'scout' was deleted.
+    render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="session-del-bot"
+          cardId="session-del-bot:msg-1:0"
+          draft={draft}
+          controller={botController({
+            loading: false,
+            allCards: [card(null, 'Oria')],
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    const receipt = screen.getByText('已创建伙伴').closest('section');
+    expect(receipt).toHaveAttribute('data-confirmed', 'true');
+    expect(receipt).toHaveAttribute('data-removed', 'true');
+    expect(screen.getByText('已移除')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '前往对话' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '确认创建' })).toBeNull();
+  });
+
+  it('keeps edited custom names editable on collision and self-heals unedited concurrent duplicates via refresh', async () => {
+    const refresh = vi.fn(async () => {});
+    const createBot = vi
+      .fn<BotShellController['createBot']>()
+      .mockRejectedValueOnce(new Error('此 Bot ID 已被使用，请更换名称或 ID。'));
+    render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="session-collision"
+          cardId="session-collision:msg-1:0"
+          draft={{ name: 'analyst', displayName: '分析师' }}
+          controller={botController({
+            loading: false,
+            allCards: [card(null, 'Oria'), card('scout', '侦察员')],
+            createBot,
+            refresh,
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    clickCreate('微调名称');
+    fill('显示名称', 'scout');
+    clickCreate('确认创建');
+    await screen.findByRole('alert');
+    expect(screen.getByRole('alert').textContent).toContain('此 Bot ID 已被使用');
+    // User edited the name to collide — must NOT auto-collapse or refresh-override.
+    expect(refresh).not.toHaveBeenCalled();
+
+    cleanup();
+    const uneditedRefresh = vi.fn(async () => {});
+    const concurrentCreate = vi
+      .fn<BotShellController['createBot']>()
+      .mockRejectedValueOnce(new Error("Profile 'scout' already exists"));
+    const concurrentView = render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="session-concurrent"
+          cardId="session-concurrent:msg-2:0"
+          draft={{ name: 'scout', displayName: '侦察员' }}
+          controller={botController({
+            loading: false,
+            allCards: [card(null, 'Oria')],
+            createBot: concurrentCreate,
+            refresh: uneditedRefresh,
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    clickCreate('确认创建');
+    await waitFor(() => expect(uneditedRefresh).toHaveBeenCalledWith({ silent: true }));
+    // Once roster refreshes and includes scout, the unedited card settles automatically.
+    concurrentView.rerender(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="session-concurrent"
+          cardId="session-concurrent:msg-2:0"
+          draft={{ name: 'scout', displayName: '侦察员' }}
+          controller={botController({
+            loading: false,
+            allCards: [card(null, 'Oria'), card('scout', '侦察员')],
+            createBot: concurrentCreate,
+            refresh: uneditedRefresh,
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    expect(screen.getByText('已创建伙伴')).toBeTruthy();
+  });
+
+  it('disables pending BotDraftCard submit while initial roster is still loading', () => {
+    render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="session-boot"
+          cardId="session-boot:msg-1:0"
+          draft={{ name: 'scout', displayName: '侦察员' }}
+          controller={botController({ loading: true, allCards: [] })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    expect(screen.getByRole('button', { name: '确认创建' })).toBeDisabled();
+  });
+
+  it('persists GroupDraftCard confirmation across restart, reconciles pre-fix groups, and marks disbanded groups honestly', async () => {
+    const draft = { name: '内容团队', members: ['chief', 'scout', 'scribe'] };
+    const rosterCards = [card(null, 'Oria'), card('scout', '侦察员'), card('scribe', '主笔')];
+
+    // 1. Pre-fix historical reconciliation with zero stored receipt.
+    const onOpenGroup = vi.fn();
+    const historical = render(
+      <BotInteractiveCardsProvider>
+        <GroupDraftCard
+          language="zh"
+          sessionId="session-group-hist"
+          cardId="session-group-hist:msg-1:0"
+          draft={draft}
+          cards={rosterCards}
+          onOpenGroup={onOpenGroup}
+          controller={groupController({
+            loading: false,
+            groups: [makeGroupRoom()],
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    expect(screen.getByText('已创建群聊')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '创建群聊' })).toBeNull();
+    clickCreate('进入群聊');
+    expect(onOpenGroup).toHaveBeenCalledWith('room-content');
+    historical.unmount();
+
+    // 2. Fresh creation persisted across restart even when cardId shifts after SQLite reload.
+    const createGroupRoom = vi.fn<BotGroupsController['createGroupRoom']>(
+      async (_input, options) => {
+        options?.onCreated?.(makeGroupRoom({ room_id: 'room-new', name: '新品发布组' }));
+        return true;
+      }
+    );
+    const createdView = render(
+      <BotInteractiveCardsProvider>
+        <GroupDraftCard
+          language="zh"
+          sessionId="session-group-persist"
+          cardId="session-group-persist:turn:2:0:1"
+          draft={{ name: '新品发布组', members: ['chief', 'scout'] }}
+          cards={rosterCards}
+          controller={groupController({ loading: false, groups: [], createGroupRoom })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    clickCreate('创建群聊');
+    await screen.findByText('已创建群聊');
+    createdView.unmount();
+
+    // Restart while room is still active, with a different SQLite message UID.
+    const activeAfterRestart = render(
+      <BotInteractiveCardsProvider>
+        <GroupDraftCard
+          language="zh"
+          sessionId="session-group-persist"
+          cardId="session-group-persist:sqlite-uid-99:1"
+          draft={{ name: '新品发布组', members: ['chief', 'scout'] }}
+          cards={rosterCards}
+          controller={groupController({
+            loading: false,
+            groups: [makeGroupRoom({ room_id: 'room-new', name: '新品发布组·二期' })],
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    expect(screen.getByText('新品发布组·二期')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '进入群聊' })).toBeEnabled();
+    activeAfterRestart.unmount();
+
+    // Restart after room has been disbanded.
+    render(
+      <BotInteractiveCardsProvider>
+        <GroupDraftCard
+          language="zh"
+          sessionId="session-group-persist"
+          cardId="session-group-persist:sqlite-uid-99:1"
+          draft={{ name: '新品发布组', members: ['chief', 'scout'] }}
+          cards={rosterCards}
+          controller={groupController({
+            loading: false,
+            groups: [],
+          })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    const disbandedReceipt = screen.getByText('已创建群聊').closest('section');
+    expect(disbandedReceipt).toHaveAttribute('data-confirmed', 'true');
+    expect(disbandedReceipt).toHaveAttribute('data-removed', 'true');
+    expect(screen.getByText('已解散')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '进入群聊' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '创建群聊' })).toBeNull();
+  });
+
+  it('syncs receipts across windows via storage events and keeps unscoped cards out of localStorage', async () => {
+    const unscoped = render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          draft={{ name: 'ephemeral', displayName: '临时伙伴' }}
+          controller={botController()}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    clickCreate('确认创建');
+    await screen.findByText('已创建伙伴');
+    expect(window.localStorage.getItem(BOT_DRAFT_RECEIPTS_STORAGE_KEY)).toBeNull();
+    unscoped.unmount();
+
+    // Window B starts pending; Window A writes a receipt to localStorage and fires a storage event.
+    const sharedDraft = { name: 'forge', displayName: '工程师' };
+    render(
+      <BotInteractiveCardsProvider>
+        <BotDraftCard
+          language="zh"
+          sessionId="shared-session"
+          cardId="shared-session:msg-8:0"
+          draft={sharedDraft}
+          controller={botController({ loading: false, allCards: [card(null, 'Oria')] })}
+        />
+      </BotInteractiveCardsProvider>
+    );
+    expect(screen.getByRole('button', { name: '确认创建' })).toBeEnabled();
+
+    const sharedKey = botDraftFingerprintKey('shared-session', sharedDraft)!;
+    window.localStorage.setItem(
+      BOT_DRAFT_RECEIPTS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          [sharedKey]: {
+            kind: 'bot',
+            profile: 'forge',
+            name: '工程师',
+            confirmedAt: Date.now(),
+          },
+        },
+      })
+    );
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: BOT_DRAFT_RECEIPTS_STORAGE_KEY }));
+    });
+    expect(screen.getByText('已创建伙伴')).toBeTruthy();
   });
 });
 

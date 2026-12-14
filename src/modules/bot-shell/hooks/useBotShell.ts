@@ -1658,6 +1658,13 @@ export function useBotShell(
       : streamError;
   const infoKey = selectedProfile === undefined ? null : botProfileKey(selectedProfile);
   const activeSessionId = selectedKey ? (activeByProfile[selectedKey] ?? null) : null;
+  const activeDurableSessionId = useMemo(() => {
+    if (!activeSessionId) return null;
+    return (
+      sessions.find((session) => session.sessionId === activeSessionId)?.storedSessionId ??
+      activeSessionId
+    );
+  }, [activeSessionId, sessions]);
   const activeHistoryPrefetched =
     !!activeSessionId && prefetchedHistory.current.has(activeSessionId);
   const liveThread = activeSessionId ? (threads[activeSessionId] ?? emptyThread()) : emptyThread();
@@ -1943,6 +1950,7 @@ export function useBotShell(
     scope,
     setScope,
     activeSessionId,
+    activeDurableSessionId,
     activeHistoryPrefetched,
     activeSessionEpoch,
     onAnswer: api?.respond,

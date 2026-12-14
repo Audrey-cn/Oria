@@ -267,11 +267,15 @@ export function BotAssistantContent({
       );
     }
     if (controller.selectedProfile !== null) return [];
+    const durableSessionId =
+      controller.activeDurableSessionId ?? controller.activeSessionId ?? undefined;
+    const cardId = durableSessionId ? `${durableSessionId}:${owner}:${index}` : `${owner}:${index}`;
     const card =
       segment.type === 'bot-draft' ? (
         <CardErrorBoundary language={language}>
           <BotDraftCard
-            cardId={`${controller.activeSessionId}:${owner}:${index}`}
+            cardId={cardId}
+            sessionId={durableSessionId}
             language={language}
             draft={segment.draft}
             controller={controller}
@@ -285,7 +289,8 @@ export function BotAssistantContent({
             controller={groupsController}
             cards={controller.allCards}
             onOpenGroup={onOpenGroup}
-            cardId={`${controller.activeSessionId}:${owner}:${index}`}
+            cardId={cardId}
+            sessionId={durableSessionId}
           />
         </CardErrorBoundary>
       ) : (

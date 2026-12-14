@@ -8,6 +8,11 @@ import {
   BotConversationPane,
   botComposerDrafts,
 } from '../../src/modules/bot-shell/components/BotConversationPane';
+import { BotCustodyProgressCard } from '../../src/modules/bot-shell/components/BotCustodyCards';
+import {
+  formatDuration,
+  formatTierLabel,
+} from '../../src/modules/bot-shell/components/BotTaskDeliveryCard';
 import { BotTaskQueuePanel } from '../../src/modules/bot-shell/components/BotTaskInboxDrawer';
 import type { BotShellController } from '../../src/modules/bot-shell/hooks/useBotShell';
 import type { BotTasksController } from '../../src/modules/bot-shell/hooks/useBotTasks';
@@ -546,5 +551,74 @@ describe('Bot Custody Mode end-to-end UI flow', () => {
     expect(await screen.findByText(/已转派给 工程师 托管/)).toBeTruthy();
     // Oria remains completely unlocked and free to chat!
     expect(screen.queryByText('托管中')).toBeNull();
+  });
+
+  it('formats duration and tier labels cleanly in English with zero CJK leakage', () => {
+    expect(formatDuration(1000, 'en')).toBe('1s');
+    expect(formatDuration(125_000, 'en')).toBe('2m 5s');
+    expect(formatDuration(7_380_000, 'en')).toBe('2h 3m');
+    expect(formatDuration(1000, 'zh')).toBe('1秒');
+    expect(formatTierLabel('overnight', 'en')).toBe('Overnight');
+    expect(formatTierLabel('long-running', 'en')).toBe('Long-running');
+
+    const enTask: BotTaskRecord = {
+      id: 'task-en-1',
+      botId: 'default',
+      sessionId: 'default-session',
+      cwd: '/Users/dev/Oria',
+      title: 'Refactor auth module',
+      prompt: 'Refactor auth module',
+      tier: 'overnight',
+      backend: 'oriaCore',
+      status: 'completed',
+      budget: { maxDurationMs: 12 * 3600_000, maxRetries: 8, checkpointIntervalMs: 300_000 },
+      createdAt: Date.now() - 125_000,
+      startedAt: Date.now() - 125_000,
+      updatedAt: Date.now(),
+      finishedAt: Date.now(),
+      retryCount: 0,
+      checkpoint: {
+        phase: 2,
+        summary: 'All unit tests verified',
+        attemptedPaths: [],
+        updatedAt: Date.now(),
+      },
+      approvals: [],
+      tokenUsage: { input: 10, output: 20, total: 30 },
+      eventSeq: 2,
+      delivery: {
+        summary: 'Done',
+        artifacts: [],
+        pendingApprovals: [],
+        durationMs: 125_000,
+        tokenUsage: { input: 10, output: 20, total: 30 },
+        deliveredAt: Date.now(),
+        acknowledgedAt: null,
+      },
+    };
+    const { container } = render(<BotCustodyProgressCard task={enTask} language="en" />);
+    expect(container.textContent).toContain('2m 5s');
+    expect(/[\u4e00-\u9fff]/.test(container.textContent ?? '')).toBe(false);
+  });
+
+  it('opens Custody Launch Card instead of bypassing custody when a queued custody prompt drains', async () => {
+    const ledger = createInteractiveLedgerMock();
+    Object.assign(window.electronAPI, { botTaskLedger: ledger });
+
+    const base = makeController('default', null, 'Oria');
+    const runningCtrl: BotShellController = { ...base, running: true };
+    const view = render(<BotConversationPane language="zh" controller={runningCtrl} />);
+
+    // Queue a custody-intent prompt while the previous chat turn is still responding
+    const composer = screen.getByRole('textbox', { name: '消息' });
+    fireEvent.change(composer, { target: { value: '我睡觉去了，你帮我把接口测试全部修完' } });
+    fireEvent.submit(composer.closest('form')!);
+    expect(base.sendPrompt).not.toHaveBeenCalled();
+
+    // Previous chat turn finishes -> queued message drains into Custody Launch Card!
+    view.rerender(<BotConversationPane language="zh" controller={{ ...base, running: false }} />);
+    await screen.findByText('准备进入托管模式');
+    expect(base.sendPrompt).not.toHaveBeenCalled();
+    expect(ledger.create).not.toHaveBeenCalled();
   });
 });

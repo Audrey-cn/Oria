@@ -26,6 +26,17 @@ export const TIER_LABELS: Record<BotTaskTier, string> = {
   overnight: '过夜',
 };
 
+export const TIER_LABELS_EN: Record<BotTaskTier, string> = {
+  short: 'Quick task',
+  long: 'Long task',
+  'long-running': 'Long-running',
+  overnight: 'Overnight',
+};
+
+export function formatTierLabel(tier: BotTaskTier, language: BotLanguage = 'zh'): string {
+  return language === 'zh' ? TIER_LABELS[tier] : TIER_LABELS_EN[tier];
+}
+
 export const BACKEND_LABELS: Record<BotBackendMode, string> = {
   oriaCore: 'Oria Core',
   'codex-cli': 'OpenAI CLI',
@@ -68,11 +79,16 @@ export function BotTaskOutcomeBadges({
   );
 }
 
-export function formatDuration(ms: number): string {
+export function formatDuration(ms: number, language: BotLanguage = 'zh'): string {
   const total = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
+  if (language === 'en') {
+    if (h) return `${h}h ${m}m`;
+    if (m) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
   if (h) return `${h}小时${m}分`;
   if (m) return `${m}分${s}秒`;
   return `${s}秒`;
@@ -188,7 +204,9 @@ export function BotTaskDeliveryCard({
           )}
         </h3>
         <div className="bot-task-badges">
-          {!delivery && <span className="bot-task-badge">{TIER_LABELS[task.tier]}</span>}
+          {!delivery && (
+            <span className="bot-task-badge">{formatTierLabel(task.tier, language)}</span>
+          )}
           <BotTaskOutcomeBadges task={task} language={language} hideVerification />
         </div>
       </header>
@@ -213,7 +231,9 @@ export function BotTaskDeliveryCard({
           />
           {pending.length > 0 && (
             <p className="bot-task-warning" role="status">
-              仍有 {pending.length} 项未决审批
+              {zh
+                ? `仍有 ${pending.length} 项未决审批`
+                : `${pending.length} pending approval${pending.length === 1 ? '' : 's'}`}
             </p>
           )}
         </div>
@@ -258,7 +278,7 @@ export function BotTaskDeliveryCard({
           </button>
         )}
         <button type="button" aria-expanded={open} onClick={() => void toggle()}>
-          {open ? '收起轨迹' : '查看轨迹'}
+          {open ? (zh ? '收起轨迹' : 'Hide log') : zh ? '查看轨迹' : 'View log'}
         </button>
       </footer>
       <details className="bot-task-details">
@@ -280,14 +300,14 @@ export function BotTaskDeliveryCard({
               </span>
             )}
             <span>
-              {zh ? '耗时' : 'Duration'} {formatDuration(delivery.durationMs)}
+              {zh ? '耗时' : 'Duration'} {formatDuration(delivery.durationMs, language)}
             </span>
             <span>Token {delivery.tokenUsage.total}</span>
           </p>
         )}
         <p className="bot-task-meta">
           <span>
-            {technical.tier[language]}: {TIER_LABELS[task.tier]}
+            {technical.tier[language]}: {formatTierLabel(task.tier, language)}
           </span>
           <span>
             {technical.backend[language]}: {BACKEND_LABELS[task.backend]}

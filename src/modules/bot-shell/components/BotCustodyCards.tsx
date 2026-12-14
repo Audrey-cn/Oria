@@ -576,7 +576,7 @@ function BotCustodyStageCard({
         </span>
         <span className="bot-custody-stage-title">{headingText}</span>
         <span className="bot-custody-meta-pill bot-custody-stage-pill">{statusPill}</span>
-        <span className="bot-custody-elapsed">{formatDuration(elapsedMs)}</span>
+        <span className="bot-custody-elapsed">{formatDuration(elapsedMs, language)}</span>
         <ChevronDown
           size={14}
           aria-hidden="true"

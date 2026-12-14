@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
@@ -197,6 +198,8 @@ export function useBotQueueAndSubmit({
     subscribeToQueues,
     () => botComposerQueues.get(queueKey) ?? emptyBotQueue
   );
+  const onCustodyIntentDetectedRef = useRef(onCustodyIntentDetected);
+  onCustodyIntentDetectedRef.current = onCustodyIntentDetected;
 
   const { createTask } = taskLedger;
   const submitHostedTask = useCallback(
@@ -439,6 +442,27 @@ export function useBotQueueAndSubmit({
         [queueKey]: [message, ...(botComposerQueues.get(queueKey) ?? [])],
       });
     };
+    const trimmedQueued = message.text.trim();
+    if (
+      !hasActiveCustodyTask &&
+      (message.mode ?? 'chat') === 'chat' &&
+      onCustodyIntentDetectedRef.current &&
+      c.selectedBot.kind === 'direct'
+    ) {
+      const queuedIntent = detectBotCustodyIntent(trimmedQueued);
+      if (queuedIntent) {
+        queueDispatching.delete(queueKey);
+        onCustodyIntentDetectedRef.current({
+          id: `custody:${Date.now()}:${nextQueueSequence()}`,
+          rawPrompt: trimmedQueued,
+          goalPrompt: queuedIntent.goalPrompt,
+          attachments: [...(message.attachments ?? [])],
+          intent: queuedIntent,
+          createdAt: Date.now(),
+        });
+        return;
+      }
+    }
     const { tier, route, prompt } = resolveBotPromptDispatch(
       message.text,
       message.attachments?.length ?? 0,
@@ -475,6 +499,7 @@ export function useBotQueueAndSubmit({
     voice.finishing,
     pendingPrompt,
     currentApprovalsCount,
+    hasActiveCustodyTask,
     queuedItems,
     aliveRef,
   ]);

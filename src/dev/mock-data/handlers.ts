@@ -542,6 +542,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
           const now = Date.now();
           const id = `mock-task-${++taskSeq}`;
           const tier = input.tier ?? (input.overnight ? 'overnight' : 'long-running');
+          const isZhPrompt = /[\u4e00-\u9fff]/.test(input.prompt);
           const task: import('../../../electron/modules/bot-task-ledger/types').BotTaskRecord = {
             id,
             botId: input.botId,
@@ -566,7 +567,9 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
             retryCount: 0,
             checkpoint: {
               phase: 1,
-              summary: '正在分析目标上下文并规划执行步骤',
+              summary: isZhPrompt
+                ? '正在分析目标上下文并规划执行步骤'
+                : 'Analyzing target context and planning execution steps',
               attemptedPaths: [],
               updatedAt: now,
             },
@@ -607,6 +610,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
           if (!current) throw new Error('Task not found');
           const finishedAt = Date.now();
           const baseDir = (current.cwd || '/Users/dev/Oria').replace(/\/+$/, '');
+          const isZhTask = /[\u4e00-\u9fff]/.test(current.prompt);
           return emitChange(
             'task.delivered',
             {
@@ -616,8 +620,12 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
               delivery: {
                 summary:
                   reason === '__mock_complete__'
-                    ? '已完成全部接口测试排查与回归修复。\n\n- 修复了鉴权刷新竞态与空会话重连逻辑\n- 全量 68 条回归测试全部通过，零告警'
-                    : '任务已按你的指令提前停止，当前改动已保存在工作区。',
+                    ? isZhTask
+                      ? '已完成全部接口测试排查与回归修复。\n\n- 修复了鉴权刷新竞态与空会话重连逻辑\n- 全量 68 条回归测试全部通过，零告警'
+                      : 'Completed auth refactoring and regression verification.\n\n- Fixed token refresh race condition and empty-session reconnect handling\n- All 68 regression tests passed with zero warnings'
+                    : isZhTask
+                      ? '任务已按你的指令提前停止，当前改动已保存在工作区。'
+                      : 'Task stopped on request. Current workspace changes remain saved.',
                 artifacts:
                   reason === '__mock_complete__'
                     ? [
@@ -642,7 +650,9 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
                         runId: 'run-auth-1',
                         digest: null,
                         status: 'succeeded' as const,
-                        summary: '所有回归测试与构建校验均已通过',
+                        summary: isZhTask
+                          ? '所有回归测试与构建校验均已通过'
+                          : 'All regression tests and build checks passed',
                         artifact: `${baseDir}/src/auth/tokenRefresh.ts`,
                         verifiedAt: finishedAt,
                       },

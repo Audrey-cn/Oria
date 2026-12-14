@@ -64,6 +64,7 @@ function fixture() {
     cancelTask: vi.fn(async () => task),
     pauseTask: vi.fn(async () => task),
     resumeTask: vi.fn(async () => task),
+    steerTask: vi.fn(async () => ({ task, deliveredLive: true })),
     resolveApproval: vi.fn(async () => task),
   };
   return { ledger, runner, listeners, task };
@@ -84,6 +85,7 @@ const channels = [
   'cancel',
   'pause',
   'resume',
+  'steer',
   'resolve-approval',
   'acknowledge',
 ];
@@ -152,6 +154,12 @@ describe('bot task IPC request boundary', () => {
       ['cancel', ['task-1', 'user cancelled'], runner.cancelTask, task],
       ['pause', ['task-1', 'wait for review'], runner.pauseTask, task],
       ['resume', ['task-1'], runner.resumeTask, task],
+      [
+        'steer',
+        ['task-1', 'prioritize auth tests'],
+        runner.steerTask,
+        { task, deliveredLive: true },
+      ],
       [
         'resolve-approval',
         ['task-1', 'approval-9', 'rejected', { note: 'Review', onReject: 'pause' }],

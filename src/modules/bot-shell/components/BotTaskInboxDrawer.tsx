@@ -12,7 +12,7 @@ import {
   BotTaskOutcomeBadges,
   BotTaskRetryAction,
   TECHNICAL_DETAIL_LABELS,
-  TIER_LABELS,
+  formatTierLabel,
 } from './BotTaskDeliveryCard';
 import { BotGlassModal } from './BotGlassModal';
 import './bot-task-inbox.css';
@@ -138,7 +138,7 @@ export function BotTaskQueuePanel({
           {TECHNICAL_DETAIL_LABELS.backend[language]}: {BACKEND_LABELS[entry.backend]}
         </span>
         <span>
-          {TECHNICAL_DETAIL_LABELS.tier[language]}: {TIER_LABELS[entry.tier]}
+          {TECHNICAL_DETAIL_LABELS.tier[language]}: {formatTierLabel(entry.tier, language)}
         </span>
       </p>
     </details>
@@ -201,7 +201,7 @@ export function BotTaskQueuePanel({
         if (task.status === 'paused') {
           return task.resumeHint?.trim().split('\n')[0] || (zh ? '任务已暂停' : 'Paused');
         }
-        return task.checkpoint?.summary?.trim() || TIER_LABELS[task.tier];
+        return task.checkpoint?.summary?.trim() || formatTierLabel(task.tier, language);
       })();
       const hasActions =
         RUNNING.includes(task.status) ||
@@ -286,7 +286,7 @@ export function BotTaskQueuePanel({
         <header className="bot-task-card-head">
           <h3 title={task.prompt}>{renderTitle(task)}</h3>
           <div className="bot-task-badges">
-            <span className="bot-task-badge">{TIER_LABELS[task.tier]}</span>
+            <span className="bot-task-badge">{formatTierLabel(task.tier, language)}</span>
             {/* Backend stays in the technical layer, not on the plain header. */}
             <BotTaskOutcomeBadges task={task} language={language} />
           </div>

@@ -7,7 +7,7 @@ import type { BotTasksController } from '../hooks/useBotTasks';
 import { hasPendingApproval, isInboxTask } from '../hooks/useBotTasks';
 import type { BotCardView, BotLanguage } from '../model/types';
 import { BotGlassModal } from './BotGlassModal';
-import { BotTaskDeliveryCard, BotTaskOutcomeBadges, TIER_LABELS } from './BotTaskDeliveryCard';
+import { BotTaskDeliveryCard, BotTaskOutcomeBadges, formatTierLabel } from './BotTaskDeliveryCard';
 import { BotTaskApprovalCard } from './BotTaskApprovalCard';
 import './bot-task-inbox.css';
 
@@ -191,7 +191,7 @@ export function BotConversationTaskStrip({
                 {task.title || task.prompt.slice(0, 40)}
               </span>
               <span className="bot-task-badges">
-                <span className="bot-task-badge">{TIER_LABELS[task.tier]}</span>
+                <span className="bot-task-badge">{formatTierLabel(task.tier, language)}</span>
                 <BotTaskOutcomeBadges task={task} language={language} />
                 {isInboxTask(task) && (
                   <span role="status" className="bot-task-badge">

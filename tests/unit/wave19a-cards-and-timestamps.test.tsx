@@ -321,8 +321,8 @@ describe('Track 19A approval dock and receipts', () => {
     expect(dock.closest('form')).toBe(view.container.querySelector('.bot-composer-area'));
     const dispatchGroup = view.container.querySelector('[data-bot-dispatch-mode-group]');
     const composer = view.container.querySelector('.bot-composer');
-    expect(dock.nextElementSibling).toBe(dispatchGroup);
-    expect(dispatchGroup?.nextElementSibling).toBe(composer);
+    expect(dispatchGroup).toBeNull();
+    expect(dock.nextElementSibling).toBe(composer);
     expect(screen.getByRole('log').contains(dock)).toBe(false);
     expect(dock.querySelectorAll('[data-interactive-card="approval"]')).toHaveLength(1);
     expect(within(dock).getByText('Run first')).toBeTruthy();

@@ -24,6 +24,11 @@ import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useRef
 import { visit } from 'unist-util-visit';
 import { remarkStreamingFade, type StreamingFadeOptions } from './remarkStreamingFade';
 import { resolveLocale } from '../../../shared/i18n';
+import {
+  ConnectorActionCard,
+  isClosedConnectorActionFence,
+  parseConnectorActionJson,
+} from '../../../shared/ui/ConnectorActionCard';
 import { ProposalCard } from '../../../shared/ui/ProposalCard';
 import {
   extractProposalBlocks,
@@ -270,6 +275,27 @@ function createComponents(
                 onSubmitDecision={proposalSubmission.onSubmitDecision}
                 disabled={proposalSubmission.isDisabled() || isStreaming}
                 superseded={proposalSubmission.isSuperseded()}
+              />
+            );
+          }
+        }
+        if (match[1] === 'oria-connector-action') {
+          const connectorAction = parseConnectorActionJson(code);
+          const start = _node?.position?.start.offset;
+          const end = _node?.position?.end.offset;
+          const source =
+            start === undefined || end === undefined
+              ? ''
+              : (proposalSubmission?.getContent().slice(start, end) ?? '');
+          if (
+            connectorAction &&
+            (!isStreaming || !source || isClosedConnectorActionFence(source))
+          ) {
+            return (
+              <ConnectorActionCard
+                key={`connector:${connectorAction.connectorId}:${connectorAction.action ?? 'connect'}`}
+                action={connectorAction}
+                language={language === 'zh' ? 'zh' : 'en'}
               />
             );
           }

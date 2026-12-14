@@ -10,7 +10,7 @@ the platform-injected callback. ``desktop_ui`` toolset: desktop-sourced sessions
 
 from typing import Callable, Optional
 
-from tools.desktop_ui import passthrough_json
+from tools.desktop_ui import is_oria_desktop_host, passthrough_json
 from tools.registry import registry, tool_error
 
 ACTIONS = ("elements", "click", "hover", "type", "scroll", "press", "strobe", "back", "forward", "reload")
@@ -145,6 +145,7 @@ registry.register(
     name="drive_preview",
     toolset="desktop_ui",
     schema=ACT_PREVIEW_SCHEMA,
+    check_fn=lambda: not is_oria_desktop_host(),
     handler=lambda args, **kw: drive_preview_tool(
         action=args.get("action", ""), limit=args.get("max"), callback=kw.get("callback"),
         **{k: args.get(k) for k in (

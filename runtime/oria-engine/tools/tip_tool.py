@@ -70,6 +70,8 @@ TIP_SCHEMA = {
 
 def check_tips_enabled() -> bool:
     """The user's Settings → Appearance switch. On unless they turned it off."""
+    if desktop_ui.is_oria_desktop_host():
+        return False
     return desktop_ui.user_enabled("in_app_tips", default=True)
 
 

@@ -45,6 +45,12 @@ def _onboarding_connection(connection):
 
 
 async def start(connection, ref, params):
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        raise OnboardingRefusal(
+            'desktop_managed',
+            'First-run onboarding is managed natively by Oria Desktop.',
+        )
     from tui_gateway.contracts.profiles_vault_complete_foreign_subagents import OnboardingStartParams
     from pydantic import ValidationError
     try:
@@ -285,6 +291,9 @@ def _run_id(authority, stored):
 async def skip(connection, ref, params):
     """Skip setup: end the chat's run and close the card that waits. The card's asker reads the
     skipped record when it wakes (``setup_beat``)."""
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return {'skipped': True}
     from agent.onboarding_flow import End
     from agent.onboarding_record import advance, load
     from gateway.session_runtime_workers import tracked_write
@@ -313,6 +322,9 @@ def arm_onboarding_turn(agent, owner, history):
     """The onboarding chat's per-turn inputs on an authority-owned local turn: the turn note (which
     card is closed and how to bring it back) appended to the API-only notes, and the scripted opening
     returned for ``run_conversation(prelude=...)``. Nothing for a chat without ``setup_beat``."""
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return None
     from agent.onboarding_session import append_turn_note, builds_onboarding, onboarding_prelude, onboarding_turn_note
     if owner is None or not builds_onboarding(agent):
         return None

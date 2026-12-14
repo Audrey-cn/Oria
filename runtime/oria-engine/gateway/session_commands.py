@@ -130,8 +130,19 @@ REFUSAL_HINTS = {
 }
 
 
+_ORIA_DESKTOP_REFUSED_COMMANDS = frozenset({
+    'update', 'skin', 'pet', 'hatch', 'subscription', 'login', 'topup',
+})
+
+
 def command_verdict(name, arg=''):
     """``read`` / ``control`` / ``refused`` for a canonical registry command on a local session."""
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        if name in _ORIA_DESKTOP_REFUSED_COMMANDS:
+            return 'refused'
+        if name == 'debug' and arg.strip().lower() != 'local':
+            return 'refused'
     if _REFUSED_ARGUMENTS.get(name, lambda _a: False)(arg):
         return 'refused'
     if name in _OWNER_COMMANDS:

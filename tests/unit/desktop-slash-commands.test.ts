@@ -29,6 +29,16 @@ describe('desktop slash commands', () => {
       '/codex-runtime',
       '/footer',
       '/timestamps',
+      '/skin',
+      '/update',
+      '/subscription',
+      '/upgrade',
+      '/login',
+      '/topup',
+      '/debug',
+      '/platforms',
+      '/platform',
+      '/gateway',
     ];
     const plugin = command('/daily', 'Summarize today', 'Plugin commands');
     expect(

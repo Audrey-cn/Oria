@@ -153,6 +153,8 @@ TOUR_SCHEMA = {
 
 def check_tours_enabled() -> bool:
     """The user's Settings → Appearance switch. On unless they turned it off."""
+    if desktop_ui.is_oria_desktop_host():
+        return False
     return desktop_ui.user_enabled("in_app_tours", default=True)
 
 

@@ -10,6 +10,7 @@ import json
 import re
 from typing import Callable, Optional
 
+from tools import desktop_ui
 from tools.registry import registry, tool_error
 
 ACCENT_SWATCHES = ("mono", "green", "cyan", "nous", "violet", "pink", "red", "orange")
@@ -91,6 +92,7 @@ registry.register(
     name="set_theme",
     toolset="desktop_ui",
     schema=SET_THEME_SCHEMA,
+    check_fn=lambda: not desktop_ui.is_oria_desktop_host(),
     handler=lambda args, **kw: set_theme_tool(
         callback=kw.get("callback"), **{k: args.get(k) for k in ("accent", "mode", "layout", "picker")}),
     emoji="🎨",

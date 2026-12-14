@@ -10,6 +10,7 @@ renderer resolves refs and owns the overlay). ``desktop_ui`` toolset only.
 import json
 from typing import Callable, Optional
 
+from tools import desktop_ui
 from tools.registry import registry, tool_error
 
 ACTIONS = ("add", "hold", "remove", "clear")
@@ -90,6 +91,7 @@ registry.register(
     name="annotate_preview",
     toolset="desktop_ui",
     schema=ANNOTATE_PREVIEW_SCHEMA,
+    check_fn=lambda: not desktop_ui.is_oria_desktop_host(),
     handler=lambda args, **kw: annotate_preview_tool(
         action=args.get("action", "add"),
         ref=args.get("ref"),

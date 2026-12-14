@@ -341,6 +341,19 @@ export class OriaCoreDesktopSurfaceController {
       return;
     }
 
+    if (event.type === 'preview.close') {
+      if (!hasOnlyKeys(payload, ['url'])) return;
+      if ('url' in payload && typeof payload.url !== 'string') return;
+      const target = typeof payload.url === 'string' ? payload.url.trim() : '';
+      const tabId = target
+        ? /^https?:\/\//i.test(target)
+          ? `url:${target}`
+          : `file:${target}`
+        : undefined;
+      this.ports.dispatch({ type: 'preview.close', sessionId, ...(tabId ? { tabId } : {}) });
+      return;
+    }
+
     if (event.type === 'pane.reveal') {
       if (!hasOnlyKeys(payload, ['pane'])) return;
       const panes = ['chat', 'files', 'terminal', 'review', 'sessions'] as const;

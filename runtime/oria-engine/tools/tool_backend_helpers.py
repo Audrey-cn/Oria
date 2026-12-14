@@ -19,6 +19,11 @@ def managed_nous_tools_enabled(*, force_fresh: bool = False) -> bool:
     """Coarse gate: entitled to the Nous Tool Gateway (paid Portal access OR a live free
     pool). Fails closed on unknown/error — never blocks startup. Callers narrow per category
     via ``tool_gateway_entitled_for``; ``force_fresh`` is for flows needing a just-bought grant."""
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host() or os.environ.get("ORIA_DISABLE_HOSTED_CONNECTORS", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }:
+        return False
     try:
         from oria_core_cli.nous_account import get_nous_portal_account_info
         # Branched call, not ``force_fresh=force_fresh``: tests stub the reader with zero-arg lambdas.

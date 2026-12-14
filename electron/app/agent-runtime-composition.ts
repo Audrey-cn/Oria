@@ -1167,7 +1167,9 @@ export async function createOriaCoreRuntimeComposition(input: {
   });
   if (!useFakeGateway && !upgradeFailure) {
     try {
-      closeSettingsBridge = await startSettingsBridge(instance.controlDir);
+      closeSettingsBridge = await startSettingsBridge(instance.controlDir, {
+        oriaCoreHome: instance.home,
+      });
     } catch {
       console.error('[Oria Core] Desktop settings bridge is unavailable.');
     }

@@ -27,6 +27,11 @@ import {
   isClosedProposalFence,
   parseProposalJson,
 } from '../../../shared/lib/proposal';
+import {
+  ConnectorActionCard,
+  isClosedConnectorActionFence,
+  parseConnectorActionJson,
+} from '../../../shared/ui/ConnectorActionCard';
 import { ProposalCard } from '../../../shared/ui/ProposalCard';
 import type { BotLanguage } from '../model/types';
 import { useBotArtifactPreview } from './BotArtifactCards';
@@ -106,6 +111,7 @@ interface BotMarkdownProps {
   text: string;
   isStreaming?: boolean;
   language?: BotLanguage;
+  profile?: string | null;
   sessionId?: string;
   conversationId?: string;
   workspace?: string | null;
@@ -198,6 +204,7 @@ const markdownComponents: Components = {
     const { props, source } = useContext(MarkdownContext)!;
     const {
       language = 'en',
+      profile,
       sessionId,
       conversationId,
       isStreaming,
@@ -246,6 +253,15 @@ const markdownComponents: Components = {
             superseded={superseded}
             onSubmitDecision={onSubmitDecision}
           />
+        );
+      }
+    }
+    if (className === 'language-oria-connector-action') {
+      const closed = isClosedConnectorActionFence(block);
+      const connectorAction = closed ? parseConnectorActionJson(value) : null;
+      if (connectorAction) {
+        return (
+          <ConnectorActionCard action={connectorAction} language={language} profile={profile} />
         );
       }
     }

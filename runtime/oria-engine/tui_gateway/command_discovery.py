@@ -11,6 +11,13 @@ logger = logging.getLogger(__name__)
 
 _TUI_HIDDEN: frozenset[str] = frozenset({"sethome", "set-home", "commands", "approve", "deny"})
 
+# Upstream Hermes CLI / Nous Portal commands that do not apply on Oria Desktop
+# (Oria manages app updates, themes, accounts, connectors, and local diagnostics natively).
+_ORIA_DESKTOP_HIDDEN: frozenset[str] = frozenset({
+    "update", "skin", "pet", "hatch", "generate-pet",
+    "subscription", "upgrade", "login", "topup", "debug",
+})
+
 _TUI_EXTRA: list[tuple[str, str, str]] = [
     ("/density", "Toggle compact display mode", "TUI"),
     ("/logs", "Show recent gateway log lines", "TUI"),
@@ -140,10 +147,14 @@ class _Catalog:
 
 def _catalog_registry(cat: _Catalog, module_loader) -> None:
     commands = module_loader("oria_core_cli.commands")
+    from tools.desktop_ui import is_oria_desktop_host
+    hidden = _TUI_HIDDEN | _ORIA_DESKTOP_HIDDEN if is_oria_desktop_host() else _TUI_HIDDEN
     for cmd in commands.COMMAND_REGISTRY:
+        if cmd.name in hidden:
+            continue
         meta = commands.command_desktop_meta(cmd)
         cat.commands.update({f"/{key}": dict(meta) for key in (cmd.name, *cmd.aliases)})
-        if cmd.name in _TUI_HIDDEN or cmd.gateway_only:
+        if cmd.gateway_only:
             continue
         cat.add(f"/{cmd.name}", commands._build_description(cmd), cmd.category)
         for a in cmd.aliases:
@@ -269,15 +280,25 @@ def slash_completions(text: str = "", scope=None) -> dict:
     # skills/bundles are the only completions for an inline `/skill` typed mid-message.
     skill_names = {key.lstrip("/").lower() for key in (*skill_commands, *skill_bundles)}
 
+    from tools.desktop_ui import is_oria_desktop_host
+    oria_host = is_oria_desktop_host()
+
     def to_items(doc: Document) -> list[dict]:
         # display/display_meta are FormattedText; the TUI contract is a plain string
         # (the raw list trips Ink's row layout into 1-char truncation).
-        return [
+        rows = [
             {
                 "text": c.text, "display": to_plain_text(c.display) if c.display else c.text,
                 "meta": to_plain_text(c.display_meta) if c.display_meta else "",
                 "kind": "skill" if c.text.strip().lstrip("/").lower() in skill_names else "command"}
             for c in completer.get_completions(doc, None)]
+        if oria_host:
+            rows = [
+                item for item in rows
+                if item.get("kind") == "skill"
+                or str(item.get("text", "")).strip().lstrip("/").lower() not in _ORIA_DESKTOP_HIDDEN
+            ]
+        return rows
     items = to_items(Document(text, len(text)))
     # Rank + bound while a `/token` is under the cursor (the one stage skills are
     # offered at); an argument stage (`/personality `) keeps its command's order.

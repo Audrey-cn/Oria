@@ -29,6 +29,9 @@ def handlers(connection):
 
 def pending_connection(authority, session_id):
     """The open operation of a live session as its ``connection.request`` payload, or None."""
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return None
     from tools.connectors import live
     operation = live.current(authority.sessions[session_id].route, profile_home=authority.profile_id)
     return operation.request_payload() if operation is not None else None
@@ -61,6 +64,13 @@ def _view(operation):
 
 
 async def _handle(connection, method, _ref, params):
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        raise ConnectorRefusal(
+            -32000,
+            'desktop_managed',
+            'Hosted Hermes connectors are disabled on Oria Desktop; manage connectors in Oria Settings → Skills & plugins.',
+        )
     from gateway.session_busy_controls import authorize
     from gateway.session_contract import SessionRef
     from tools.connectors import live

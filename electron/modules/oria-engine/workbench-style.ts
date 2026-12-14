@@ -23,18 +23,12 @@ const CURATED_INSTRUCTION = [
   'Keep one-off task details in the current session; reuse an existing skill when it already covers the workflow.',
 ].join('\n');
 
-/** Publish app-owned guidance, then use Oria Core' supported additive skill preload. */
-export async function oriaCoreSessionPreloadedSkills(
-  options: OriaCoreSessionCreateOptions,
-  home?: string
-): Promise<string[]> {
-  const skills = [...new Set(options.skills ?? [])];
-  const workbench = options.workbenchStyle && options.title !== 'Bot Chat';
-  if (!home) {
-    if (workbench) throw new Error('Workbench formatting requires a Oria Core instance home');
-    return skills;
-  }
-  const profile = options.profile?.trim().toLowerCase();
+/** Resolve and validate the owning profile's skills directory without following symlinks. */
+async function resolveProfileSkillRoot(
+  profileInput: string | null | undefined,
+  home: string
+): Promise<string> {
+  const profile = profileInput?.trim().toLowerCase();
   if (profile && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(profile)) {
     throw new Error('Invalid Oria Core Workbench profile');
   }
@@ -49,7 +43,38 @@ export async function oriaCoreSessionPreloadedSkills(
   // symlink while publishing application-owned files.
   if (!(await lstat(profileHome)).isDirectory())
     throw new Error('Invalid Oria Core profile directory');
-  const skillRoot = path.join(profileHome, 'skills');
+  return path.join(profileHome, 'skills');
+}
+
+/** Publish the latest app-owned Oria desktop manuals into a profile's skills directory (idempotent). */
+export async function publishOriaDesktopSkills(
+  profile: string | null | undefined,
+  home?: string
+): Promise<void> {
+  if (!home) return;
+  const skillRoot = await resolveProfileSkillRoot(profile, home);
+  // Installed in the owning profile, but only read into context by skill_view.
+  for (const [name, content] of Object.entries({
+    'oria-ui-cards': uiCards,
+    'oria-settings-and-surface': settingsAndSurface,
+    'oria-workflow-guide': workflowGuide,
+  })) {
+    await publishSkillFile(skillRoot, name, content, true);
+  }
+}
+
+/** Publish app-owned guidance, then use Oria Core' supported additive skill preload. */
+export async function oriaCoreSessionPreloadedSkills(
+  options: OriaCoreSessionCreateOptions,
+  home?: string
+): Promise<string[]> {
+  const skills = [...new Set(options.skills ?? [])];
+  const workbench = options.workbenchStyle && options.title !== 'Bot Chat';
+  if (!home) {
+    if (workbench) throw new Error('Workbench formatting requires a Oria Core instance home');
+    return skills;
+  }
+  const skillRoot = await resolveProfileSkillRoot(options.profile, home);
   // Installed in the owning profile, but only read into context by skill_view.
   for (const [name, content] of Object.entries({
     'oria-ui-cards': uiCards,

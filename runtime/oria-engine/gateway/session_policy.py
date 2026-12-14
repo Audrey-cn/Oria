@@ -694,10 +694,18 @@ def _resolve_toolsets(params, config, source, safe_mode, coding_posture=False, b
         # subtract again or `disabled_toolsets: [project]` is a no-op here (#54433).
         # desktop_ui is the client's own control surface, not a model toolset.
         from agent.skill_utils import parse_config_string_list
+        from tools.desktop_ui import is_oria_desktop_host
         from toolsets import CLIENT_SURFACE_TOOLSETS
         disabled = set(parse_config_string_list((config.get('agent') or {}).get('disabled_toolsets')))
         surface = set(CLIENT_SURFACE_TOOLSETS) if source == 'gui' else {'project'}
+        if is_oria_desktop_host():
+            surface.discard('catalog')
         enabled |= surface - (disabled - {'desktop_ui'})
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        enabled.discard('connections')
+        enabled.discard('catalog')
+        enabled.discard('onboarding')
     if safe_mode:
         # Plugin toolsets are user customizations; the safe worker never imports them.
         from oria_core_cli.tools_config import _get_plugin_toolset_keys
@@ -1029,8 +1037,12 @@ def _valid_client_env(value, kind: type = str):
 def policy_turn_toolsets(authority, policy, config, session_id):
     """A local turn's toolsets: the policy's current set, plus ``onboarding`` for an onboarding chat
     (``agent.onboarding_session.onboarding_chat_toolsets``)."""
+    from tools.desktop_ui import is_oria_desktop_host
+    current = list(policy.current_toolsets(config))
+    if is_oria_desktop_host():
+        return [name for name in current if name not in {'connections', 'catalog', 'onboarding'}]
     from agent.onboarding_session import onboarding_chat_toolsets
-    return onboarding_chat_toolsets(list(policy.current_toolsets(config)), getattr(authority, 'db', None), session_id)
+    return onboarding_chat_toolsets(current, getattr(authority, 'db', None), session_id)
 
 
 def local_desktop_turn(runner, source, scope):

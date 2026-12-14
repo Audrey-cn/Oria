@@ -406,6 +406,11 @@ def sync_skills(quiet: bool = False) -> dict:
                 "suppressed": [], "total_bundled": 0, "optional_provenance_backfilled": []}
     _skills_dir().mkdir(parents=True, exist_ok=True)
     bundled_skills = _discover_bundled_skills(bundled_dir)
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        # Oria Desktop supplies its own authoritative desktop skills (oria-settings-and-surface,
+        # oria-ui-cards, oria-workflow-guide); do not seed the upstream Hermes CLI manual.
+        bundled_skills = [(name, src) for name, src in bundled_skills if name != "oria-core"]
     if essential_only:
         bundled_skills = [(name, src) for name, src in bundled_skills if name in ESSENTIAL_SKILLS]
     suppressed = _read_suppressed_names()

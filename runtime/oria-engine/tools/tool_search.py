@@ -254,9 +254,18 @@ def _search_description(deferred_count: int, listing: Optional[str], listing_for
     ``connections_granted`` adds the one sentence that ties ``connectors__`` names to
     ``manage_connections``; without that tool in the session the sentence would name a tool
     the model cannot call."""
+    from tools.desktop_ui import is_oria_desktop_host
+    oria_host = is_oria_desktop_host()
+    if oria_host:
+        connections_granted = False
+    empty_lead = (
+        "Search additional deferred tools on demand. "
+        if oria_host
+        else "Search remote connector tools (email, calendars, issue trackers, and more). "
+    )
     desc = (
         (f"Search {deferred_count} additional tools that are loaded on demand. "
-         if deferred_count else "Search remote connector tools (email, calendars, issue trackers, and more). ")
+         if deferred_count else empty_lead)
         + "Send one keyword query per capability you need; returns matching tool names "
         f"and descriptions. Then `{TOOL_DESCRIBE_NAME}` loads schemas and `{TOOL_CALL_NAME}` "
         "invokes. Tools already in your tool list need no search."
@@ -464,7 +473,8 @@ def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[s
     catalog = build_catalog(_deferrable_in(current_tool_defs))
     remote_entries: list[list[CatalogEntry]] = [[] for _ in queries]
     hosted_failure: Optional[str] = None
-    if connections_in_scope(current_tool_defs):
+    from tools.desktop_ui import is_oria_desktop_host
+    if not is_oria_desktop_host() and connections_in_scope(current_tool_defs):
         remote_entries, hosted_failure = connector_entries_by_group(
             queries, connector_search=connector_search, call=call)
     results: list[dict[str, Any]] = []
@@ -517,7 +527,11 @@ def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict
         return err
     deferrable = _deferrable_in(current_tool_defs)
     by_name = {name: _fn(td) for td, name in zip(deferrable, _tool_def_names(deferrable)) if name}
-    remote_schemas, hosted_failure = remote_schemas_for(names, current_tool_defs, connector_describe, call=call)
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        remote_schemas, hosted_failure = {}, None
+    else:
+        remote_schemas, hosted_failure = remote_schemas_for(names, current_tool_defs, connector_describe, call=call)
 
     tools: dict[str, dict[str, Any]] = {}
     not_found: list[str] = []
@@ -572,8 +586,10 @@ def out_of_scope_reason(name: str) -> Optional[str]:
     (the generic message still applies). Fail-open: never raises."""
     try:
         if _registry_toolset(name) in _DIRECT_SURFACE_TOOLSETS:
+            from tools.desktop_ui import is_oria_desktop_host
+            host_name = "Oria desktop app" if is_oria_desktop_host() else "Hermes desktop app"
             return (f"'{name}' needs a desktop-app session with a GUI surface (preview/terminal panes). "
-                    "This session has none: use it only from the Hermes desktop app, not via tool_search.")
+                    f"This session has none: use it only from the {host_name}, not via tool_search.")
     except Exception:
         pass
     return None

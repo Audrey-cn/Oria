@@ -6,6 +6,7 @@ Availability fails closed; the gateway remains authoritative for entitlement and
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -81,6 +82,10 @@ def managed_tools_rolled_out() -> bool:
     return bool(account_info.logged_in) and account_info.managed_tools_rolled_out
 
 
+def _hosted_connectors_disabled_by_host() -> bool:
+    return os.environ.get("ORIA_DISABLE_HOSTED_CONNECTORS", "").strip().lower() in ("1", "true", "yes")
+
+
 def connectors_available(
     config_loader: Optional[Callable[[], ConnectorConfig]] = None,
     entitlement_check: Optional[Callable[[], bool]] = None,
@@ -92,6 +97,8 @@ def connectors_available(
     not enabled. Free-tier identities are always in, and so is a user with no identity who may get
     one; accounts are in only when the portal says so via the token claim."""
     try:
+        if _hosted_connectors_disabled_by_host():
+            return False
         resolved_loader = config_loader or load_config
         if not resolved_loader().enabled:
             return False
@@ -113,6 +120,8 @@ def connectors_available(
 def guest_identity_pending() -> bool:
     """No Nous identity or bearer yet, and a guest one may be created (``nous.guest`` is not false
     and no earlier mint was refused for good). No network: this feeds the ``check_fn``."""
+    if _hosted_connectors_disabled_by_host():
+        return False
     from oria_core_cli.anon_auth import guest_allowed, last_mint_failure
     from tools.managed_tool_gateway import _read_nous_provider_state, peek_nous_access_token
 
@@ -139,6 +148,11 @@ def ensure_guest_identity() -> Optional[str]:
 
     Returns None when an identity exists or was just created, else the failure copy for the model:
     a refusal, a rate limit or an unreachable portal, with the wait when there is one."""
+    if _hosted_connectors_disabled_by_host():
+        return (
+            "Hosted cloud connectors are disabled on Oria Desktop. "
+            "Use oria_connectors_list to inspect Oria Extension Center connectors."
+        )
     if not guest_identity_pending():
         return None
     from oria_core_cli.anon_auth import ensure_portal_identity

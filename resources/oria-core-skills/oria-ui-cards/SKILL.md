@@ -137,6 +137,28 @@ Omit status on the first request. The UI recognizes paused/incomplete/retry/retr
 {"reason":"Select your work account in the computer window, finish signing in, then close the viewer."}
 ```
 
+## oria-connector-action
+
+Use in Workbench or Bot chat after checking `oria_connectors_list` when an external account or MCP connector (such as Gmail, Google Workspace, GitHub, Notion, Linear, Slack, or Figma) needs to be installed, enabled, or authorized. Clicking the card opens **Settings → Skills & plugins** directly to that connector's configuration modal and automatically switches to a connected receipt once configured.
+
+```json
+{
+  "type": "object",
+  "required": ["connectorId"],
+  "additionalProperties": false,
+  "properties": {
+    "connectorId": { "type": "string", "pattern": "\\S" },
+    "name": { "type": "string" },
+    "action": { "enum": ["connect", "configure", "manage"] },
+    "reason": { "type": "string" }
+  }
+}
+```
+
+```oria-connector-action
+{"connectorId":"gmail","name":"Gmail","action":"connect","reason":"在扩展中心完成 Google OAuth 授权后即可收发和管理 Gmail 邮件。"}
+```
+
 ## Local file preview
 
 Write the file in the active workspace and verify that the write succeeded. Emit a standalone directive outside code fences. The attribute is a quoted path, relative to the workspace or absolute on the host that owns the artifact. Include the file extension. For paths containing spaces, use the absolute path. Use an inline Markdown link for a reference in prose.

@@ -16,6 +16,7 @@ from typing import Any
 from agent import onboarding_flow as flow
 from agent.onboarding_text import finish_reminder, reminder
 from agent.onboarding_text import question as beat_question
+from tools import desktop_ui
 from tools.registry import registry, tool_error
 
 logger = logging.getLogger(__name__)
@@ -207,6 +208,7 @@ SETUP_BEAT_SCHEMA = {
 
 registry.register(
     name="setup_beat", toolset="onboarding", schema=SETUP_BEAT_SCHEMA,
+    check_fn=lambda: not desktop_ui.is_oria_desktop_host(),
     # The agent loop runs it inline with the session's record and card callback
     # (agent/inline_tool_executors.py); a bare registry dispatch has neither.
     handler=lambda args, **kw: setup_beat_tool(args),

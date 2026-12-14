@@ -30,6 +30,15 @@ def _urlopen_checked(url: str, data: bytes, method: str, headers: dict, *, timeo
 def request_upload_url(content_type: str = "application/gzip", size_bytes: int | None = None) -> dict:
     """Ask NAS to mint a presigned PUT URL for a diagnostics bundle. Returns the parsed JSON, expected to
     carry at least ``uploadUrl``, ``viewUrl`` and ``id``. Raises on non-2xx responses or unparseable JSON."""
+    from urllib.parse import urlparse
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        host = (urlparse(NAS_BASE).hostname or "").strip().lower()
+        if host == "nousresearch.com" or host.endswith(".nousresearch.com"):
+            raise RuntimeError(
+                "Remote diagnostics upload to Nous Portal is disabled on Oria Desktop. "
+                "Export local diagnostics in Oria Settings → About instead."
+            )
     payload: dict = {"contentType": content_type}
     if size_bytes is not None:
         payload["sizeBytes"] = int(size_bytes)

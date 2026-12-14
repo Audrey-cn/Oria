@@ -6,6 +6,7 @@ Disconnecting accounts remains a portal-only user decision.
 
 from typing import Any, Callable, Dict, Optional
 
+from tools import desktop_ui
 from tools.connectors.catalog_tool import MANAGE_CATALOG_SCHEMA, manage_catalog
 from tools.connectors.gateway import config as gateway_config
 from tools.connectors.managed import run_managed_action
@@ -175,5 +176,6 @@ registry.register(
     toolset="catalog",
     schema=MANAGE_CATALOG_SCHEMA,
     handler=lambda args, **kw: manage_catalog(args, session_id=kw.get("session_id")),
+    check_fn=lambda: not desktop_ui.is_oria_desktop_host(),
     emoji="🧩",
 )

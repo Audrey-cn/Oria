@@ -618,12 +618,14 @@ def hud_surface_note(valid_tool_names: set[str] | None = None,
     names = direct | deferred
     if "read_window_below" not in names:
         return ""
+    from tools.desktop_ui import is_oria_desktop_host
+    app_name = "Oria" if is_oria_desktop_host() else "Hermes"
     gated = (
         (True,
-         "[Note: this message came from HUD mode — a small floating Hermes "
+         f"[Note: this message came from HUD mode — a small floating {app_name} "
          "window sitting over whatever the user is actually working in, so an "
          'unqualified "this" or "here" usually means the app behind the HUD '
-         "rather than anything inside Hermes. read_window_below identifies that app."),
+         f"rather than anything inside {app_name}. read_window_below identifies that app."),
         (True,
          "They move the HUD from app to app mid-conversation, so one you identified on an earlier turn is "
          "still a live target: a reference that does not fit the window below may name one from a turn or two "
@@ -650,14 +652,16 @@ DEVELOPER_ROLE_MODELS = ("gpt-5", "codex")
 
 _ORIA_CONNECTOR_BOUNDARY = (
     "Connector-First boundary: For any request or scheduled job that accesses external email "
-    "(including Gmail and Outlook), calendars, or SaaS accounts, use only an authorized Oria "
+    "(including Gmail and Outlook), calendars, or SaaS accounts, call oria_connectors_list first to "
+    "check the active profile's Oria Extension Center connectors and use only an authorized Oria "
     "Connector or MCP tool for that service. If the required connector is missing, disabled, "
     "or reports an authorization failure, stop the task immediately. In your final response, "
-    "name the connector and tell the user to authorize or reconnect it in Settings → Skills & plugins. "
+    "name the connector, emit an oria-connector-action card when on desktop, and direct the user to "
+    "authorize or reconnect it in Settings → Skills & plugins. "
     "Report this blocker in a scheduled run's final response instead of returning [SILENT]. Never use "
-    "osascript/AppleScript or Mail.app, read or scrape local browser cookies or profiles, use "
-    "browser or computer automation, call the service directly via shell or API, or download or "
-    "install a browser to bypass the connector."
+    "hermes setup / CLI OAuth scripts / himalaya, osascript/AppleScript or Mail.app, read or scrape "
+    "local browser cookies or profiles, use browser or computer automation, call the service directly "
+    "via shell or API, or download or install a browser to bypass the connector."
 )
 
 

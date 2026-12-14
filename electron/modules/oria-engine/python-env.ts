@@ -164,6 +164,8 @@ export function sanitizeOriaCorePythonEnvironment(
     'tools'
   );
   env.ORIA_SETTINGS_BRIDGE_FILE = path.join(instance.controlDir, 'settings-bridge.json');
+  env.ORIA_DESKTOP_HOST = '1';
+  env.ORIA_DISABLE_HOSTED_CONNECTORS = '1';
   env.ORIA_SHARED_DESKTOP_TARGET = path.join(instance.userDataPath, SHARED_DESKTOP_TARGET_FILE);
   env.ORIA_CORE_HOME_MODE = '700';
   env.ORIA_CORE_GATEWAY_LOCK_DIR = instance.gatewayLockDir;

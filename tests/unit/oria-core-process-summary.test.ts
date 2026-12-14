@@ -161,4 +161,42 @@ describe('oriaCoreProcessSummary', () => {
       .map((s) => (s as any).text);
     expect(texts[1]).toBe('2. B\n3. C\n');
   });
+
+  it('renders readable bilingual process summaries for connector, settings, memory, and delegated tool_call blocks', () => {
+    const makeBlock = (
+      toolName: string,
+      input?: Record<string, unknown>,
+      status: RunBlock['status'] = 'complete'
+    ): RunBlock => ({
+      id: 't-' + toolName,
+      kind: 'tool',
+      status,
+      title: toolName,
+      toolName,
+      input,
+    });
+
+    expect(
+      singleToolRowSummary(makeBlock('oria_connectors_list', { query: 'gmail' }, 'running'), 'zh')
+    ).toBe('正在检查能力中心连接器 · gmail');
+    expect(
+      singleToolRowSummary(makeBlock('oria_connectors_list', { query: 'gmail' }, 'complete'), 'en')
+    ).toBe('Checked connectors · gmail');
+    expect(
+      singleToolRowSummary(
+        makeBlock('tool_call', {
+          calls: [{ name: 'oria_connectors_list', arguments: { query: 'notion' } }],
+        }),
+        'zh'
+      )
+    ).toBe('检查了能力中心连接器 · notion');
+    expect(
+      singleToolRowSummary(makeBlock('tool_describe', { names: ['oria_connectors_list'] }), 'zh')
+    ).toBe('查看了工具说明 · oria_connectors_list');
+    expect(singleToolRowSummary(makeBlock('oria_settings_get', {}), 'zh')).toBe('查看了桌面设置');
+    expect(singleToolRowSummary(makeBlock('memory', {}), 'zh')).toBe('访问了长期记忆');
+    expect(singleToolRowSummary(makeBlock('mcp__gmail__send_email', {}), 'zh')).toBe(
+      '调用了 gmail'
+    );
+  });
 });

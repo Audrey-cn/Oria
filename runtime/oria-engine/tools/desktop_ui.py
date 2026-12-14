@@ -13,6 +13,7 @@ the frame on the correct transcript transport (#80678).
 """
 
 import json
+import os
 from typing import Callable, FrozenSet, Optional
 
 from gateway.session_context import get_session_env
@@ -33,6 +34,11 @@ def set_emitter(fn: Optional[Callable[[str, str, dict], None]]) -> None:
     """Install (or clear) the renderer-event sink. Called by the desktop gateway."""
     global _emit
     _emit = fn
+
+
+def is_oria_desktop_host() -> bool:
+    """True when running under Oria Desktop (gates upstream Hermes-only UI callbacks)."""
+    return os.environ.get("ORIA_DESKTOP_HOST", "").strip().lower() in ("1", "true", "yes")
 
 
 def available() -> bool:

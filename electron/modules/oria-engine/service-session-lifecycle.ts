@@ -1,7 +1,7 @@
 import { OriaCoreTransportClosedError } from './shutdown-error';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import { oriaCoreSessionPreloadedSkills } from './workbench-style';
+import { oriaCoreSessionPreloadedSkills, publishOriaDesktopSkills } from './workbench-style';
 import { durableSessionScopeKey } from './service-session-targets';
 import type {
   OriaCoreSupervisorPort,
@@ -214,6 +214,7 @@ export function createOriaCoreSessionLifecycle({
         throw new Error('Oria session replay owner was released');
       assertCurrentTarget();
     }
+    await publishOriaDesktopSkills(profile, attachmentHome).catch(() => undefined);
     const response = object(
       await supervisor.request('session.resume', {
         session_id: storedSessionId,

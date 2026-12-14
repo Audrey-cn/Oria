@@ -281,15 +281,21 @@ ESSENTIAL_SKILLS: frozenset = frozenset({"oria-core"})
 def get_disabled_skill_names(platform: str | None = None) -> set[str]:
     """Disabled skill names from config.yaml: global list ∪ platform list
     (*platform* defaults to ``ORIA_CORE_PLATFORM`` / ``ORIA_CORE_SESSION_PLATFORM``)."""
+    from tools.desktop_ui import is_oria_desktop_host
+    oria_host = is_oria_desktop_host()
     skills_cfg = _skills_cfg()
     if skills_cfg is None:
-        return set()
+        return {"oria-core"} if oria_host else set()
     from gateway.session_context import get_session_env
     resolved_platform = platform or os.getenv("ORIA_CORE_PLATFORM") or get_session_env("ORIA_CORE_SESSION_PLATFORM")
     disabled = _normalize_string_set(skills_cfg.get("disabled"))
     platform_disabled = (skills_cfg.get("platform_disabled") or {}).get(resolved_platform) if resolved_platform else None
     if platform_disabled is not None:
         disabled |= _normalize_string_set(platform_disabled)
+    if oria_host:
+        # Oria Desktop ships its own authoritative skills (oria-settings-and-surface,
+        # oria-ui-cards, oria-workflow-guide); suppress the upstream Hermes Agent CLI manual.
+        return disabled | {"oria-core"}
     return disabled - ESSENTIAL_SKILLS
 
 

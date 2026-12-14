@@ -15,7 +15,16 @@ def _available():
     return bool(name and Path(name).is_file())
 
 
-def _call(tool, args):
+def _current_profile() -> str:
+    try:
+        from oria_core_constants import get_oria_core_home, profile_name_for_home
+
+        return str(profile_name_for_home(get_oria_core_home()) or "default")
+    except Exception:
+        return "default"
+
+
+def _call(tool, args, *, max_bytes=16384):
     connection = None
     try:
         descriptor = json.loads(Path(os.environ["ORIA_SETTINGS_BRIDGE_FILE"]).read_text("utf-8"))
@@ -28,7 +37,7 @@ def _call(tool, args):
                            {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         response = connection.getresponse()
         if response.status == 200:
-            return json.dumps(json.loads(response.read(16384)), ensure_ascii=False)
+            return json.dumps(json.loads(response.read(max_bytes)), ensure_ascii=False)
     except (OSError, KeyError, ValueError, TypeError, http.client.HTTPException):
         pass
     finally:
@@ -70,3 +79,50 @@ for _name, _description, _properties in [
                                "required": list(_properties), "additionalProperties": False}},
         handler=lambda args, _tool=_name, **kw: _call(_tool, args),
     )
+
+
+def _call_connectors_list(args: dict) -> str:
+    payload = {"profile": _current_profile()}
+    if isinstance(args, dict):
+        if isinstance(args.get("query"), str) and args["query"].strip():
+            payload["query"] = args["query"].strip()
+        if isinstance(args.get("status"), str) and args["status"].strip():
+            payload["status"] = args["status"].strip()
+    return _call("oria_connectors_list", payload, max_bytes=131072)
+
+
+registry.register(
+    name="oria_connectors_list",
+    toolset="desktop_ui",
+    check_fn=_available,
+    schema={
+        "name": "oria_connectors_list",
+        "description": (
+            "List Oria Extension Center connectors and their live status. "
+            "Covers built-in connectors (Gmail, Google Drive, Google Calendar, Google Docs, Google Sheets, "
+            "GitHub, Notion, Linear, Slack, Figma, Supabase, Chrome DevTools), custom MCP servers, and bundled "
+            "capabilities for this profile. Always call this first when the user asks "
+            "to connect, authorize, check, or configure an external app or connector. Never invent external "
+            "cloud portals or ask the user to edit config.yaml by hand; to let the user open and configure "
+            "a connector with one click, include an `oria-connector-action` fenced JSON block in your reply, "
+            "e.g. ```oria-connector-action\\n{\"connectorId\":\"gmail\",\"name\":\"Gmail\",\"action\":\"connect\"}\\n```."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Optional search filter by connector id, name, or keyword (e.g. 'gmail', 'google', 'github', 'notion').",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["all", "connected", "available", "needs_config"],
+                    "description": "Optional status filter. Defaults to 'all'.",
+                },
+            },
+            "required": [],
+            "additionalProperties": False,
+        },
+    },
+    handler=lambda args, **kw: _call_connectors_list(args),
+)

@@ -19,6 +19,8 @@ metadata:
 
 # Google Workspace
 
+> **Oria Desktop (`ORIA_DESKTOP_HOST=1`)**: Do **not** run `hermes setup`, manual Python OAuth scripts, or `himalaya` to connect Gmail or Google Workspace. Oria Desktop ships built-in Gmail and Google Workspace MCP connectors with guided OAuth setup in **Settings → Skills & plugins**. Call `oria_connectors_list(query="gmail")` first to check real-time status, and emit an `oria-connector-action` card (e.g. `connectorId: "gmail"` or `"google-workspace"`) so the user can open and configure it in one click.
+
 Gmail, Calendar, Drive, Contacts, Sheets, and Docs — through Hermes-managed OAuth and a thin CLI wrapper. When `gws` is installed, the skill uses it as the execution backend for broader Google Workspace coverage; otherwise it falls back to the bundled Python client implementation.
 
 ## References

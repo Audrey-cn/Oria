@@ -37,6 +37,10 @@ import {
 import { useReducedMotion } from '../../../shared/motion/useReducedMotion';
 import { Button, Modal, SegmentedControl, SettingsStateRow } from '../../../shared/ui';
 import {
+  consumePendingConnectorInspect,
+  subscribeConnectorInspect,
+} from '../../../shared/lib/connectorNavigation';
+import {
   CONNECTOR_STOREFRONT,
   CONNECTOR_STOREFRONT_SHELVES,
   type ConnectorStorefrontItem,
@@ -558,6 +562,37 @@ function ProfileStorefront({
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [env, setEnv] = useState(() => new Map<string, string>());
+
+  useEffect(() => {
+    const focusConnector = (rawId: string) => {
+      const normalized = normalizeCapabilityId(rawId);
+      const known = CONNECTOR_STOREFRONT.some(
+        (item) =>
+          normalizeCapabilityId(item.id) === normalized ||
+          (item.mcpCatalogId ? normalizeCapabilityId(item.mcpCatalogId) === normalized : false)
+      );
+      setEnv(new Map());
+      setManual(false);
+      setAcknowledged(false);
+      if (known) {
+        const matched = CONNECTOR_STOREFRONT.find(
+          (item) =>
+            normalizeCapabilityId(item.id) === normalized ||
+            (item.mcpCatalogId ? normalizeCapabilityId(item.mcpCatalogId) === normalized : false)
+        );
+        setTab('discover');
+        setGroup('all');
+        setQuery('');
+        setInspectedId(normalizeCapabilityId(matched?.id ?? normalized));
+      } else {
+        setTab('installed');
+        setQuery(rawId.trim());
+      }
+    };
+    const pending = consumePendingConnectorInspect();
+    if (pending) focusConnector(pending);
+    return subscribeConnectorInspect(focusConnector);
+  }, []);
   const [busy, setBusy] = useState<ReadonlySet<string | symbol>>(() => new Set());
   const busyRef = useRef(new Set<string | symbol>());
   const oauthRuns = useRef(new Map<string, AbortController>());

@@ -256,10 +256,13 @@ def wire(turn, agent):
     owner = getattr(turn, "_approval_owner", None)
     if owner is None:
         return None
+    from tools.desktop_ui import is_oria_desktop_host
+    oria_host = is_oria_desktop_host()
     try:
         _install_emitter()
         _install_process_sinks()
-        _install_connection_hook()
+        if not oria_host:
+            _install_connection_hook()
     except Exception:  # health: allow BLE001 -- the window bridges are optional; the turn must run
         logger.warning("Desktop UI sink install failed", exc_info=True)
     key = str(getattr(turn._ctx, "session_id", "") or owner[1])
@@ -271,13 +274,20 @@ def wire(turn, agent):
             _process_routes[process_key] = (owner[0], owner[1])
     agent.read_terminal_callback = _read_block(turn, agent, "terminal.read", _TERMINAL_READ_TIMEOUT_S)
     agent.read_preview_callback = _read_block(turn, agent, "preview.read", _PREVIEW_READ_TIMEOUT_S)
-    agent.drive_preview_callback = lambda payload: _preview_action(turn, agent, dict(payload or {}))
     agent.read_window_below_callback = lambda: _ask(turn, agent, "window.read", {}, _WINDOW_READ_TIMEOUT_S)
-    agent.theme_callback = lambda payload: _theme(turn, agent, dict(payload or {}))
-    agent.tour_callback = lambda payload: _tour(turn, agent, dict(payload or {}))
-    agent.setup_beat_callback = lambda payload: _setup_beat(turn, agent, dict(payload or {}))
-    # Fire-and-forget: the tool thread waits on its own operation; the card answers by op_id.
-    agent.connection_callback = lambda payload: publish("connection.request", dict(payload)) and None
+    if oria_host:
+        agent.drive_preview_callback = None
+        agent.theme_callback = None
+        agent.tour_callback = None
+        agent.setup_beat_callback = None
+        agent.connection_callback = None
+    else:
+        agent.drive_preview_callback = lambda payload: _preview_action(turn, agent, dict(payload or {}))
+        agent.theme_callback = lambda payload: _theme(turn, agent, dict(payload or {}))
+        agent.tour_callback = lambda payload: _tour(turn, agent, dict(payload or {}))
+        agent.setup_beat_callback = lambda payload: _setup_beat(turn, agent, dict(payload or {}))
+        # Fire-and-forget: the tool thread waits on its own operation; the card answers by op_id.
+        agent.connection_callback = lambda payload: publish("connection.request", dict(payload)) and None
     loop = getattr(turn._ctx, "_loop_for_step", None)
 
     def related_conversation(args, call_id):

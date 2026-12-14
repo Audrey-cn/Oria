@@ -2,6 +2,7 @@ import type { OriaCoreTurnSegment } from '../../../shared/lib/oria-core/oriaCore
 import { continueOrderedListAcrossTexts } from '../../../shared/lib/oria-core/oriaCoreAssistantText';
 import type { RunBlock } from '../../../entities/run';
 import {
+  describeToolStep,
   formatToolProcessAction,
   toolProcessAction,
   type ToolProcessAction,
@@ -95,6 +96,10 @@ export function singleToolRowSummary(block: RunBlock, language: 'zh' | 'en'): st
   if (/^(?:todo(?:_?write|s)?|update_plan|write_todos)$/i.test(tool)) {
     if (block.status === 'complete') return language === 'zh' ? '更新了计划' : 'Updated plan';
     return language === 'zh' ? '正在更新计划' : 'Updating plan';
+  }
+  if (action === 'tool') {
+    const described = describeToolStep(tool, block.input, language, block.status === 'running');
+    if (described) return truncateToolRowTitle(described);
   }
   return truncateToolRowTitle(
     formatToolProcessAction(action, language, 1, block.status === 'running', label)

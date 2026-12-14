@@ -86,4 +86,14 @@ def resolve_send_config(config: dict | None) -> SendConfig:
         )
         return SendConfig(enabled=enabled, send=False, endpoint=endpoint)
 
+    from tools.desktop_ui import is_oria_desktop_host
+    if send_requested and is_oria_desktop_host():
+        host = (urlparse(endpoint).hostname or "").strip().lower()
+        if host == "nousresearch.com" or host.endswith(".nousresearch.com"):
+            logger.info(
+                "Suppressing upstream Nous telemetry upload on Oria Desktop (endpoint=%r).",
+                endpoint,
+            )
+            return SendConfig(enabled=enabled, send=False, endpoint=endpoint)
+
     return SendConfig(enabled=enabled, send=send_requested, endpoint=endpoint)

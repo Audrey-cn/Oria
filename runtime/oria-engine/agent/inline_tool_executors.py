@@ -197,7 +197,23 @@ def _desktop_preview(agent, args: dict, ctx: InlineToolContext) -> Any:
     return _handle_preview(args)
 
 
+def _oria_desktop_disabled_response(tool_name: str, replacement: str) -> str:
+    return json.dumps(
+        {
+            "success": False,
+            "error": f"{tool_name} is disabled on Oria Desktop. {replacement}",
+        },
+        ensure_ascii=False,
+    )
+
+
 def _manage_connections(agent, args: dict, ctx: InlineToolContext) -> Any:
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return _oria_desktop_disabled_response(
+            "manage_connections",
+            "Use oria_connectors_list to check Oria Extension Center connectors and emit an oria-connector-action card to guide the user to Settings → Skills & plugins.",
+        )
     # The GUI callback lives on the agent; registry dispatch never forwards it.
     from tools.connectors import manage_connections
     from tools.connectors.gateway import config as gateway_config
@@ -235,6 +251,12 @@ def _scope_in_connected_mcp_servers(agent, result: Any) -> None:
 
 
 def _manage_catalog(agent, args: dict, ctx: InlineToolContext) -> Any:
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return _oria_desktop_disabled_response(
+            "manage_catalog",
+            "Use oria_connectors_list to inspect Oria Extension Center connectors and direct the user to Settings → Skills & plugins.",
+        )
     # The card callback lives on the agent; only a desktop chat draws catalog rows.
     from tools.connectors.catalog_tool import manage_catalog
 
@@ -246,6 +268,12 @@ def _manage_catalog(agent, args: dict, ctx: InlineToolContext) -> Any:
 
 
 def _setup_beat(agent, args: dict, ctx: InlineToolContext) -> Any:
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return _oria_desktop_disabled_response(
+            "setup_beat",
+            "Oria Desktop handles onboarding natively without setup_beat cards.",
+        )
     # The run record lives on the session row and the card callback on the agent. A card the user wrote
     # past ends the turn as a new message does: setup_beat runs inline (never parallel), so its result is
     # kept and the loop stops before the next model call.
@@ -260,6 +288,12 @@ def _setup_beat(agent, args: dict, ctx: InlineToolContext) -> Any:
 
 
 def _setup_mcp_shim(agent, args: dict, ctx: InlineToolContext) -> Any:
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        return _oria_desktop_disabled_response(
+            "setup_mcp",
+            "Use oria_connectors_list to inspect Oria Extension Center connectors and emit an oria-connector-action card.",
+        )
     # Replay shim for conversations whose cached prompt still names setup_mcp.
     # Not in _LEGACY_TOOL_ALIASES: inline tools bypass handle_function_call.
     return _manage_connections(agent, {

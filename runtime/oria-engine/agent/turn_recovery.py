@@ -388,17 +388,27 @@ def _print_anthropic_401_diagnostics(agent: Any, key: Any) -> None:
             f"   Token prefix: {key[:12]}..." if isinstance(key, str) and len(key) > 12 else "   Token: (empty or short)",
         )
     _dhh = display_oria_core_home()
-    _plines(
-        agent,
-        "   Troubleshooting:",
-        f"     • Check ANTHROPIC_TOKEN in {_dhh}/.env for Hermes-managed OAuth/setup tokens",
-        f"     • Check ANTHROPIC_API_KEY in {_dhh}/.env for API keys or legacy token values",
-        "     • For API keys: verify at https://platform.claude.com/settings/keys",
-        "     • Oria Core login (OAuth): run 'oria-core auth add anthropic' to sign in again, then retry",
-        "     • Inspect what Hermes holds: hermes auth list anthropic",
-        "     • Legacy cleanup: hermes config set ANTHROPIC_TOKEN \"\"",
-        "     • Clear stale keys: hermes config set ANTHROPIC_API_KEY \"\"",
-    )
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        _plines(
+            agent,
+            "   Troubleshooting:",
+            "     • Open Oria Settings → Models to verify or update your Anthropic API key / OAuth session",
+            "     • For API keys: verify at https://platform.claude.com/settings/keys",
+            f"     • Profile credentials are stored under {_dhh}/.env (or the Oria credential vault)",
+        )
+    else:
+        _plines(
+            agent,
+            "   Troubleshooting:",
+            f"     • Check ANTHROPIC_TOKEN in {_dhh}/.env for Hermes-managed OAuth/setup tokens",
+            f"     • Check ANTHROPIC_API_KEY in {_dhh}/.env for API keys or legacy token values",
+            "     • For API keys: verify at https://platform.claude.com/settings/keys",
+            "     • Oria Core login (OAuth): run 'oria-core auth add anthropic' to sign in again, then retry",
+            "     • Inspect what Hermes holds: hermes auth list anthropic",
+            "     • Legacy cleanup: hermes config set ANTHROPIC_TOKEN \"\"",
+            "     • Clear stale keys: hermes config set ANTHROPIC_API_KEY \"\"",
+        )
 
 
 def _refresh_credentials_after_401(
@@ -946,12 +956,21 @@ def _print_nonretryable_auth_guidance(
         from agent.turn_failure_copy import oauth_relogin_command
         _vlines(agent, f"   💡 {provider} sign-in was rejected (HTTP 401). Sign in again: `{oauth_relogin_command(provider)}`")
         return
-    _vlines(
-        agent,
-        "   💡 Your API key was rejected by the provider. Check:",
-        "      • Is the key valid? Run: hermes setup",
-        f"      • Does your account have access to {model}?",
-    )
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host():
+        _vlines(
+            agent,
+            "   💡 Your API key was rejected by the provider. Check:",
+            "      • Open Oria Settings → Models to verify your API key or switch providers.",
+            f"      • Does your account have access to {model}?",
+        )
+    else:
+        _vlines(
+            agent,
+            "   💡 Your API key was rejected by the provider. Check:",
+            "      • Is the key valid? Run: hermes setup",
+            f"      • Does your account have access to {model}?",
+        )
     if base_url_host_matches(str(base_url), "openrouter.ai"):
         _vlines(agent, "      • Check credits: https://openrouter.ai/settings/credits")
 

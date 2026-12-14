@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -37,8 +37,13 @@ import { sessionStore } from '@electron/modules/session-store/service';
 registerRunModeReader(() => 'strict');
 
 const token = 'a'.repeat(64);
-async function call(tool: string, args: unknown, headers: Record<string, string> = {}) {
-  const server = createSettingsServer(token);
+async function call(
+  tool: string,
+  args: unknown,
+  headers: Record<string, string> = {},
+  options: { oriaCoreHome?: string } = {}
+) {
+  const server = createSettingsServer(token, options);
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(args))]), {
     headers: { host: '127.0.0.1:4321', authorization: 'Bearer ' + token, ...headers },
     method: 'POST',
@@ -226,5 +231,102 @@ describe('Oria settings tools', () => {
       403
     );
     expect(state.windows[0]).not.toHaveBeenCalled();
+  });
+
+  it('exposes Oria Extension Center connector status per profile without leaking secrets', async () => {
+    const coreHome = join(state.directory, 'oria-core');
+    const scoutDir = join(coreHome, 'profiles', 'scout');
+    mkdirSync(scoutDir, { recursive: true });
+    writeFileSync(
+      join(coreHome, 'config.yaml'),
+      [
+        'mcp_servers:',
+        '  gmail-mcp:',
+        '    command: uvx',
+        '    args: [workspace-mcp, --tools, gmail]',
+        '    enabled: true',
+        '  github-mcp:',
+        '    url: https://api.githubcopilot.com/mcp/',
+        '    enabled: false',
+        '  my-custom-tool:',
+        '    command: node',
+        '    enabled: true',
+      ].join('\n')
+    );
+    writeFileSync(
+      join(coreHome, '.env'),
+      'GOOGLE_OAUTH_CLIENT_ID="fixture-google-client-id"\nGITHUB_PERSONAL_ACCESS_TOKEN="fixture-github-pat-placeholder"\n'
+    );
+    writeFileSync(
+      join(scoutDir, 'config.yaml'),
+      [
+        'mcp_servers:',
+        '  gmail-mcp:',
+        '    command: uvx',
+        '    enabled: true',
+        '    env:',
+        '      GOOGLE_OAUTH_CLIENT_SECRET: "fixture-scout-client-secret"',
+      ].join('\n')
+    );
+
+    // Default profile: Gmail missing GOOGLE_OAUTH_CLIENT_SECRET -> needs_config; GitHub -> disabled; custom MCP included
+    const defaultRes = await call(
+      'oria_connectors_list',
+      { query: '邮箱' },
+      {},
+      { oriaCoreHome: coreHome }
+    );
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.body.ok).toBe(true);
+    expect(defaultRes.body.connectors).toHaveLength(1);
+    expect(defaultRes.body.connectors[0]).toMatchObject({
+      id: 'gmail',
+      name: 'Gmail',
+      status: 'needs_config',
+      configuredServerName: 'gmail-mcp',
+    });
+    expect(defaultRes.body.connectors[0].requiredFields).toEqual([
+      expect.objectContaining({ key: 'GOOGLE_OAUTH_CLIENT_ID', isSet: true }),
+      expect.objectContaining({ key: 'GOOGLE_OAUTH_CLIENT_SECRET', isSet: false }),
+    ]);
+    // Must NEVER leak any secret value
+    expect(JSON.stringify(defaultRes.body)).not.toMatch(
+      /fixture-google-client-id|fixture-github-pat-placeholder|fixture-scout-client-secret/
+    );
+
+    // Scout profile: has both client ID (inherited from root .env) and client secret (in server env) -> connected
+    const scoutRes = await call(
+      'oria_connectors_list',
+      { profile: 'scout', query: 'gmail' },
+      {},
+      { oriaCoreHome: coreHome }
+    );
+    expect(scoutRes.status).toBe(200);
+    expect(scoutRes.body.connectors[0]).toMatchObject({
+      id: 'gmail',
+      status: 'connected',
+    });
+    expect(JSON.stringify(scoutRes.body)).not.toMatch(
+      /fixture-google-client-id|fixture-scout-client-secret/
+    );
+
+    // Custom MCP & disabled status on default profile
+    const fullDefault = await call('oria_connectors_list', {}, {}, { oriaCoreHome: coreHome });
+    expect(fullDefault.body.connectors.find((c: any) => c.id === 'github')?.status).toBe(
+      'disabled'
+    );
+    expect(fullDefault.body.connectors.find((c: any) => c.id === 'my-custom-tool')).toMatchObject({
+      source: 'custom-mcp',
+      status: 'connected',
+    });
+
+    // Reject path traversal profile names & unexpected keys
+    expect(
+      (await call('oria_connectors_list', { profile: '../etc' }, {}, { oriaCoreHome: coreHome }))
+        .status
+    ).toBe(400);
+    expect(
+      (await call('oria_connectors_list', { unknown: true }, {}, { oriaCoreHome: coreHome })).status
+    ).toBe(400);
   });
 });

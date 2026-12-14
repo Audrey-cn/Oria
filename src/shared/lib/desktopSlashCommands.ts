@@ -21,6 +21,17 @@ const hiddenCommands = new Set([
   '/codex-runtime',
   '/footer',
   '/timestamps',
+  // Upstream Hermes CLI / Nous Portal commands managed natively by Oria Desktop:
+  '/skin',
+  '/update',
+  '/subscription',
+  '/upgrade',
+  '/login',
+  '/topup',
+  '/debug',
+  '/platforms',
+  '/platform',
+  '/gateway',
 ]);
 
 const featured = [

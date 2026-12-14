@@ -1,6 +1,9 @@
 import { ORIA_OUTPUT_GUIDANCE } from '../../../../electron/shared/oria-output-guidance';
 import { readBotBackendConfig } from '../../../shared/lib/botBackendStorage';
-import { buildOriaDesktopSelfAwareness } from '../../../shared/lib/oriaSelfAwareness';
+import {
+  buildOriaBotCapabilitySummary,
+  buildOriaDesktopSelfAwareness,
+} from '../../../shared/lib/oriaSelfAwareness';
 import { getBotAppearance } from '../model/botAppearance';
 import type { BotProfile } from '../model/types';
 
@@ -80,7 +83,9 @@ export function botShellPromptWithContext(
     version: 1,
     ...(chief && bots.length ? { bots } : {}),
     guidance: effectiveGuidance,
-    ...(chief ? { memoryStarmap: buildOriaDesktopSelfAwareness(language) } : {}),
+    ...(chief
+      ? { memoryStarmap: buildOriaDesktopSelfAwareness(language) }
+      : { oriaCapabilities: buildOriaBotCapabilitySummary(language) }),
     ...(hasDevices ? { devices: deviceContext } : {}),
   };
   return `${text}${opening}${JSON.stringify(context)}${closing}`;
@@ -114,11 +119,13 @@ export function botShellVisiblePrompt(text: string): string {
       context.guidance.every((line: unknown) => typeof line === 'string' && !!line.trim());
     const hasVault =
       typeof context.memoryStarmap === 'string' && Boolean(context.memoryStarmap.trim());
+    const hasCapabilities =
+      typeof context.oriaCapabilities === 'string' && Boolean(context.oriaCapabilities.trim());
     const hasDevices = Boolean(
       context.devices &&
       (context.devices.assignedScreenDevice || Array.isArray(context.devices.auxiliarySshDevices))
     );
-    if (!hasRoster && !hasGuidance && !hasVault && !hasDevices) return text;
+    if (!hasRoster && !hasGuidance && !hasVault && !hasCapabilities && !hasDevices) return text;
     return text.slice(0, start) + text.slice(end + closing.length);
   } catch {
     return text;

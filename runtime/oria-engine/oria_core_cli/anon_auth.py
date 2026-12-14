@@ -155,6 +155,11 @@ def anon_failure_copy(code: str, *, retry_after: Any = None) -> str:
 
 def guest_allowed() -> bool:
     """``nous.guest`` (default True) has not switched guests off: no connector guest, no trial."""
+    from tools.desktop_ui import is_oria_desktop_host
+    if is_oria_desktop_host() or os.environ.get("ORIA_DISABLE_HOSTED_CONNECTORS", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }:
+        return False
     try:
         from oria_core_cli.config import load_config_readonly
         nous_cfg = load_config_readonly().get("nous")

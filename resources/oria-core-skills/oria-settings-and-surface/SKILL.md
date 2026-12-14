@@ -1,6 +1,6 @@
 ---
 name: oria-settings-and-surface
-description: Find desktop controls, settings and remote screens.
+description: Find desktop controls, settings, connectors, Bot features and remote screens.
 metadata:
   hermes:
     session_platforms: [desktop]
@@ -8,45 +8,62 @@ metadata:
 
 # Finding the right Oria surface
 
-**Workbench** holds project and projectless sessions. Use the active session's workspace for files and terminal actions. A projectless session can still have an assigned output directory. Read the session's workspace or output path before delivering an artifact. The conversation holds decisions and file cards. Open a file card to inspect its contents in the detail area.
+**Workbench** holds project and projectless sessions. Use the active session's workspace for files, terminal actions, Git changes/worktrees, and `/rollback` filesystem checkpoints. A projectless session can still have an assigned output directory. Read the session's workspace or output path before delivering an artifact. The conversation holds persistent decision cards (`oria-proposal`) and file preview cards (`::preview{file=...}`). Open a file card to inspect its contents in the detail area.
 
-**Bot mode** holds direct conversations with individual Bot profiles and group rooms. A Bot has its own identity, instructions, model selection and workspace configuration. Check the active Bot before referring to files or changing profile settings. A group can route through a lead or include everyone. Use `skill_view(name="oria-ui-cards")` to offer editable Bot and group drafts.
+**Bot mode** holds direct conversations with Chief Oria (`default`) and specialist Bot profiles, plus multi-Bot group rooms (lead or everyone routing).
 
-**Built-in browser** shows a page the user can see and interact with. Use it for an explicitly visual browsing task, a local app preview, a live page that requires JavaScript, or a form. Read the page after navigation and after an action. For static sources use background search or extraction. A web page, a local file preview and the remote computer viewer are distinct destinations.
+- **Progressive Onboarding**: Chief Oria guides first-time users step by step (create partner team → collaboration preferences → basic environment) using inline clarify cards.
+- **Custody Mode (托管模式 / 过夜托管)**: For long-running unattended or overnight tasks triggered naturally in chat (e.g. "我睡觉去了，帮我盯着搞定"), Oria presents an inline launch confirmation card, runs exclusively to avoid interleaved chat conflicts, shows a live progress card with soft steer / pause / terminate controls and a compact right-sidebar task queue, obeys the fuse retry limit in **Settings → General & Appearance**, and closes with a completion report card.
+- **Forward to Partner (气泡转发 / 跨伙伴交接)**: Any assistant bubble can be forwarded (full reply or selected snippet + optional note) to another Bot via the bottom-left forward button or right-click menu.
+- Use `skill_view(name="oria-ui-cards")` to emit editable `oria-bot-draft`, `oria-group-draft`, `oria-proposal`, `oria-takeover-request`, or `oria-connector-action` cards.
 
-**Remote companion screen** shows the configured remote desktop through a viewer. The active profile supplies the SSH host, user, port, key path and remote VNC port. Check the configured host and connection state, connect, then open the viewer. SSH terminal access alone does not establish a working screen. A person can use the computer window for sign-in or confirmation. After the window closes, verify the result on the correct host. If the viewer is disconnected, report that state and point to the profile's SSH and screen settings.
+**Desktop Companion (3D 伴侣 / HUD) & Quick Window**: Closing or minimizing the main window can dock Oria into the edge-mounted 3D Desktop Companion (`closeToCompanion`) for one-click approvals, live background progress, screen lookup, and quick voice chat. A global Quick Window shortcut opens lightweight ask-anywhere capture.
 
-**Docker Bot-Computer** offers the `gnome-clean` and `omarchy` desktop presets and four optional profiles (`browser`, `devtools`, `docs-rpe`, `always-on`). Probe the host before provisioning and use the adaptive resource quotas.
+**Built-in browser & Computer Use**: The built-in browser shows a page the user can see and interact with (`desktop_preview` open/read/close) and drives live Chromium via Playwright/CDP for visual browsing, local dev server previews, JS-rendered pages, or forms. For static lookups, use background search or extraction. Background Computer Use (`cua-driver`) controls desktop apps without stealing the user's cursor or focus.
 
-**Daemon Sync** lets the desktop catch up on channel messages handled by a standalone daemon in headless mode. Check the runtime mode and cross-channel unread count in **Settings → Message channels**. Start at login requires an available daemon launcher and a supported operating system.
+**Remote companion screen & Docker Bot-Computer**:
 
-**PromptCacheProof** shows the share of prompt tokens served from cache and RPE artifact verification when reported for a turn.
+- **Remote companion screen** opens a configured SSH/VNC remote desktop viewer (`~/.ssh/config` and Tailscale discovery). Check connection state, connect, and use `oria-takeover-request` whenever a human must sign in or confirm inside the viewer.
+- **Docker Bot-Computer** offers the `gnome-clean` and `omarchy` desktop presets and four optional profiles (`browser`, `devtools`, `docs-rpe`, `always-on`). Probe the host before provisioning and use adaptive resource quotas.
+
+**Memory Starmap, Memory Dream & Data Migration**:
+
+- **Memory Starmap** (sidebar & **Settings → Memory & Context**) stores local Markdown Vault notes with `[[wiki-links]]`, Human/AI dual views, and classifier-gated distillation of chats and dropped files.
+- **Memory Dream (自动梦境沉淀)** consolidates memory automatically in `off`, `light-model`, or `research-brief` mode.
+- **Data Migration** (first launch & **Settings → Memory & Context**) performs read-only import of existing configs/MCPs (with secrets redacted), history, memories, and disabled-by-default Skills.
+
+**Models, CLI Engines & Five-Axis Routing**: Configure API/OAuth providers, local CLI engines (Oria Core, CC Switch, etc.), usage tracking, and five-axis task routing (Deep Reasoning, Design & Vision, Everyday Coding, Writing & Research, Fast Background Utility) in **Settings → Models & Routing**.
+
+**Daemon Sync & Pocket Server**:
+
+- **Daemon Sync** lets the desktop catch up on channel messages handled by a headless daemon (**Settings → Connections & Channels**).
+- **Pocket Server** runs unattended on Android via Omarchy Android, Tailscale, and `home-server-mode.sh` (**Settings → Connections & Channels → Pocket Server**).
+
+**Credential Vault & PromptCacheProof / RPE**: Per-profile credentials stay in the local Credential Vault with automatic output redaction (never echo secrets in chat or cards). **PromptCacheProof** reports prompt cache hit share and RPE artifact verification per turn.
 
 ## Connector-First access to external accounts
 
-Use only an authorized Oria Connector or MCP tool for external email, calendars, and SaaS accounts, including scheduled jobs. If the connector is missing, disabled, or unauthorized, stop immediately. Name the connector in your reply and direct the user to **Settings → Skills & plugins** to authorize or reconnect it. Never fall back to osascript or AppleScript, Mail.app, local browser cookies or profiles, browser or computer automation, direct service APIs, or downloading or installing a browser.
+Use only an authorized Oria Connector or MCP tool for external email (Gmail, Outlook), calendars, and SaaS accounts, including scheduled jobs. Before claiming a connector is missing or explaining setup, call `oria_connectors_list(query=...)` to inspect the active profile's real-time Oria Extension Center catalog and installed MCP servers. If the connector is missing, disabled, or needs credentials/OAuth, stop immediately, explain its current state concisely, and emit an `oria-connector-action` card (see `skill_view(name="oria-ui-cards")`) so the user jumps directly to **Settings → Connections & Channels → MCP** (also reachable via **Settings → Skills & plugins** / Extension Center search) with that connector's setup modal open. Never fall back to `hermes setup` / `hermes config set`, Nous Portal links, osascript/AppleScript, Mail.app, `himalaya`, local browser cookies or profiles, browser or computer automation, direct service APIs, or downloading/installing a browser.
 
-## Settings destinations
+## Settings destinations (exact sidebar & tabs)
 
-Settings shows the categories and tabs available for the current build, profile and runtime. Search by the feature name if a translated label differs.
+Settings organizes all controls into 10 top-level sidebar destinations (`view` IDs shown in backticks). Search by feature name if a translated label differs.
 
-| Destination                                    | What to look for                                                                                                                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Appearance                                     | Language, theme, accent color, UI scale, translucency and reduced motion.                                                                                                |
-| General                                        | Chat behavior, notifications, keep-awake, context hygiene, skill creation and artifact preferences.                                                                      |
-| Models                                         | Model providers, credentials and model selection. Check the Bot profile or session override when diagnosing which model ran.                                             |
-| Skills & plugins                               | Installed capabilities, skill and plugin management, and the MCP servers tab. Inspect capability status here if a tool is missing.                                       |
-| Message channels / 消息频道 (`agent-channels`) | Channel pairing, connection state, and Daemon Sync.                                                                                                                      |
-| Automations                                    | Scheduled tasks.                                                                                                                                                         |
-| Permissions                                    | Approval behavior and safety controls governing agent actions. A session can have its own mode.                                                                          |
-| Memory & Context                               | Memory, context controls, data/privacy maintenance and usage where available.                                                                                            |
-| Projects & Workspaces                          | Workspace paths, environments, terminal execution and runtime configuration. Related tabs cover Git and worktrees, browser and computer use, voice, and SSH connections. |
-| Pocket Server / 口袋服务器                     | Set up an Android device with Omarchy Android and Tailscale. Use `home-server-mode.sh` for unattended operation, then configure SSH and desktop access in Oria.          |
-| Archived Chats                                 | Find and restore archived conversations.                                                                                                                                 |
-| About                                          | Version and shortcuts. Diagnostics and logs appear in developer mode.                                                                                                    |
+| Sidebar Destination (EN / ZH)                  | `view` ID & Tabs                                            | What lives here                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **General & Appearance** / **常规与外观**      | `general` (`general`, `appearance`)                         | Language, theme (`light`/`dark`/`auto`), brand theme (`obsidian`/`lunar`/`atelier`), accent color, font size, contrast, reduced motion, avatar, notifications, chat behavior, keep-awake, Tab smart rewrite, skill creation mode, Custody fuse retry limit, window close behavior (`keep_daemon`/`quit_with_window`), and Desktop Companion (`closeToCompanion`). |
+| **Archived Chats** / **已归档对话**            | `archived-chats`                                            | Restore or purge archived chats, semantic archive source retention, and cross-Bot handoff workflows.                                                                                                                                                                                                                                                              |
+| **Models & Routing** / **模型与路由**          | `models` (`models`, `usage`, `engines`, `routing`)          | Model providers, API keys/OAuth, custom models, Bot profile models, usage/billing stats, local CLI engines (CC Switch / Oria Core), and five-axis task routing.                                                                                                                                                                                                   |
+| **Connections & Channels** / **连接与频道**    | `agent-channels` (`agent-channels`, `mcp`, `pocket-server`) | Messaging channels (Feishu, Telegram, Slack, Discord, WeChat, etc.) + pairing + Daemon Sync; **MCP & Extension Center connectors** (Gmail, Google Drive/Calendar/Docs/Sheets, GitHub, Notion, Linear, Slack, Figma, Supabase, Chrome DevTools, custom MCPs); **Pocket Server** (Omarchy Android, Tailscale, `home-server-mode.sh`).                               |
+| **Extensions & Automation** / **扩展与自动化** | `skills-plugins` (`skills-plugins`, `automations`)          | Local & marketplace Skills, Plugins, Toolsets (`Settings → Skills & plugins`), and scheduled tasks / automations / blueprints (`automations`).                                                                                                                                                                                                                    |
+| **Permissions & Safety** / **权限与安全**      | `permissions`                                               | Dangerous-command approval mode (`manual`/`smart`/`off`), approval timeout, MCP reload confirmation, and workspace safety rules.                                                                                                                                                                                                                                  |
+| **Memory & Context** / **记忆与数据**          | `memory-context` (`memory-context`, `data-privacy`)         | Memory Starmap vault path & notes, Memory Dream consolidation (`off`/`light-model`/`research-brief`), read-only Data Migration, context hygiene, and local maintenance.                                                                                                                                                                                           |
+| **Workspace & Development** / **工作区与开发** | `projects-workspaces` (`projects-workspaces`, `git`, `ssh`) | Default project directory, environment variables & Credential Vault, terminal execution & Docker Bot-Computer, Git & Worktrees, and SSH hosts (`~/.ssh/config`, Tailscale) + remote companion screen.                                                                                                                                                             |
+| **Voice & Browser** / **语音与浏览器**         | `voice` (`voice`, `browser`)                                | Voice dictation / microphone / TTS, built-in browser / Playwright / CDP, and Computer Use (`cua-driver`).                                                                                                                                                                                                                                                         |
+| **About & Diagnostics** / **关于与诊断**       | `about` (`about`, `shortcuts`, `diagnostics`)               | App version & updates, keyboard shortcuts, and developer-mode System Self-Check & local diagnostic logs (local only; never upload to external portals).                                                                                                                                                                                                           |
 
 ## Reading and changing settings
 
-Use `oria_settings_get()` for the local desktop's preferences and read-only capability flags. Use `oria_settings_set(patch={...})` for a requested preference change, then read it back. These preferences apply across desktop windows. For example, `{"theme":"dark","language":"zh","windowCloseBehavior":"keep_daemon"}` selects dark mode, Chinese, and a persistent background core. If the tool returns `requires_confirmation: true`, ask the user via an `oria-proposal` card. Keep credentials out of tool arguments and cards.
+Use `oria_settings_get()` for the local desktop's live preferences and read-only capability flags. Use `oria_settings_set(patch={...})` for a requested preference change, then read it back. Use `oria_connectors_list(query=..., status=...)` for live connector & MCP status. These preferences apply across desktop windows (e.g. `{"theme":"dark","language":"zh","windowCloseBehavior":"keep_daemon","closeToCompanion":true,"dreamConsolidationMode":"light-model"}`). If `oria_settings_set` returns `requires_confirmation: true`, ask the user via an `oria-proposal` card. Keep credentials out of tool arguments and cards.
 
-When those tools are absent, give the shortest Settings path and the control to use. For example, to change interface scale, direct the user to **Settings → Appearance → UI scale**. Say when the user still needs to apply a change in the UI.
+When a setting is UI-only, give the exact sidebar destination and tab from the table above (e.g. **Settings → Connections & Channels → MCP** or **设置 → 语音与浏览器 → 浏览器**).

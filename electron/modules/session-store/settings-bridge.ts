@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import { getAgentConnectors } from './desktop-connectors';
 import {
   getAgentSettings,
   restrictedPreferenceResponse,
@@ -10,8 +11,13 @@ import {
 
 const host = '127.0.0.1';
 const maxBody = 8192;
+const allowedConnectorArgKeys = new Set(['profile', 'query', 'status']);
 
-export function createSettingsServer(token: string) {
+export interface SettingsBridgeOptions {
+  oriaCoreHome?: string;
+}
+
+export function createSettingsServer(token: string, options: SettingsBridgeOptions = {}) {
   const expected = Buffer.from('Bearer ' + token);
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -34,7 +40,7 @@ export function createSettingsServer(token: string) {
     }
     if (
       req.method !== 'POST' ||
-      !['/oria_settings_get', '/oria_settings_set'].includes(req.url ?? '')
+      !['/oria_settings_get', '/oria_settings_set', '/oria_connectors_list'].includes(req.url ?? '')
     ) {
       reply(404, { ok: false, error: 'Unknown tool' });
       return;
@@ -54,6 +60,20 @@ export function createSettingsServer(token: string) {
       args = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
       reply(400, { ok: false, error: 'Invalid JSON' });
+      return;
+    }
+    if (req.url === '/oria_connectors_list') {
+      if (
+        !args ||
+        typeof args !== 'object' ||
+        Array.isArray(args) ||
+        Object.keys(args).some((key) => !allowedConnectorArgKeys.has(key))
+      ) {
+        reply(400, { ok: false, error: 'Invalid tool arguments' });
+        return;
+      }
+      const result = getAgentConnectors(args, { oriaCoreHome: options.oriaCoreHome });
+      reply(result.ok ? 200 : 400, result);
       return;
     }
     const get = req.url === '/oria_settings_get';
@@ -102,9 +122,9 @@ export function createSettingsServer(token: string) {
   );
 }
 
-export async function startSettingsBridge(controlDir: string) {
+export async function startSettingsBridge(controlDir: string, options: SettingsBridgeOptions = {}) {
   const token = randomBytes(32).toString('hex');
-  const server = createSettingsServer(token);
+  const server = createSettingsServer(token, options);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, host, resolve);

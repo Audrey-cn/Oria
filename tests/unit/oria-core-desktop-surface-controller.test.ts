@@ -1142,4 +1142,29 @@ describe('OriaCoreDesktopSurfaceController non-project preview degrade', () => {
       { type: 'preview.open', sessionId: 's1', target: resolvedFile, focus: true },
     ]);
   });
+
+  it('dispatches preview.close for both targeted URLs and active-tab dismissal', async () => {
+    const { controller, actions } = setup();
+
+    await controller.handle({
+      type: 'preview.close',
+      session_id: 's1',
+      payload: { url: 'https://example.com' },
+    });
+    await controller.handle({
+      type: 'preview.close',
+      session_id: 's1',
+      payload: { url: '' },
+    });
+    await controller.handle({
+      type: 'preview.close',
+      session_id: 's1',
+      payload: { url: 'https://example.com', unexpected: true },
+    });
+
+    expect(actions).toEqual([
+      { type: 'preview.close', sessionId: 's1', tabId: 'url:https://example.com' },
+      { type: 'preview.close', sessionId: 's1' },
+    ]);
+  });
 });

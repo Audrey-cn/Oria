@@ -26,6 +26,7 @@ import {
   artifactPathIdentities,
 } from '../../../shared/lib/localArtifacts';
 import { BotMarkdown } from './BotMarkdown';
+import { parseConnectorActionJson } from '../../../shared/ui/ConnectorActionCard';
 import { extractProposalArtifactPaths, parseProposalJson } from '../../../shared/lib/proposal';
 import { BotArtifactCards } from './BotArtifactCards';
 
@@ -116,7 +117,11 @@ export function BotTurnTail({
 export function botAssistantSegments(text: string) {
   return parseBotInteractiveCards(text).flatMap((segment) => {
     if (segment.type !== 'text') return [segment];
-    const parts: (BotInteractiveSegment | { type: 'proposal'; text: string })[] = [];
+    const parts: (
+      | BotInteractiveSegment
+      | { type: 'proposal'; text: string }
+      | { type: 'connector-action'; text: string }
+    )[] = [];
     const fences = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/gm;
     let cursor = 0;
     let match: RegExpExecArray | null;
@@ -128,14 +133,20 @@ export function botAssistantSegments(text: string) {
       const end = closing.exec(segment.text);
       if (!end) break;
       fences.lastIndex = closing.lastIndex;
-      if (
-        (match[2].trim() !== 'oria-proposal' && match[2].trim() !== 'newcc-proposal') ||
-        !parseProposalJson(segment.text.slice(match.index + match[0].length, end.index).trim())
-      )
-        continue;
+      const fenceKind = match[2].trim();
+      const body = segment.text.slice(match.index + match[0].length, end.index).trim();
+      const isProposal =
+        (fenceKind === 'oria-proposal' || fenceKind === 'newcc-proposal') &&
+        Boolean(parseProposalJson(body));
+      const isConnectorAction =
+        fenceKind === 'oria-connector-action' && Boolean(parseConnectorActionJson(body));
+      if (!isProposal && !isConnectorAction) continue;
       if (match.index > cursor)
         parts.push({ type: 'text', text: segment.text.slice(cursor, match.index) });
-      parts.push({ type: 'proposal', text: segment.text.slice(match.index, closing.lastIndex) });
+      parts.push({
+        type: isProposal ? 'proposal' : 'connector-action',
+        text: segment.text.slice(match.index, closing.lastIndex),
+      });
       cursor = closing.lastIndex;
     }
     if (cursor < segment.text.length)
@@ -212,6 +223,7 @@ export function BotAssistantContent({
       text={content}
       isStreaming={streaming}
       language={language}
+      profile={controller.selectedProfile ?? null}
       sessionId={controller.activeSessionId ?? undefined}
       workspace={controller.workspace}
       allowProposals
@@ -228,9 +240,13 @@ export function BotAssistantContent({
   );
   const actions = segments.flatMap(({ segment, index, owner, live }) => {
     if (segment.type === 'text') return [];
-    if (segment.type === 'proposal') {
+    if (segment.type === 'proposal' || segment.type === 'connector-action') {
       return (
-        <fieldset key={`${owner}:${index}:proposal`} className="bot-streaming-card" disabled={live}>
+        <fieldset
+          key={`${owner}:${index}:${segment.type}`}
+          className="bot-streaming-card"
+          disabled={live}
+        >
           {markdown(segment.text)}
         </fieldset>
       );

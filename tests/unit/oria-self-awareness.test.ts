@@ -24,6 +24,8 @@ describe('Oria desktop self-awareness', () => {
       'home-server-mode.sh',
       'Daemon Sync',
       'PromptCacheProof',
+      'oria_connectors_list',
+      'oria-connector-action',
     ]) {
       expect(context).toContain(term);
     }

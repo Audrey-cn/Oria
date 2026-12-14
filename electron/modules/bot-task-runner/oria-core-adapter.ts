@@ -25,6 +25,7 @@ type OriaCoreTaskService = Pick<
   | 'upsertProjectPath'
 > &
   Partial<Pick<OriaCoreRuntimeService, 'setPermissionMode' | 'activateSession' | 'steer'>> & {
+    getOwnedSessionCwd?(ownerId: number, sessionId: string): string | Promise<string>;
     closeSession?(ownerId: number, sessionId: string): Promise<unknown>;
   };
 
@@ -387,26 +388,50 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
           ? task.sessionId.trim()
           : undefined;
       let attachedSharedSession = false;
+      const bindRpeOwner = (target: {
+        sessionId: string;
+        profile: string | null;
+        cwd: string | null;
+      }) =>
+        registerBotRpeOwner(
+          ownerId,
+          task.id,
+          target,
+          (scope) => {
+            if (cancelled || settled || rpeSession) return;
+            rpeSession = scope;
+            sink.rpeSession?.(structuredClone(scope));
+          },
+          task.prompt
+        );
       if (sharedSessionId && service.activateSession) {
         try {
-          await service.activateSession(ownerId, sharedSessionId, { expectedProfile: profile });
+          await service.activateSession(ownerId, sharedSessionId, {
+            expectedProfile: profile,
+            ...(resolvedCwd ? { expectedCwd: resolvedCwd } : {}),
+          });
           if (cancelled || settled) return;
+          const ownedCwd =
+            typeof service.getOwnedSessionCwd === 'function'
+              ? await Promise.resolve()
+                  .then(() => service.getOwnedSessionCwd!(ownerId, sharedSessionId))
+                  .catch(() => null)
+              : null;
+          if (resolvedCwd && ownedCwd && ownedCwd !== resolvedCwd) {
+            await service.closeSession?.(ownerId, sharedSessionId).catch(() => undefined);
+            throw new Error('Oria session workspace does not match expected task cwd');
+          }
           sessionId = sharedSessionId;
           attachedSharedSession = true;
-          releaseOwner = registerBotRpeOwner(
-            ownerId,
-            task.id,
-            { sessionId: sharedSessionId, profile, cwd: resolvedCwd },
-            (scope) => {
-              if (cancelled || settled || rpeSession) return;
-              rpeSession = scope;
-              sink.rpeSession?.(structuredClone(scope));
-            },
-            task.prompt
-          );
+          releaseOwner = bindRpeOwner({
+            sessionId: sharedSessionId,
+            profile,
+            cwd: ownedCwd ?? resolvedCwd,
+          });
         } catch (error) {
           if (isProfileMismatchError(error)) throw error;
-          // Session was deleted or cannot be resumed; fall through to a fresh session.
+          // Session was deleted, moved to a different workspace, or cannot be resumed;
+          // fall through to creating a fresh session bound strictly to resolvedCwd.
         }
       }
       if (!attachedSharedSession) {
@@ -433,17 +458,7 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
             (workspace.workspaceKind === 'project' && session.cwd !== workspace.cwd)
           )
             throw new Error('Background session profile or workspace changed during creation.');
-          releaseOwner = registerBotRpeOwner(
-            ownerId,
-            task.id,
-            session,
-            (scope) => {
-              if (cancelled || settled || rpeSession) return;
-              rpeSession = scope;
-              sink.rpeSession?.(structuredClone(scope));
-            },
-            task.prompt
-          );
+          releaseOwner = bindRpeOwner(session);
         }
       }
       if (!sessionId) throw new Error('Oria did not bind a session for this task.');

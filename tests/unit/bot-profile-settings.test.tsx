@@ -1005,3 +1005,20 @@ it('localizes the persona, identity and built-in engine in Chinese', async () =>
   expect(screen.queryByRole('textbox', { name: '角色标识' })).toBeNull();
   expect(screen.getByRole('option', { name: 'Oria 内置引擎' })).toHaveProperty('value', 'oriaCore');
 });
+
+it('persists and restores per-Bot custody retry ceiling in Interaction & Execution settings', async () => {
+  const first = render(<BotInfoDrawer language="zh" controller={controller()} onClose={vi.fn()} />);
+  const select = (await screen.findByRole('combobox', {
+    name: '托管熔断上限',
+  })) as HTMLSelectElement;
+  expect(select.value).toBe('default');
+  fireEvent.change(select, { target: { value: '12' } });
+  expect(select.value).toBe('12');
+  first.unmount();
+
+  render(<BotInfoDrawer language="zh" controller={controller()} onClose={vi.fn()} />);
+  const reloaded = (await screen.findByRole('combobox', {
+    name: '托管熔断上限',
+  })) as HTMLSelectElement;
+  expect(reloaded.value).toBe('12');
+});

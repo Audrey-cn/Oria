@@ -1283,6 +1283,19 @@ export function useBotShell(
     },
     [clearContext, livePromptSession, sendToBot, wakeSteering]
   );
+  const resolveSessionIdForBot = useCallback((card: BotCardView): string | undefined => {
+    const activeId = activeRef.current[card.id];
+    if (activeId && activeId !== cliThreadKey(card.id)) return activeId;
+    return (
+      card.sessionId ??
+      selectBotThread(
+        sessionsRef.current,
+        card.profile,
+        false,
+        !!chatEditsRef.current.archives[card.id]?.length
+      )?.sessionId
+    );
+  }, []);
   const sendHandoff = useCallback(
     (botId: string, text: string, receiptId: string) => {
       const card = projectBotCards({
@@ -1294,17 +1307,7 @@ export function useBotShell(
       if (!card) return Promise.resolve(false);
       const backend = readBotBackendConfig(card.profile);
       if (backend.engine !== 'oriaCore') return Promise.resolve(false);
-      const activeId = activeRef.current[card.id];
-      const sessionId =
-        activeId && activeId !== cliThreadKey(card.id)
-          ? activeId
-          : (card.sessionId ??
-            selectBotThread(
-              sessionsRef.current,
-              card.profile,
-              false,
-              !!chatEditsRef.current.archives[card.id]?.length
-            )?.sessionId);
+      const sessionId = resolveSessionIdForBot(card);
       return sendToBot(
         {
           key: card.id,
@@ -1320,7 +1323,7 @@ export function useBotShell(
         receiptId
       );
     },
-    [sendToBot]
+    [resolveSessionIdForBot, sendToBot]
   );
 
   const flushSteering = useCallback(() => {
@@ -1963,6 +1966,7 @@ export function useBotShell(
     },
     sendPrompt,
     sendHandoff,
+    resolveSessionIdForBot,
     pendingSteerCount,
     clearContext: selectedCardRef.current?.kind === 'direct' ? clearContext : undefined,
     deleteMessage,

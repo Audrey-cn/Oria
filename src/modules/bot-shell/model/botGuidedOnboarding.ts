@@ -575,7 +575,7 @@ export async function saveChiefCollabPreferences(input: {
   directive: string;
   note: string;
   language: BotLanguage;
-}): Promise<void> {
+}): Promise<{ synced: boolean }> {
   const payload: ChiefCollabPreference = {
     styleId: input.styleId,
     styleLabel: input.styleLabel,
@@ -593,7 +593,7 @@ export async function saveChiefCollabPreferences(input: {
     typeof window !== 'undefined'
       ? (window.electronAPI?.oriaCoreRuntime ?? window.electronAPI?.oriaCore)
       : undefined;
-  if (!api?.describeProfile || !api?.configureProfile) return;
+  if (!api?.describeProfile || !api?.configureProfile) return { synced: true };
   try {
     const profile = await api.describeProfile({ profile: null });
     const mergedSoul = mergeChiefCollabPrefsIntoSoul(
@@ -605,7 +605,9 @@ export async function saveChiefCollabPreferences(input: {
     if (mergedSoul !== (profile?.soul ?? '')) {
       await api.configureProfile({ profile: null, soul: mergedSoul });
     }
+    return { synced: true };
   } catch {
-    // Local preference storage has already persisted the choice; runtime sync is best-effort.
+    // Local preference storage has already persisted the choice; surface sync failure honestly.
+    return { synced: false };
   }
 }

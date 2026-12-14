@@ -152,6 +152,9 @@ Paper Boat is the default Chief. Choose a paper plane, book, cloud, crescent moo
 
 Enable the [Morning Workspace Brief](src/modules/oria-shell/model/automationRecipes.ts) for a 9 a.m. weekday summary of commits, working tree changes and TODOs. The inbox separates execution from delivery. [Eligible scheduled tasks](runtime/oria-engine/tests/cron/test_oria_redelivery.py) require a definite pre-send failure and a verifiable message and destination before redelivery.
 
+- **Custody Mode (`/goal` and away-delegation).** Tell a Bot you are stepping away or prefix a goal with `/goal` to open an explicit launch confirmation card. Custody Mode attaches to the Bot's active conversation session with native attachments, accepts live mid-run steering without restarting, pauses or stops on demand, enforces a configurable per-Bot retry ceiling under **Settings → Interaction & Execution**, and closes with a structured delivery report.
+- **Progressive Chief Oria setup & cross-Bot forwarding.** First-time Chief Oria sessions walk through a four-step setup card (team presets, collaboration style, local/remote runtime, and recurring checks). Right-click any message bubble or use its footer action to forward results or selected excerpts directly to another teammate or group.
+
 <details>
 <summary>Remote development, models, memory and privacy</summary>
 

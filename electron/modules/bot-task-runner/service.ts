@@ -323,9 +323,10 @@ export class BotTaskRunnerService {
     text: string
   ): Promise<{ task: BotTaskRecord; deliveredLive: boolean }> {
     await this.start();
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 8000) : '';
     const persisted = await this.enqueue(async () => {
       this.requireOpen();
-      const task = await this.ledger.recordSteer(taskId, text);
+      const task = await this.ledger.recordSteer(taskId, cleanText);
       return { task, attempt: this.active.get(taskId) };
     });
     let deliveredLive = false;
@@ -334,7 +335,7 @@ export class BotTaskRunnerService {
       : undefined;
     if (persisted.attempt?.accepting && handle?.steer) {
       try {
-        deliveredLive = await handle.steer(text);
+        deliveredLive = await handle.steer(cleanText);
       } catch {
         deliveredLive = false;
       }

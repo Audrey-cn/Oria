@@ -202,6 +202,7 @@ export function useBotQueueAndSubmit({
   onCustodyIntentDetectedRef.current = onCustodyIntentDetected;
 
   const { createTask } = taskLedger;
+  const resolveSessionIdForBot = c.resolveSessionIdForBot;
   const submitHostedTask = useCallback(
     async (
       tier: 'long-running' | 'overnight',
@@ -259,7 +260,9 @@ export function useBotQueueAndSubmit({
           return false;
         }
       }
-      const activeSessionId = delegated ? (targetBot.sessionId ?? '') : (c.activeSessionId ?? '');
+      const activeSessionId = delegated
+        ? (resolveSessionIdForBot?.(targetBot) ?? targetBot.sessionId ?? '')
+        : (c.activeSessionId ?? '');
       const isCliSession = activeSessionId.startsWith('cli-bot:');
       const sessionId =
         backend.engine === 'oriaCore'
@@ -385,6 +388,7 @@ export function useBotQueueAndSubmit({
       createTask,
       language,
       queueKey,
+      resolveSessionIdForBot,
       setTaskNotice,
       submittingTask,
     ]

@@ -176,6 +176,7 @@ const awayDeparturePatterns: RegExp[] = [
   /(我)?(先|要)?去(睡觉|睡了|吃饭|午休|开会|出门|忙别的|健身|洗澡)/,
   /(我)?(先|要)?(睡觉|吃饭|午休|开会|出门|健身|洗澡)去了/,
   /我(要|先)?(睡了|下线|离开|出门一趟|不在电脑前|忙去了)/,
+  /(我)?(人不在|不在电脑旁|不在工位)/,
   /\b(i'm|i\s+am)\s+(going\s+to\s+(sleep|bed|eat|lunch|dinner)|heading\s+out|stepping\s+away|away\s+from\s+my\s+desk)\b/i,
   /\bwhile\s+i('m|\s+am)?\s*(away|out|eating|in\s+a\s+meeting)\b/i,
   /\bbefore\s+i\s+(get\s+back|wake\s+up|return)\b/i,

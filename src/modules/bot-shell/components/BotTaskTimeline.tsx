@@ -55,6 +55,8 @@ function detail(event: BotTaskEvent): string {
         .join(' · ');
     case 'task.checkpoint':
       return nested('checkpoint', 'summary') || pick('summary');
+    case 'task.steered':
+      return pick('text') || pick('reason') || pick('summary');
     case 'task.approval_requested':
       return (
         nested('approval', 'summary') ||

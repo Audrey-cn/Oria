@@ -71,6 +71,7 @@ export interface BotShellController {
   taskRecoveries?: BotTaskRecovery[];
   interactiveState?: BotInteractiveRuntimeState;
   resolveApproval?: (id: string) => void;
+  resolveSessionIdForBot?: (card: BotCardView) => string | undefined;
   deleteBot?: (card?: BotCardView) => Promise<boolean>;
   creating: boolean;
   canCreateBot: boolean;

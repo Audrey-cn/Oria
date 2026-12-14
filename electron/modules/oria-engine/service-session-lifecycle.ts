@@ -113,7 +113,10 @@ export function createOriaCoreSessionLifecycle({
   publishWorkerClarification: (sessionId: string, payload: Record<string, unknown>) => void;
   requireOwnerGeneration: (ownerId: number, generation: number) => void;
   ownedDurableSessionTarget: (ownerId: number, sessionId: string) => OriaCoreDurableSessionTarget;
-  getService: () => Pick<OriaCoreRuntimeService, 'resolveProject' | 'activateSession'>;
+  getService: () => Pick<
+    OriaCoreRuntimeService,
+    'resolveProject' | 'activateSession' | 'closeSession'
+  >;
   createdPublicToStoredSession: Map<string, string>;
   createdStoredToPublicSession: Map<string, string>;
   hasOwner: (sessionId: string, ownerId: number) => boolean;
@@ -821,13 +824,32 @@ export function createOriaCoreSessionLifecycle({
 
     async activateSession(ownerId, sessionId, options) {
       const expectedProfile = options?.expectedProfile;
+      const expectedCwd = options?.expectedCwd?.trim() || null;
+      const assertExpectedCwd = (publicId: string): boolean => {
+        if (!expectedCwd) return true;
+        const boundCwd = sessionCwds.get(publicId);
+        return !boundCwd || boundCwd === expectedCwd;
+      };
       const generation = ownerGeneration(ownerId);
       const ownedPublicSessionId = createdStoredToPublicSession.get(sessionId) ?? sessionId;
       const release = releaseSessionOperations.get(ownedPublicSessionId);
       if (!owners.get(ownedPublicSessionId)?.size && release) await release;
       requireOwnerGeneration(ownerId, generation);
       if (sessionResumeOperations.has(ownedPublicSessionId)) {
-        return resumeSession(ownerId, ownedPublicSessionId, generation, false, expectedProfile);
+        const result = await resumeSession(
+          ownerId,
+          ownedPublicSessionId,
+          generation,
+          false,
+          expectedProfile
+        );
+        if (!assertExpectedCwd(ownedPublicSessionId)) {
+          await getService()
+            .closeSession(ownerId, ownedPublicSessionId)
+            .catch(() => undefined);
+          throw new Error('Oria session workspace does not match expected task cwd');
+        }
+        return result;
       }
       if (owners.get(ownedPublicSessionId)?.size) {
         const connection = connectionGeneration;
@@ -839,6 +861,9 @@ export function createOriaCoreSessionLifecycle({
           runtimeProfile(liveTarget.profile) !== runtimeProfile(expectedProfile)
         ) {
           throw new Error('Oria session profile does not match expected owner profile');
+        }
+        if (!assertExpectedCwd(ownedPublicSessionId)) {
+          throw new Error('Oria session workspace does not match expected task cwd');
         }
         if (
           liveTarget &&
@@ -860,10 +885,21 @@ export function createOriaCoreSessionLifecycle({
         ) {
           throw new Error('Oria session changed while activating');
         }
+        if (!assertExpectedCwd(ownedPublicSessionId)) {
+          throw new Error('Oria session workspace does not match expected task cwd');
+        }
         addOwner(ownedPublicSessionId, ownerId);
         return;
       }
-      return resumeSession(ownerId, sessionId, generation, false, expectedProfile);
+      const resumed = await resumeSession(ownerId, sessionId, generation, false, expectedProfile);
+      const resolvedId = createdStoredToPublicSession.get(sessionId) ?? sessionId;
+      if (!assertExpectedCwd(resolvedId)) {
+        await getService()
+          .closeSession(ownerId, resolvedId)
+          .catch(() => undefined);
+        throw new Error('Oria session workspace does not match expected task cwd');
+      }
+      return resumed;
     },
   };
   return {

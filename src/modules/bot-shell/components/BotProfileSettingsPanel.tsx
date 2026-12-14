@@ -265,8 +265,8 @@ function ProfileSettingsForm({
               </select>
               <small id={`${id}-custody-retries-hint`} className="bot-info-detail">
                 {zh
-                  ? '跟随档位默认时：标准托管 5 次、过夜托管 8 次；达到上限后自动暂停并汇总进度。'
-                  : 'Default follows the tier (5 for Standard, 8 for Overnight) and pauses with a summary once reached.'}
+                  ? '跟随档位默认时：标准托管 5 次、过夜托管 8 次；连续失败达到上限后自动熔断停止并汇总原因。'
+                  : 'Default follows the tier (5 for Standard, 8 for Overnight) and stops with a failure summary once reached.'}
               </small>
             </>
           )}

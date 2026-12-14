@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { classifyRetryableError } from '../../electron/modules/bot-task-ledger/overnight-guard';
 import { BotTaskLedgerService } from '../../electron/modules/bot-task-ledger/service';
+import { botTaskPrompt } from '../../electron/modules/bot-task-runner/adapter-utils';
 import { BotTaskRunnerService } from '../../electron/modules/bot-task-runner/service';
 import { OriaCoreBotTaskExecutor } from '../../electron/modules/bot-task-runner/oria-core-adapter';
 import { CliBotTaskExecutor } from '../../electron/modules/bot-task-runner/cli-adapter';
@@ -327,5 +328,123 @@ describe('Bot custody backend alignment (shared session, native attachments, liv
       retryable: true,
       reason: 'network',
     });
+  });
+
+  it('clamps oversized live steer payloads to 8,000 chars and preserves resumeHint without a checkpoint', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const steerSpy = vi.fn(async () => true);
+    let resolveRun!: () => void;
+    const executor = {
+      mode: 'oriaCore' as const,
+      start: vi.fn(async (_task, sink) => {
+        const done = new Promise<void>((resolve) => {
+          resolveRun = resolve;
+        });
+        void done.then(() =>
+          sink.settled({
+            status: 'completed',
+            summary: 'Done',
+            artifacts: [],
+            tokenUsage: { input: 1, output: 1, total: 2 },
+          })
+        );
+        return {
+          cancel: async () => resolveRun(),
+          steer: steerSpy,
+        };
+      }),
+    };
+    const runner = new BotTaskRunnerService(ledger, { oriaCore: executor });
+    try {
+      const created = await runner.submitAndRun({
+        botId: 'default',
+        backend: 'oriaCore',
+        prompt: 'Long running auth fix',
+        tier: 'overnight',
+      });
+      const oversized = 'A'.repeat(12_000);
+      const steered = await runner.steerTask(created.id, oversized);
+      expect(steered.deliveredLive).toBe(true);
+      expect(steerSpy).toHaveBeenCalledWith('A'.repeat(8000));
+      expect(steered.task.resumeHint?.length).toBe(8000);
+      // Even without a checkpoint, botTaskPrompt retains resumeHint for non-live/CLI resume
+      expect(botTaskPrompt({ ...steered.task, checkpoint: undefined })).toContain(
+        'Additional steering / resume note:'
+      );
+      resolveRun();
+    } finally {
+      await runner.shutdownForRestart();
+    }
+  });
+
+  it('refuses attaching a shared session whose workspace cwd mismatches the requested task cwd', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const oriaService = createMockOriaCoreService();
+    const otherCwd = await mkdtemp(join(tmpdir(), 'bot-custody-other-cwd-'));
+    try {
+      const mockedService = {
+        ...oriaService,
+        createSession: vi.fn(
+          async (
+            _ownerId: number,
+            input: { profile?: string; workspaceKind: 'project' | 'projectless'; cwd?: string }
+          ) => {
+            await oriaService.createSession(_ownerId);
+            return {
+              sessionId: 'created-session-1',
+              profile: input.profile ?? null,
+              workspaceKind: input.workspaceKind,
+              cwd: input.cwd ?? null,
+            };
+          }
+        ),
+        activateSession: vi.fn(
+          async (
+            _ownerId: number,
+            _sessionId: string,
+            options?: { expectedProfile?: string | null; expectedCwd?: string | null }
+          ) => {
+            if (options?.expectedCwd) {
+              throw new Error('Oria session workspace does not match expected task cwd');
+            }
+          }
+        ),
+      };
+      const executor = new OriaCoreBotTaskExecutor({ service: mockedService as never });
+      const runner = new BotTaskRunnerService(ledger, { oriaCore: executor });
+      try {
+        const task = await runner.submitAndRun({
+          botId: 'engineer',
+          sessionId: 'stale-wrong-cwd-session',
+          backend: 'oriaCore',
+          prompt: 'Verify cwd isolation',
+          tier: 'long-running',
+          cwd: otherCwd,
+          metadata: { profileId: 'engineer', custodyMode: true },
+        });
+        await vi.waitFor(() => expect(mockedService.submitPrompt).toHaveBeenCalledTimes(1));
+        expect(mockedService.activateSession).toHaveBeenCalledWith(
+          expect.any(Number),
+          'stale-wrong-cwd-session',
+          expect.objectContaining({
+            expectedProfile: 'engineer',
+            expectedCwd: expect.any(String),
+          })
+        );
+        // Fell through to fresh session in requested cwd rather than attaching mismatched workspace
+        expect(mockedService.submitPrompt).toHaveBeenCalledWith(
+          expect.any(Number),
+          expect.objectContaining({ sessionId: 'created-session-1' })
+        );
+        oriaService.emitComplete('Isolated cleanly');
+        await vi.waitFor(async () => {
+          expect((await ledger.getTask(task.id))?.status).toBe('completed');
+        });
+      } finally {
+        await runner.shutdownForRestart();
+      }
+    } finally {
+      await rm(otherCwd, { recursive: true, force: true });
+    }
   });
 });

@@ -1234,7 +1234,7 @@
 }
 .bot-message-context-menu {
   position: fixed;
-  z-index: 140;
+  z-index: var(--oria-z-popover);
   display: flex;
   flex-direction: column;
   gap: 2px;

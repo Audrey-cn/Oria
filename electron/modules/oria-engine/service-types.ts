@@ -1647,7 +1647,7 @@ export interface OriaCoreRuntimeService extends OriaCoreGroupApi {
   activateSession(
     ownerId: number,
     sessionId: string,
-    options?: { expectedProfile?: string | null }
+    options?: { expectedProfile?: string | null; expectedCwd?: string | null }
   ): Promise<void | { running: boolean }>;
   getOwnedSessionCwd(ownerId: number, sessionId: string): string;
   getOwnedProjectSessionCwd(ownerId: number, sessionId: string): string;

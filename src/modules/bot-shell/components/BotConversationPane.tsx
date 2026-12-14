@@ -900,6 +900,7 @@ export function BotConversationPane({
                       botProfile={bot.profile}
                       harnessFocus={harnessProgress.focus}
                       harnessSteps={harnessProgress.steps}
+                      suppressPendingApprovals={dockSlot === 'approval' && Boolean(dockApproval)}
                     />
                   )}
                   {reportCustodyTask && (

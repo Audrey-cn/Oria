@@ -469,6 +469,7 @@ interface BotCustodyStageCardProps {
   taskLedger?: BotTasksController;
   defaultExpanded?: boolean;
   embedded?: boolean;
+  suppressPendingApprovals?: boolean;
 }
 
 function BotCustodyStageCard({
@@ -480,6 +481,7 @@ function BotCustodyStageCard({
   taskLedger,
   defaultExpanded = true,
   embedded = false,
+  suppressPendingApprovals = false,
 }: BotCustodyStageCardProps) {
   const zh = language === 'zh';
   const contentId = useId();
@@ -518,7 +520,8 @@ function BotCustodyStageCard({
     task.tier === 'overnight' ? 'overnight' : 'long-running',
     language
   );
-  const pendingApprovals = taskLedger ? task.approvals.filter((item) => !item.decision) : [];
+  const pendingApprovals =
+    taskLedger && !suppressPendingApprovals ? task.approvals.filter((item) => !item.decision) : [];
   const latestSteerNote = task.resumeHint?.trim().split('\n').filter(Boolean).at(-1);
 
   const headingText = (() => {
@@ -607,11 +610,11 @@ function BotCustodyStageCard({
                   ) : step.status === 'paused' ? (
                     <Pause size={12} strokeWidth={2} />
                   ) : step.status === 'failed' ? (
-                    <X size={13} strokeWidth={2} />
+                    <X size={13} strokeWidth={1.75} />
                   ) : step.status === 'skipped' ? (
-                    <Minus size={13} strokeWidth={2} />
+                    <Minus size={13} strokeWidth={1.75} />
                   ) : (
-                    <Circle size={13} strokeWidth={1.5} />
+                    <Circle size={13} strokeWidth={1.75} />
                   )}
                 </span>
                 <span className="bot-custody-stage-step-text">{step.title}</span>
@@ -700,6 +703,7 @@ export interface BotCustodyProgressCardProps {
   botProfile?: string | null;
   harnessFocus?: HarnessFocusEvent | null;
   harnessSteps?: HarnessStepsEvent | null;
+  suppressPendingApprovals?: boolean;
 }
 
 export function BotCustodyProgressCard({
@@ -709,6 +713,7 @@ export function BotCustodyProgressCard({
   botProfile,
   harnessFocus,
   harnessSteps,
+  suppressPendingApprovals = false,
 }: BotCustodyProgressCardProps) {
   return (
     <BotCustodyStageCard
@@ -718,6 +723,7 @@ export function BotCustodyProgressCard({
       harnessFocus={harnessFocus}
       harnessSteps={harnessSteps}
       taskLedger={taskLedger}
+      suppressPendingApprovals={suppressPendingApprovals}
       defaultExpanded
     />
   );

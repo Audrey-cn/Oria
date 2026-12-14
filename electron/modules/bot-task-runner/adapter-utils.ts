@@ -35,6 +35,8 @@ export function botTaskPrompt(task: BotTaskRecord): string {
         'Inspect existing work before continuing and avoid repeating completed steps.',
       ].join('\n')
     );
+  } else if (task.resumeHint?.trim()) {
+    sections.push(`Additional steering / resume note:\n${task.resumeHint.trim()}`);
   }
   const rejected = task.approvals.filter((approval) => approval.decision === 'rejected');
   if (rejected.length)

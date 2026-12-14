@@ -224,6 +224,7 @@ afterEach(() => {
 describe('Calibrated Custody Mode semantic intent detector', () => {
   it.each([
     ['我睡觉去了，你帮我把登录模块的测试全部修完', 'overnight', 'away-delegation'],
+    ['人不在，你盯着做完', 'long-running', 'away-delegation'],
     ['我睡觉去了，你帮我排查一下为什么登录报错并把单测全部修完', 'overnight', 'away-delegation'],
     ['我去吃饭了，你盯着把这份周报整理完', 'long-running', 'away-delegation'],
     ['我去健身了，回来前把这批 PR 评论处理完', 'long-running', 'away-delegation'],
@@ -522,9 +523,11 @@ describe('Bot Custody Mode end-to-end UI flow', () => {
       kind: 'direct' as const,
       linkedSessionCount: 1,
       linkedRoutineCount: 0,
-      sessionId: 'engineer-existing-session',
     };
     const c = makeController('default', null, 'Oria', [chief, engineer]);
+    c.resolveSessionIdForBot = vi.fn((card) =>
+      card.id === 'engineer' ? 'engineer-existing-session' : undefined
+    );
     render(<BotConversationPane language="zh" controller={c} />);
 
     const composer = screen.getByRole('textbox', { name: '消息' });
@@ -620,5 +623,71 @@ describe('Bot Custody Mode end-to-end UI flow', () => {
     await screen.findByText('准备进入托管模式');
     expect(base.sendPrompt).not.toHaveBeenCalled();
     expect(ledger.create).not.toHaveBeenCalled();
+  });
+
+  it('suppresses duplicate inline custody approvals when the composer approval dock is already active', () => {
+    const ledger = createInteractiveLedgerMock();
+    const taskWithApproval: BotTaskRecord = {
+      id: 'task-dup-1',
+      botId: 'default',
+      sessionId: 'default-session',
+      cwd: '/Users/dev/Oria',
+      title: 'Run tests',
+      prompt: 'Run tests',
+      tier: 'overnight',
+      backend: 'oriaCore',
+      status: 'awaiting_approval',
+      budget: { maxDurationMs: 12 * 3600_000, maxRetries: 8, checkpointIntervalMs: 300_000 },
+      createdAt: Date.now() - 2000,
+      startedAt: Date.now() - 2000,
+      updatedAt: Date.now(),
+      retryCount: 0,
+      approvals: [
+        {
+          id: 'appr-1',
+          summary: 'Execute npm test',
+          operation: 'npm test',
+          requestedAt: Date.now(),
+        },
+      ],
+      tokenUsage: { input: 0, output: 0, total: 0 },
+      eventSeq: 1,
+    };
+    const controller: BotTasksController = {
+      tasks: [taskWithApproval],
+      loading: false,
+      error: null,
+      recoveryBackupPath: null,
+      unacknowledgedCount: 0,
+      pendingApprovalCount: 1,
+      refresh: vi.fn(async () => {}),
+      createTask: vi.fn(async () => undefined),
+      pauseTask: vi.fn(async () => true),
+      resumeTask: vi.fn(async () => true),
+      steerTask: vi.fn(async () => ({ ok: true, deliveredLive: true })),
+      cancelTask: vi.fn(async () => true),
+      resolveApproval: vi.fn(async () => true),
+      acknowledgeTask: vi.fn(async () => true),
+      loadEvents: vi.fn(async () => []),
+    };
+    expect(ledger).toBeTruthy();
+    const view = render(
+      <BotCustodyProgressCard
+        task={taskWithApproval}
+        language="en"
+        taskLedger={controller}
+        suppressPendingApprovals
+      />
+    );
+    expect(view.queryByText('Execute npm test')).toBeNull();
+    view.rerender(
+      <BotCustodyProgressCard
+        task={taskWithApproval}
+        language="en"
+        taskLedger={controller}
+        suppressPendingApprovals={false}
+      />
+    );
+    expect(view.getByText('Execute npm test')).toBeTruthy();
   });
 });

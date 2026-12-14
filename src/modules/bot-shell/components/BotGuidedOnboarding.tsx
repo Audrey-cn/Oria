@@ -302,7 +302,7 @@ export function BotGuidedOnboarding({
     if (!option && !trimmedNote) return;
     setStyleBusy(true);
     try {
-      await saveChiefCollabPreferences({
+      const result = await saveChiefCollabPreferences({
         styleId: option?.id ?? 'custom',
         styleLabel: option?.title ?? (zh ? '自定义偏好' : 'Custom preference'),
         directive: option?.directive ?? '',
@@ -310,13 +310,18 @@ export function BotGuidedOnboarding({
         language,
       });
       if (!mountedRef.current) return;
-      const summary = option
+      const baseSummary = option
         ? zh
           ? `协作风格：${option.title}`
           : `Style: ${option.title}`
         : zh
           ? `协作偏好：${trimmedNote}`
           : `Preference: ${trimmedNote}`;
+      const summary = result.synced
+        ? baseSummary
+        : zh
+          ? `${baseSummary}（已存本机，稍后可在设置重试同步）`
+          : `${baseSummary} (saved locally; retry profile sync in Settings)`;
       updateBotGuidedOnboarding((current) => ({
         ...current,
         step: 'environment',

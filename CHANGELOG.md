@@ -1,6 +1,28 @@
+# Oria Beta 1.0 (1.0.0-beta.8)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.8) · 1.0.0-beta.8
+
+## 本次更新
+
+- **离线升级与启动扫描 4 层健壮性重构**：按资产风险对实例目录分层治理——用户扩展目录（`skills/`、`plugins/`、`hooks/`、`scripts/` 及各伙伴同类目录）内的外部软链/硬链不再误杀启动，备份时绝不跟随或泄露外部目标，真实引擎升级时安全保留原软链；根目录与各伙伴的缓存/运行态/日志目录统一豁免；核心数据库、配置、凭据、记忆与托管根路径继续保持零妥协 fail-closed 安全校验。
+- **多伙伴（Named Profile）数据库正式纳入离线升级与恢复**：消除历史版本在内核升级时拒绝 `profiles/<name>/state.db` 的阻断缺陷，为全部伙伴库提供统一的只读快照、降级拦截、SHA-256 清单备份、离线迁移行数守恒校验与独立恢复支持。
+- **纯壳版本更新轻量快路径**：仅应用壳版本变更（内置引擎版本、commit 与数据库 schema 不变）时，直接完成核心与各伙伴库只读兼容检查并原子推进版本标记，不再触发 4× 全盘空间预检或全树遍历。
+- **遗留持久化文件与本地存储全面迁入 Oria 规范命名**：桌面主库（`oria.db`，带 WAL checkpoint 原子迁移）、引擎元数据标记（`.oria-compatibility.json`、`.oria-initialized.json`、`.oria-backup.json`、`.oria-recovery.json`）、本地快照目录（`.oria-snapshots`）及渲染层设置/快捷键/模型商键全部启用双读平滑迁移与自动退场，兼容并无缝恢复历史公测备份。
+- **启动可观测性与修复页体验闭环**：主进程记录脱敏结构化升级诊断日志（仅保留错误码与实例内相对路径，不暴露宿主机绝对路径或机密）；遇到启动兼容性拦截时，`AppBootSplash` 直接放行至 `<OriaEngineRepair />` 不再卡死在无效重试；修复页现统一覆盖工作台与伙伴两种落地视图，彻底消除伙伴模式下遮挡修复界面的问题。
+
+## What's new in 1.0.0-beta.8
+
+- **Four-layer startup & offline upgrade resilience**: Replaced blanket zero-tolerance tree scanning with risk-tiered path governance. User-managed symlinks and hardlinks inside real ecosystem directories (`skills/`, `plugins/`, `hooks/`, `scripts/`, at both root and named profiles) no longer block startup, are never dereferenced into backups, and are safely preserved across real engine upgrades. Transient caches, logs, and runtime folders are excluded consistently across root and profiles, while core databases, configs, credentials, memories, and managed roots stay strictly fail-closed.
+- **Full named-profile database upgrade & restore pipeline**: Multi-Bot `profiles/<name>/state.db` databases are now backed up, schema-downgrade-guarded, offline-migrated with session/message row conservation checks, and cleanly restorable alongside the root database.
+- **Fast path for app-shell-only updates**: Shell-only version bumps (unchanged engine version, commit, and schema) verify root and named-profile database compatibility read-only and update markers atomically without triggering a 4× full-tree disk precheck or redundant backup.
+- **Canonical Oria storage & metadata migration**: Desktop SQLite storage (`oria.db` via WAL-checkpointed atomic adoption), engine metadata markers (`.oria-compatibility.json`, `.oria-initialized.json`, `.oria-backup.json`, `.oria-recovery.json`), snapshot directories (`.oria-snapshots`), and renderer localStorage keys (`oria-settings`, `oria-keybindings`, `oria-provider-*`) now write canonical Oria names while dual-reading and smoothly retiring legacy files and backups.
+- **Upgrade observability & repair UI closure**: Main process logs sanitized structured failure diagnostics (error code and in-instance relative path only); `AppBootSplash` routes permanent compatibility blocks directly to the repair view instead of looping on ineffective retries; and `<OriaEngineRepair />` now takes precedence over both Workbench and Bots landing modes.
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.7)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.7) · 1.0.0-beta.7
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.7) · 1.0.0-beta.7
 
 ## 本次更新
 

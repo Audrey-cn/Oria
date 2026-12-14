@@ -1,4 +1,4 @@
-import { type NewCCOriaCoreInstance } from './instance';
+import { type OriaCoreInstance } from './instance';
 import { randomBytes } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -95,7 +95,7 @@ export class OriaCoreOpsRunner {
   constructor(
     private readonly input: {
       paths: OriaCoreRuntimePaths;
-      instance: NewCCOriaCoreInstance;
+      instance: OriaCoreInstance;
       processFactory?: OriaCoreProcessFactory;
       environment?: NodeJS.ProcessEnv;
       maxLines?: number;

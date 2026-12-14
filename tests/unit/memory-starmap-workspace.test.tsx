@@ -353,7 +353,7 @@ it('persists the automatic Dream preference across settings rehydration', async 
   const { MemorySettingsSection } =
     await import('../../src/widgets/settings-shell/ui/MemorySettingsSection');
   const { useAppStore } = await import('../../src/stores/useAppStore');
-  const previous = localStorage.getItem('new-cc-settings');
+  const previous = localStorage.getItem('oria-settings');
   const settings = useAppStore.getState().settings;
   useAppStore
     .getState()
@@ -364,12 +364,12 @@ it('persists the automatic Dream preference across settings rehydration', async 
   );
   fireEvent.click(screen.getByRole('button', { name: 'Off' }));
   expect(useAppStore.getState().settings.autoDreamEnabled).toBe(false);
-  expect(JSON.parse(localStorage.getItem('new-cc-settings')!).dreamConsolidationMode).toBe('off');
+  expect(JSON.parse(localStorage.getItem('oria-settings')!).dreamConsolidationMode).toBe('off');
   await useAppStore.persist.rehydrate();
   expect(useAppStore.getState().settings.dreamConsolidationMode).toBe('off');
   useAppStore.setState({ settings });
-  if (previous === null) localStorage.removeItem('new-cc-settings');
-  else localStorage.setItem('new-cc-settings', previous);
+  if (previous === null) localStorage.removeItem('oria-settings');
+  else localStorage.setItem('oria-settings', previous);
 });
 
 it('localizes memory categories in the Chinese list', async () => {
@@ -720,7 +720,7 @@ it('treats stored local-rules as Off and supports the light-model option', async
   });
 
   localStorage.setItem(
-    'new-cc-settings',
+    'oria-settings',
     JSON.stringify({
       ...previous,
       autoDreamEnabled: true,

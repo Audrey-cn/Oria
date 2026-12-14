@@ -29,7 +29,7 @@ vi.mock('../../src/modules/oria-shell/components/AppBootSplash', () => ({
 }));
 
 const root = document.documentElement;
-const storageKey = 'new-cc-settings';
+const storageKey = 'oria-settings';
 
 function Appearance() {
   const settings = useAppStore((state) => state.settings);

@@ -1,3 +1,13 @@
+/** These invalid states require the instance repair screen before the gateway can start. */
+export function isOriaCoreCompatibilityFailure(code?: string): boolean {
+  return [
+    'DOWNGRADE_BLOCKED',
+    'UNSUPPORTED_SCHEMA',
+    'RECOVERY_REQUIRED',
+    'INSUFFICIENT_SPACE',
+  ].includes(code ?? '');
+}
+
 export type OriaCoreInitializationErrorCode =
   | 'RESTART_REQUIRED'
   | 'CLOSING'

@@ -207,7 +207,23 @@ const defaultSettings: AppSettings = {
   onboardingCoachmarkDismissed: true,
 };
 
-const STORAGE_KEY = 'new-cc-settings';
+export const SETTINGS_STORAGE_KEY = 'oria-settings';
+export const LEGACY_SETTINGS_STORAGE_KEY = 'new-cc-settings';
+
+/** Copy a pre-existing legacy settings blob onto the canonical key once. */
+function migrateLegacySettings() {
+  try {
+    if (localStorage.getItem(SETTINGS_STORAGE_KEY) !== null) return;
+    const legacy = localStorage.getItem(LEGACY_SETTINGS_STORAGE_KEY);
+    if (legacy === null) return;
+    // Keep the raw blob: loadSettings validates it below.
+    JSON.parse(legacy);
+    localStorage.setItem(SETTINGS_STORAGE_KEY, legacy);
+    localStorage.removeItem(LEGACY_SETTINGS_STORAGE_KEY);
+  } catch {
+    // Invalid or inaccessible legacy data stays untouched.
+  }
+}
 
 function getDefaultLanguage(): AppSettings['language'] {
   return getBrowserLocale();
@@ -346,7 +362,7 @@ function normalizeSettings(settings: AppSettings): AppSettings {
 function loadSettings(): AppSettings {
   if (typeof window === 'undefined') return defaultSettings;
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!stored) return defaultSettings;
     const raw = JSON.parse(stored) as LegacySettingsRecord;
     // Corrupt settings fail closed to strict defaults, but a stored language is
@@ -608,18 +624,26 @@ export const useAppStore = create<AppState>()(
       };
     },
     {
-      name: STORAGE_KEY,
+      name: SETTINGS_STORAGE_KEY,
       partialize: (state) => ({ settings: canonicalSettingsRecord(state.settings) }),
       storage: {
         getItem: (name) => {
+          migrateLegacySettings();
           const raw = localStorage.getItem(name);
           if (!raw) return null;
           return { state: { settings: loadSettings(), runModeError: null }, version: 0 };
         },
-        setItem: (name, value) => {
-          localStorage.setItem(name, JSON.stringify(canonicalSettingsRecord(value.state.settings)));
+        setItem: (_name, value) => {
+          localStorage.setItem(
+            SETTINGS_STORAGE_KEY,
+            JSON.stringify(canonicalSettingsRecord(value.state.settings))
+          );
+          localStorage.removeItem(LEGACY_SETTINGS_STORAGE_KEY);
         },
-        removeItem: (name) => localStorage.removeItem(name),
+        removeItem: () => {
+          localStorage.removeItem(SETTINGS_STORAGE_KEY);
+          localStorage.removeItem(LEGACY_SETTINGS_STORAGE_KEY);
+        },
       },
       onRehydrateStorage: () => (state) => {
         if (state?.settings) {

@@ -158,7 +158,7 @@ it('sends the image attachment with the chosen action', async () => {
 });
 
 it('uses English for approval, peek actions, errors, and orb status', async () => {
-  localStorage.setItem('new-cc-settings', JSON.stringify({ language: 'en' }));
+  localStorage.setItem('oria-settings', JSON.stringify({ language: 'en' }));
   const send = vi.fn().mockRejectedValue(new Error('failed'));
   vi.stubGlobal('electronAPI', { companion: { sendQuickMessageWithContext: send } });
   const snapshot = {

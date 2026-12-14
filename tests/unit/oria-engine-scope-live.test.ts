@@ -1,5 +1,5 @@
 import { usesStandardOriaCoreGateway } from '../../electron/modules/oria-engine/supervisor';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -236,7 +236,7 @@ for profile_home, project_id in ((target, "p_compliance_shared"), (qa, "p_qa_sha
     }
 
     supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         environment: {},
         userDataPath: path.dirname(runtimeHome),
       }),

@@ -1,6 +1,12 @@
 import { cliAgentBotService } from '../modules/cli-agent-bot';
 import { getRpeWorkflowService } from '../modules/rpe-workflow/default-service';
 import { profileSecretVault } from '../modules/oria-engine/profile-secret-vault';
+import {
+  coreMarkers,
+  previousMarkers,
+  markerCandidates,
+} from '../modules/oria-engine/instance-layout';
+import { redactSecrets } from '../shared/secret-redaction';
 import { adoptCoreInstanceLayout } from '../modules/oria-engine/instance-layout-migration';
 import { hasOriaEnvFlag, readOriaEnv } from '../shared/oria-env';
 import { startSettingsBridge } from '../modules/session-store/settings-bridge';
@@ -32,7 +38,7 @@ import type {
   OriaCoreImportSummary,
   OriaCoreBackupPinErrorCode,
 } from '../shared/oria-initialization';
-import { resolveNewCCOriaCoreInstance } from '../modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../modules/oria-engine/instance';
 import {
   getChangeTrackerService,
   getContextEngineService,
@@ -52,7 +58,7 @@ import { buildAgentWorkspaceCompatHandler } from '../modules/oria-engine/agentCo
 import type { RuntimeAuthority } from '../shared/runtime-authority';
 import { releaseCuaDriverRunSession } from '../modules/tool-registry/tool-builder';
 import type { RunOrchestratorPorts } from '../modules/agent-bridge/run-orchestrator';
-import { access, lstat, readFile, stat } from 'node:fs/promises';
+import { access, lstat, open, opendir, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -156,10 +162,106 @@ async function compatibleWarmHome(home: string, identity: Record<string, string 
       throw error;
     });
   try {
-    const markerName = '.newcc-compatibility.json';
-    const [dir, marker] = await Promise.all([lstat(home), optionalStat(markerName)]);
-    if (!dir.isDirectory() || !marker?.isFile() || marker.nlink !== 1) return false;
-    const record = JSON.parse(await readFile(file(markerName), 'utf8'));
+    const markerName = coreMarkers.compatibility;
+    const [dir, marker, legacyCompatibility, legacyInit, profiles] = await Promise.all([
+      lstat(home),
+      optionalStat(markerName),
+      optionalStat(previousMarkers.compatibility),
+      optionalStat(previousMarkers.initialized),
+      optionalStat('profiles'),
+    ]);
+    if (
+      !dir.isDirectory() ||
+      legacyCompatibility ||
+      legacyInit ||
+      !marker?.isFile() ||
+      marker.nlink !== 1 ||
+      marker.size > 1024 * 1024
+    )
+      return false;
+    // The worker checks each named profile's DB and sidecars. Do not skip it
+    // based on the root DB alone, or enumerate user history during startup.
+    if (profiles) {
+      if (!profiles.isDirectory()) return false;
+      const handle = await opendir(file('profiles'));
+      try {
+        if (await handle.read()) return false;
+      } finally {
+        await handle.close();
+      }
+    }
+    // Match the offline worker's bounded checks for root config, marker and
+    // ecosystem slots. Unknown entries and recursive trees belong to the worker.
+    const strictFiles = [
+      'config.yaml',
+      'profile.yaml',
+      'auth.json',
+      '.env',
+      'SOUL.md',
+      'USER.md',
+      'MEMORY.md',
+      coreMarkers.initialized,
+      ...markerCandidates('backup'),
+      ...markerCandidates('recovery'),
+    ];
+    const strictDirs = [
+      'sessions',
+      'memories',
+      'cron',
+      'state',
+      'skills',
+      'hooks',
+      'scripts',
+      'plugins',
+    ];
+    const [files, dirs] = await Promise.all([
+      Promise.all(strictFiles.map(optionalStat)),
+      Promise.all(strictDirs.map(optionalStat)),
+    ]);
+    if (
+      files.some((info) => info && (!info.isFile() || info.nlink !== 1)) ||
+      dirs.some((info) => info && !info.isDirectory())
+    )
+      return false;
+    if (dirs[strictDirs.indexOf('state')]) {
+      const state = await opendir(file('state'));
+      let inspected = 0;
+      for await (const entry of state) {
+        if (++inspected > 256) return false;
+        if (/^gateway\.loop-tick\.[0-9]+\.sock$/.test(entry.name) && !entry.isSocket())
+          return false;
+      }
+    }
+    const handle = await open(
+      file(markerName),
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+    );
+    let record;
+    try {
+      const opened = await handle.stat();
+      if (
+        !opened.isFile() ||
+        opened.nlink !== 1 ||
+        opened.dev !== marker.dev ||
+        opened.ino !== marker.ino ||
+        opened.size !== marker.size
+      )
+        return false;
+      const buffer = Buffer.alloc(marker.size + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      const current = await optionalStat(markerName);
+      if (
+        bytesRead !== marker.size ||
+        current?.dev !== marker.dev ||
+        current.ino !== marker.ino ||
+        current.ctimeMs !== marker.ctimeMs ||
+        current.nlink !== 1
+      )
+        return false;
+      record = JSON.parse(buffer.toString('utf8', 0, bytesRead));
+    } finally {
+      await handle.close();
+    }
     if (
       record?.schema !== 32 ||
       record.ftsStorageVersion !== 3 ||
@@ -235,7 +337,7 @@ export async function createOriaCoreRuntimeComposition(input: {
     readOriaEnv('ENGINE_HOME', env)
   );
   const instance = await loadOriaCoreInstanceSelection(
-    resolveNewCCOriaCoreInstance({
+    resolveOriaCoreInstance({
       userDataPath: input.userDataPath,
       platform: input.platform,
       environment: env,
@@ -338,6 +440,27 @@ export async function createOriaCoreRuntimeComposition(input: {
       if (!restoreId) upgradeFailure = undefined;
       return undefined;
     } catch (error) {
+      const diagnostic = describeFailure(error, 'upgrade');
+      // The worker emits this exact prefix for rejected entries. All other
+      // errors may carry absolute OS paths, config content or child output.
+      let detail = diagnostic.errno ?? diagnostic.reason;
+      if (diagnostic.reason === 'UNSAFE_PATH' && error instanceof Error) {
+        const prefix = 'Unsafe instance path: ';
+        const relative = error.message.startsWith(prefix) ? error.message.slice(prefix.length) : '';
+        if (
+          relative &&
+          relative
+            .split('/')
+            .every(
+              (part) => part && part !== '.' && part !== '..' && !/[^\p{L}\p{N}_. -]/u.test(part)
+            )
+        )
+          detail = (prefix + redactSecrets(relative)).slice(0, 200);
+      }
+      console.error('[Oria Core] Instance upgrade check failed:', {
+        code: diagnostic.reason,
+        detail,
+      });
       upgradeReport = await prepareOriaCoreUpgrade(
         instance,
         { paths, environment: env },
@@ -346,15 +469,15 @@ export async function createOriaCoreRuntimeComposition(input: {
         true
       ).catch(() => upgradeReport);
       // Restore errors belong to the request; preserve the existing repair gate.
-      if (restoreId) return (error as { code?: string }).code;
+      if (restoreId) return diagnostic.reason;
       upgradeFailure = {
         code: ['DOWNGRADE_BLOCKED', 'UNSUPPORTED_SCHEMA', 'INSUFFICIENT_SPACE'].includes(
-          (error as { code?: string }).code ?? ''
+          diagnostic.reason
         )
-          ? (error as { code: string }).code
+          ? diagnostic.reason
           : 'RECOVERY_REQUIRED',
         message:
-          (error as { code?: string }).code === 'INSUFFICIENT_SPACE'
+          diagnostic.reason === 'INSUFFICIENT_SPACE'
             ? `升级备份空间不足，实例未启动。请释放空间后重启 ${BRAND.brandName}。当前数据已保留。`
             : `实例升级备份或兼容性检查未通过。请升级 ${BRAND.brandName}，或恢复兼容备份到独立实例。当前数据已保留。`,
       };
@@ -362,18 +485,15 @@ export async function createOriaCoreRuntimeComposition(input: {
     }
   };
   const hasInstanceData = async () => {
-    try {
-      await stat(path.join(instance.home, 'state.db'));
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return true;
+    for (const name of ['state.db', ...markerCandidates('compatibility')]) {
       try {
-        await stat(path.join(instance.home, '.newcc-compatibility.json'));
+        await lstat(path.join(instance.home, name));
         return true;
-      } catch (recordError) {
-        return (recordError as NodeJS.ErrnoException).code !== 'ENOENT';
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return true;
       }
     }
+    return false;
   };
   let refreshBackups = false;
   let upgradeRecoveryPending = false;

@@ -1,4 +1,4 @@
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import {
   chmod,
   mkdir,
@@ -124,7 +124,7 @@ const FAKE_SECRETS = ['FAKEVALUE123', 'sk-test-FAKE0000000000000000', 'FAKE.TOKE
 
 describe('resolveCrashForensicsPath', () => {
   it('uses only the explicit instance log directory', () => {
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: '/isolated/userData' });
+    const instance = resolveOriaCoreInstance({ userDataPath: '/isolated/userData' });
     expect(resolveCrashForensicsPath({ instance })).toBe(
       '/isolated/userData/oria-core/logs/runtime-forensics.jsonl'
     );

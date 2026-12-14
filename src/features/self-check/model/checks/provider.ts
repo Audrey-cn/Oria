@@ -1,4 +1,5 @@
 import type { AppSettings } from '../../../../types';
+import { readStoredProviderIds } from '../../../../shared/lib/providerStorageKeys';
 import type { SelfCheckItem } from '../types';
 import { passItem, failItem, warnItem, getElectronApi, elapsed } from '../check-utils';
 
@@ -76,7 +77,7 @@ export async function checkModelProviders(
   }
 
   try {
-    const storedIds = JSON.parse(localStorage.getItem('new-cc-provider-ids') || '[]') as string[];
+    const storedIds = readStoredProviderIds();
     if (storedIds.length === 0) {
       return warnItem(
         'provider-config',

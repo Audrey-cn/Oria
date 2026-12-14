@@ -48,14 +48,11 @@ describe('app settings runtime synchronization', () => {
     expect(useAppStore.getState().settings.allowFullAutoMode).toBe(false);
     useAppStore.getState().updateSettings({ allowFullAutoMode: true });
     expect(useAppStore.getState().settings.allowFullAutoMode).toBe(true);
-    expect(JSON.parse(storage.get('new-cc-settings') ?? '{}').allowFullAutoMode).toBe(true);
+    expect(JSON.parse(storage.get('oria-settings') ?? '{}').allowFullAutoMode).toBe(true);
   });
 
   it('restores the explicit Full Auto preference without enabling it for older settings', async () => {
-    storage.set(
-      'new-cc-settings',
-      JSON.stringify({ runMode: 'standard', allowFullAutoMode: true })
-    );
+    storage.set('oria-settings', JSON.stringify({ runMode: 'standard', allowFullAutoMode: true }));
     const { useAppStore } = await import('../../src/stores/useAppStore');
     expect(useAppStore.getState().settings.allowFullAutoMode).toBe(true);
   });
@@ -72,7 +69,7 @@ describe('app settings runtime synchronization', () => {
 
   it('applies persisted notification preferences before Settings is opened', async () => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({ language: 'en', inAppNotifications: false, systemNotifications: false })
     );
 
@@ -87,7 +84,7 @@ describe('app settings runtime synchronization', () => {
 
   it('keeps a valid canonical run mode even when legacy fields contradict it', async () => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({
         runMode: 'standard',
         permissionMode: 'dangerous',
@@ -138,7 +135,7 @@ describe('app settings runtime synchronization', () => {
       },
     ],
   ] as const)('migrates the complete exact %s legacy profile once', async (expected, legacy) => {
-    storage.set('new-cc-settings', JSON.stringify(legacy));
+    storage.set('oria-settings', JSON.stringify(legacy));
 
     const { useAppStore } = await import('../../src/stores/useAppStore');
 
@@ -185,7 +182,7 @@ describe('app settings runtime synchronization', () => {
   ] as const)(
     'fails closed when an invalid canonical mode overlays the exact %s legacy profile',
     async (_legacyMode, legacy) => {
-      storage.set('new-cc-settings', JSON.stringify({ ...legacy, runMode: 'dangerous' }));
+      storage.set('oria-settings', JSON.stringify({ ...legacy, runMode: 'dangerous' }));
 
       const { useAppStore } = await import('../../src/stores/useAppStore');
 
@@ -212,7 +209,7 @@ describe('app settings runtime synchronization', () => {
     },
   ])('fails closed to Strict for partial or contradictory legacy policy %#', async (legacy) => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({
         ...legacy,
         workerDangerousToolPolicy: 'allowlist',
@@ -229,7 +226,7 @@ describe('app settings runtime synchronization', () => {
 
   it('writes only canonical settings after migrating a legacy profile', async () => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({
         permissionMode: 'cautious',
         guardianMode: 'standard',
@@ -244,7 +241,7 @@ describe('app settings runtime synchronization', () => {
     const { useAppStore } = await import('../../src/stores/useAppStore');
     useAppStore.getState().updateSettings({ userName: 'Canonical User' });
 
-    const persisted = JSON.parse(storage.get('new-cc-settings') ?? '{}') as Record<string, unknown>;
+    const persisted = JSON.parse(storage.get('oria-settings') ?? '{}') as Record<string, unknown>;
     expect(persisted).toMatchObject({ runMode: 'standard', userName: 'Canonical User' });
     for (const deprecated of [
       'permissionMode',
@@ -294,7 +291,7 @@ describe('app settings runtime synchronization', () => {
     expect(migrateStoredRunMode({ runMode: 'full-auto' })).toBe('full-auto');
     await expect(useAppStore.getState().setRunMode('full-auto')).resolves.toEqual({ ok: true });
     expect(useAppStore.getState().settings.runMode).toBe('full-auto');
-    expect(storage.get('new-cc-settings')).toContain('full-auto');
+    expect(storage.get('oria-settings')).toContain('full-auto');
   });
 
   it.each([
@@ -375,7 +372,7 @@ describe('app settings runtime synchronization', () => {
   });
 
   it('hydrates the canonical mode through the same setter without depending on model settings', async () => {
-    storage.set('new-cc-settings', JSON.stringify({ runMode: 'free', language: 'en' }));
+    storage.set('oria-settings', JSON.stringify({ runMode: 'free', language: 'en' }));
     const setRunMode = vi.fn().mockResolvedValue(acknowledgement('free'));
     vi.stubGlobal('window', { electronAPI: { tool: { setRunMode } } });
 
@@ -402,7 +399,7 @@ describe('app settings runtime synchronization', () => {
   });
 
   it('surfaces hydration acknowledgement failure without changing the saved mode', async () => {
-    storage.set('new-cc-settings', JSON.stringify({ runMode: 'free', language: 'en' }));
+    storage.set('oria-settings', JSON.stringify({ runMode: 'free', language: 'en' }));
     const setRunMode = vi.fn().mockResolvedValue(acknowledgement('free', 'old-policy'));
     vi.stubGlobal('window', { electronAPI: { tool: { setRunMode } } });
 
@@ -414,7 +411,7 @@ describe('app settings runtime synchronization', () => {
   });
 
   it('surfaces a missing canonical preload method during hydration and retains the saved mode', async () => {
-    storage.set('new-cc-settings', JSON.stringify({ runMode: 'free', language: 'en' }));
+    storage.set('oria-settings', JSON.stringify({ runMode: 'free', language: 'en' }));
 
     const { useAppStore } = await import('../../src/stores/useAppStore');
     await useAppStore.getState().hydrateSettings();

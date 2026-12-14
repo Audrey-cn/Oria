@@ -6,6 +6,7 @@ import type { ToolOperationResult } from './read-files';
 
 const SKIPPED_DIRECTORIES = new Set([
   '.git',
+  '.oria-snapshots',
   '.newcc-snapshots',
   'node_modules',
   'out',

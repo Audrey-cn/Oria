@@ -14,7 +14,7 @@ import {
 } from '../../electron/modules/daemon-sync/daemon-probe';
 import { startHeadlessDaemon } from '../../electron/modules/daemon-sync/daemon-runner';
 import { registerDaemonSyncIpc } from '../../electron/modules/daemon-sync/ipc';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { createDaemonSyncApi } from '../../electron/preload-api/daemon-sync';
 import { DaemonSettingsCard } from '../../src/widgets/settings-shell/ui/DaemonSettingsCard';
 
@@ -334,7 +334,7 @@ describe('headless daemon', () => {
         PATH: '/usr/bin',
         ORIA_CORE_HOME: options.engineHome,
         ORIA_CORE_HOME_MODE: '700',
-        ORIA_CORE_GATEWAY_LOCK_DIR: resolveNewCCOriaCoreInstance({
+        ORIA_CORE_GATEWAY_LOCK_DIR: resolveOriaCoreInstance({
           userDataPath: root,
           environment: {},
         }).gatewayLockDir,

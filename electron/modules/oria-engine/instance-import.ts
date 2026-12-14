@@ -26,9 +26,16 @@ import {
   type HistoryImportReport,
 } from './history-import';
 import { runImportCopy, ImportCopyError, type ImportCopyResult } from './import-copy';
-import { resolveNewCCOriaCoreInstance, type NewCCOriaCoreInstance } from './instance';
+import { resolveOriaCoreInstance, type OriaCoreInstance } from './instance';
 
-import { coreLayout, previousLayout, recoveredId } from './instance-layout';
+import {
+  coreLayout,
+  coreMarkers,
+  existingMarker,
+  markerCandidates,
+  previousLayout,
+  recoveredId,
+} from './instance-layout';
 
 export interface InstanceImportSelection {
   config?: boolean;
@@ -465,7 +472,7 @@ async function atomicJSON(file: string, value: unknown): Promise<void> {
   }
 }
 /** Double-read verified small-file read. Control files only; general files stream. */
-async function safeRead(file: string, limit = MARKER_LIMIT): Promise<Buffer> {
+export async function safeRead(file: string, limit = MARKER_LIMIT): Promise<Buffer> {
   const before = await lstat(file);
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) fail('UNSAFE_PATH');
   if (before.size > limit) fail('SIZE_LIMIT');
@@ -644,7 +651,7 @@ export class OriaCoreInstanceImport {
   private readonly spaceProbe: SpaceProbe;
   private readonly testHooks: InstanceImportTestHooks;
   constructor(
-    private readonly instance: NewCCOriaCoreInstance,
+    private readonly instance: OriaCoreInstance,
     private readonly historyOptions: HistoryImportOptions,
     spaceProbeOrHooks: SpaceProbe | InstanceImportTestHooks = (target) => statfs(target),
     testHooks: InstanceImportTestHooks = {}
@@ -661,7 +668,7 @@ export class OriaCoreInstanceImport {
     }
   }
   private async validate(source?: string): Promise<void> {
-    const expected = resolveNewCCOriaCoreInstance({
+    const expected = resolveOriaCoreInstance({
       userDataPath: this.instance.userDataPath,
       environment: this.historyOptions.environment,
     });
@@ -772,8 +779,8 @@ export class OriaCoreInstanceImport {
     return path.join(this.instance.backupDir, id);
   }
   private async readState(): Promise<InstanceImportReport | undefined> {
-    const marker = path.join(this.instance.home, '.newcc-initialized.json');
-    if (!(await exists(marker))) return undefined;
+    const marker = await existingMarker(this.instance.home, 'initialized');
+    if (!marker) return undefined;
     const report = JSON.parse(
       (await safeRead(marker, 1024 * 1024)).toString()
     ) as InstanceImportReport;
@@ -1033,7 +1040,7 @@ export class OriaCoreInstanceImport {
         phase = 'commit';
         emit();
         report.snapshotCompletedAt = Date.now();
-        await privateWrite(path.join(stage, '.newcc-initialized.json'), JSON.stringify(report));
+        await privateWrite(path.join(stage, coreMarkers.initialized), JSON.stringify(report));
         await syncTree(stage);
         journal.phase = 'ready';
         await atomicJSON(this.journalPath, journal);
@@ -1249,7 +1256,8 @@ export class OriaCoreInstanceImport {
       for (const name of names.sort())
         if (
           ![
-            '.newcc-initialized.json',
+            ...markerCandidates('initialized'),
+            ...markerCandidates('compatibility'),
             'gateway.pid',
             'gateway.lock',
             'gateway_state.json',

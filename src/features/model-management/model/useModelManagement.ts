@@ -8,6 +8,16 @@ import {
 } from 'react';
 import { modelKeyEndpoint } from '../../../shared/hooks/useModelKeyDraft';
 import { tLang } from '../../../shared/i18n';
+import {
+  legacyProviderHealthStorageKey,
+  providerHealthStorageKey,
+  readMigratedValue,
+  readStoredProviderConfig,
+  readStoredProviderIds,
+  removeStoredProviderConfig,
+  writeStoredProviderConfig,
+  writeStoredProviderIds,
+} from '../../../shared/lib/providerStorageKeys';
 import { useConfirmStore } from '../../../shared/ui/GlobalConfirmDialog';
 import type { AppSettings } from '../../../types';
 import {
@@ -108,24 +118,8 @@ function buildProviderCard(
 }
 
 function readStoredProvider(providerId: string): Partial<ProviderConnectionState> {
-  try {
-    return JSON.parse(
-      localStorage.getItem(`new-cc-provider-${providerId}`) || '{}'
-    ) as Partial<ProviderConnectionState>;
-  } catch {
-    return {};
-  }
+  return readStoredProviderConfig<Partial<ProviderConnectionState>>(providerId) ?? {};
 }
-
-function readStoredProviderIds(): string[] {
-  try {
-    return JSON.parse(localStorage.getItem('new-cc-provider-ids') || '[]') as string[];
-  } catch {
-    return [];
-  }
-}
-
-const HEALTH_CACHE_PREFIX = 'new-cc-provider-health-';
 
 interface ProviderHealthCache {
   status: ProviderHealthStatus;
@@ -136,7 +130,10 @@ interface ProviderHealthCache {
 
 function readProviderHealth(providerId: string): ProviderHealthCache | null {
   try {
-    const raw = localStorage.getItem(HEALTH_CACHE_PREFIX + providerId);
+    const raw = readMigratedValue(
+      providerHealthStorageKey(providerId),
+      legacyProviderHealthStorageKey(providerId)
+    );
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ProviderHealthCache;
     if (!parsed || !parsed.status || typeof parsed.checkedAt !== 'number') return null;
@@ -148,7 +145,8 @@ function readProviderHealth(providerId: string): ProviderHealthCache | null {
 
 function writeProviderHealth(providerId: string, cache: ProviderHealthCache): void {
   try {
-    localStorage.setItem(HEALTH_CACHE_PREFIX + providerId, JSON.stringify(cache));
+    localStorage.setItem(providerHealthStorageKey(providerId), JSON.stringify(cache));
+    localStorage.removeItem(legacyProviderHealthStorageKey(providerId));
   } catch {
     /* storage unavailable — non-fatal */
   }
@@ -156,7 +154,8 @@ function writeProviderHealth(providerId: string, cache: ProviderHealthCache): vo
 
 function clearProviderHealth(providerId: string): void {
   try {
-    localStorage.removeItem(HEALTH_CACHE_PREFIX + providerId);
+    localStorage.removeItem(providerHealthStorageKey(providerId));
+    localStorage.removeItem(legacyProviderHealthStorageKey(providerId));
   } catch {
     /* ignore */
   }
@@ -318,7 +317,7 @@ export function useModelManagement({
         const cards = readStoredProviderIds()
           .map((providerId) => {
             if (providerId === excludeProviderId) return null;
-            const stored = localStorage.getItem(`new-cc-provider-${providerId}`);
+            const stored = readStoredProviderConfig(providerId);
             return stored ? buildProviderCard(providerId, readStoredProvider(providerId)) : null;
           })
           .filter((card): card is ProviderConnectionState => Boolean(card));
@@ -595,12 +594,8 @@ export function useModelManagement({
             };
 
         if (!api?.setProviderConfig) {
-          localStorage.setItem(`new-cc-provider-${providerId}`, JSON.stringify(saved));
-          const storedIds = readStoredProviderIds();
-          localStorage.setItem(
-            'new-cc-provider-ids',
-            JSON.stringify(Array.from(new Set([providerId, ...storedIds])))
-          );
+          writeStoredProviderConfig(providerId, saved);
+          writeStoredProviderIds(Array.from(new Set([providerId, ...readStoredProviderIds()])));
         }
 
         if (!ownsDraft()) return;
@@ -758,12 +753,8 @@ export function useModelManagement({
           nextProvider = nextSettings.modelProvider || settings.modelProvider;
           nextModel = nextSettings.modelName || settings.modelName;
         } else {
-          localStorage.removeItem(`new-cc-provider-${providerId}`);
-          const storedIds = readStoredProviderIds();
-          localStorage.setItem(
-            'new-cc-provider-ids',
-            JSON.stringify(storedIds.filter((id) => id !== providerId))
-          );
+          removeStoredProviderConfig(providerId);
+          writeStoredProviderIds(readStoredProviderIds().filter((id) => id !== providerId));
           if (settings.modelProvider === providerId) {
             nextProvider = 'anthropic';
             nextModel = defaultModelForProvider('anthropic');

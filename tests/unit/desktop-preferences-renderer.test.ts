@@ -80,7 +80,7 @@ it('migrates only safe local preferences and adopts IPC changes without echoing 
     false
   );
   expect(document.documentElement.dataset.brandTheme).toBe('lunar');
-  expect(JSON.parse(localStorage.getItem('new-cc-settings') ?? '{}').brandTheme).toBe('lunar');
+  expect(JSON.parse(localStorage.getItem('oria-settings') ?? '{}').brandTheme).toBe('lunar');
   disconnect();
   expect(removeListener).toHaveBeenCalledWith('store:settings:changed', listener);
 });

@@ -61,7 +61,24 @@ export class FileBackend {
   init(): void {
     const userDataPath = app.getPath('userData');
     fs.mkdirSync(userDataPath, { recursive: true });
-    this.storePath = path.join(userDataPath, 'new-cc-store.json');
+    this.storePath = path.join(userDataPath, 'oria-store.json');
+    const legacyPath = path.join(userDataPath, 'new-cc-store.json');
+    if (
+      !fs.lstatSync(this.storePath, { throwIfNoEntry: false }) &&
+      fs.lstatSync(legacyPath, { throwIfNoEntry: false })?.isFile()
+    ) {
+      try {
+        fs.renameSync(legacyPath, this.storePath);
+      } catch (error) {
+        if (!fs.existsSync(this.storePath)) {
+          console.warn(
+            '[FileBackend] Could not rename the legacy store; using it in place:',
+            error
+          );
+          this.storePath = legacyPath;
+        }
+      }
+    }
 
     if (!fs.existsSync(this.storePath)) {
       this.persist();
@@ -236,7 +253,7 @@ export class FileBackend {
     if (!this.storePath) {
       const userDataPath = app.getPath('userData');
       fs.mkdirSync(userDataPath, { recursive: true });
-      this.storePath = path.join(userDataPath, 'new-cc-store.json');
+      this.storePath = path.join(userDataPath, 'oria-store.json');
     }
 
     const data: DatabaseFileStore = {

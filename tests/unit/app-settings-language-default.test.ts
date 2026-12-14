@@ -12,7 +12,7 @@ const storage = new Map<string, string>();
 const MIGRATION_FLAG = 'new-cc-language-default-migrated-v1';
 
 function seedSettings(settings: Record<string, unknown>) {
-  storage.set('new-cc-settings', JSON.stringify(settings));
+  storage.set('oria-settings', JSON.stringify(settings));
 }
 
 function stubEnvironment(browserLanguages: string[]) {
@@ -119,7 +119,7 @@ describe('app settings language hydration (R8B-GUI-02)', () => {
     const first = await loadStore();
     expect(first.getState().settings.language).toBe('zh');
     first.getState().updateSettings({ language: 'en' });
-    expect(JSON.parse(storage.get('new-cc-settings')!).language).toBe('en');
+    expect(JSON.parse(storage.get('oria-settings')!).language).toBe('en');
 
     vi.resetModules();
     const second = await loadStore();

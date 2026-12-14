@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 // Hardware acceleration changes a few antialiased SVG pixels on macOS.
 test.use({ launchOptions: { args: ['--disable-gpu'] } });
 
-const SETTINGS_STORAGE_KEY = 'new-cc-settings';
+const SETTINGS_STORAGE_KEY = 'oria-settings';
 
 interface SummaryFixtureOptions {
   language: 'en' | 'zh';
@@ -102,7 +102,7 @@ test('captures the expanded session overview background tasks', async ({ page })
   await capture(page, 'summary-overview-expanded-dark-zh-v4');
 });
 
-const BROWSER_RUNTIME_STORAGE_KEY = 'new-cc-browser-runtime-mock-v1';
+const BROWSER_RUNTIME_STORAGE_KEY = 'oria-browser-runtime-mock-v1';
 
 // Project sessions must agree with the root returned by the browser bridge's
 // activateWorkspace and readWorkspaceChanges implementations.

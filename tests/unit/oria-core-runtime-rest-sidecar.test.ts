@@ -1,4 +1,4 @@
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { resolve as resolveInstancePath } from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { OriaCoreRestEndpoint } from '../../electron/modules/oria-engine/rest-sidecar';
@@ -74,7 +74,7 @@ describe('OriaCoreRestSidecar', () => {
       })
     );
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -147,7 +147,7 @@ describe('OriaCoreRestSidecar', () => {
     );
     gatewayEndpoint.mockImplementationOnce(() => pending);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -180,7 +180,7 @@ describe('OriaCoreRestSidecar', () => {
       )
       .mockResolvedValue(grant);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -206,7 +206,7 @@ describe('OriaCoreRestSidecar', () => {
       const replacement = new FakeChild();
       const spawn = vi.fn().mockReturnValueOnce(child).mockReturnValue(replacement);
       const sidecar = new OriaCoreRestSidecar({
-        instance: resolveNewCCOriaCoreInstance({
+        instance: resolveOriaCoreInstance({
           userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
         }),
         paths,
@@ -258,7 +258,7 @@ describe('OriaCoreRestSidecar', () => {
     async (action) => {
       const child = new FakeChild();
       const sidecar = new OriaCoreRestSidecar({
-        instance: resolveNewCCOriaCoreInstance({
+        instance: resolveOriaCoreInstance({
           userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
         }),
         paths,
@@ -290,7 +290,7 @@ describe('OriaCoreRestSidecar', () => {
   it('cancels issued HTTP reads but lets issued mutations finish', async () => {
     const { processFactory } = factory(new FakeChild());
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -330,7 +330,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -370,7 +370,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -391,7 +391,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -412,7 +412,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -443,7 +443,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -470,7 +470,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -488,7 +488,7 @@ describe('OriaCoreRestSidecar', () => {
     const replacement = new FakeChild();
     const spawn = vi.fn().mockReturnValueOnce(failed).mockReturnValue(replacement);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -519,7 +519,7 @@ describe('OriaCoreRestSidecar', () => {
       },
     };
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -544,7 +544,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -563,7 +563,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -611,7 +611,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -636,7 +636,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -662,7 +662,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild(41234567);
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -698,7 +698,7 @@ describe('OriaCoreRestSidecar', () => {
       },
     };
     sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -719,7 +719,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new SlowExitChild();
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -746,7 +746,7 @@ describe('OriaCoreRestSidecar', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -778,7 +778,7 @@ describe('OriaCoreRestSidecar', () => {
       },
     };
     const sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -802,31 +802,35 @@ describe('OriaCoreRestSidecar', () => {
 
 describe('capability hub inventory reconnection', () => {
   it.each([
-    '/api/cron/jobs', '/api/tools/terminal/backends', '/api/skills', '/api/config?include_defaults=false',
-    '/api/learning/graph', '/api/mcp/catalog', '/api/mcp/servers', '/api/memory',
-    '/api/skills/hub/sources', '/api/tools/toolsets',
-  ])(
-    're-resolves a fresh ticket once for %s on a socket reset',
-    async (path) => {
-      const fetchImpl = vi
-        .fn()
-        .mockRejectedValueOnce(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }))
-        .mockResolvedValueOnce(Response.json({ ready: true }));
-      let n = 0;
-      const resolveEndpoint = vi.fn(async () => ({
-        baseUrl: 'http://127.0.0.1:4444',
-        token: 'ticket-' + ++n,
-        tokenHeader: 'X-Oria-Core-Gateway-Ticket' as const,
-        fetchImpl,
-      }));
-      const request = createOriaCoreHubRestRequest({ resolveEndpoint, stop: vi.fn() });
-      await expect(request(path, { profile: 'research' })).resolves.toEqual({ ready: true });
-      expect(resolveEndpoint.mock.calls).toEqual([['research'], ['research']]);
-      expect(
-        fetchImpl.mock.calls.map(([, options]) => options.headers['X-Oria-Core-Gateway-Ticket'])
-      ).toEqual(['ticket-1', 'ticket-2']);
-    }
-  );
+    '/api/cron/jobs',
+    '/api/tools/terminal/backends',
+    '/api/skills',
+    '/api/config?include_defaults=false',
+    '/api/learning/graph',
+    '/api/mcp/catalog',
+    '/api/mcp/servers',
+    '/api/memory',
+    '/api/skills/hub/sources',
+    '/api/tools/toolsets',
+  ])('re-resolves a fresh ticket once for %s on a socket reset', async (path) => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }))
+      .mockResolvedValueOnce(Response.json({ ready: true }));
+    let n = 0;
+    const resolveEndpoint = vi.fn(async () => ({
+      baseUrl: 'http://127.0.0.1:4444',
+      token: 'ticket-' + ++n,
+      tokenHeader: 'X-Oria-Core-Gateway-Ticket' as const,
+      fetchImpl,
+    }));
+    const request = createOriaCoreHubRestRequest({ resolveEndpoint, stop: vi.fn() });
+    await expect(request(path, { profile: 'research' })).resolves.toEqual({ ready: true });
+    expect(resolveEndpoint.mock.calls).toEqual([['research'], ['research']]);
+    expect(
+      fetchImpl.mock.calls.map(([, options]) => options.headers['X-Oria-Core-Gateway-Ticket'])
+    ).toEqual(['ticket-1', 'ticket-2']);
+  });
   it('recovers an interrupted inventory body but never repeats a secret reveal or corrupt JSON', async () => {
     const interrupted = () => {
       const response = Response.json({});
@@ -835,11 +839,14 @@ describe('capability hub inventory reconnection', () => {
       );
       return response;
     };
-    const fetchImpl = vi.fn()
+    const fetchImpl = vi
+      .fn()
       .mockResolvedValueOnce(interrupted())
       .mockResolvedValueOnce(Response.json({ ready: true }))
       .mockResolvedValueOnce(interrupted())
-      .mockResolvedValueOnce(new Response('{', { headers: { 'content-type': 'application/json' } }));
+      .mockResolvedValueOnce(
+        new Response('{', { headers: { 'content-type': 'application/json' } })
+      );
     const request = createOriaCoreHubRestRequest({
       resolveEndpoint: async () => ({ baseUrl: 'http://127.0.0.1:4444', token: 't', fetchImpl }),
       stop: vi.fn(),

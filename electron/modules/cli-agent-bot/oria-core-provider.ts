@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { app } from 'electron';
 import { parseDocument } from 'yaml';
-import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
+import { resolveOriaCoreInstance } from '../oria-engine/instance';
 import { loadOriaCoreInstanceSelection } from '../oria-engine/instance-selection';
 import { profileEnvPath, profileSecretVault } from '../oria-engine/profile-secret-vault';
 import { getProvider } from '../provider-catalog';
@@ -90,7 +90,7 @@ export async function resolveOriaCoreProvider(
 > {
   try {
     const { home } = await loadOriaCoreInstanceSelection(
-      resolveNewCCOriaCoreInstance({ userDataPath: app.getPath('userData') })
+      resolveOriaCoreInstance({ userDataPath: app.getPath('userData') })
     );
     const profileName = profile ?? 'default';
     const envPath = profileEnvPath(home, profileName);

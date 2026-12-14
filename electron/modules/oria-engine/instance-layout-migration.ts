@@ -2,8 +2,14 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir, readlink, rename, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pathsReferToSameLocation } from '../../shared/path-identity';
-import { coreLayout, instanceDirectory, previousLayout, recoveredId } from './instance-layout';
-import { resolveNewCCOriaCoreInstance } from './instance';
+import {
+  coreLayout,
+  existingMarker,
+  instanceDirectory,
+  previousLayout,
+  recoveredId,
+} from './instance-layout';
+import { resolveOriaCoreInstance } from './instance';
 import { OriaCoreInstanceImport } from './instance-import';
 import type { HistoryImportOptions } from './history-import';
 async function info(file: string) {
@@ -25,7 +31,8 @@ async function syncRoot(root: string) {
 }
 
 async function initializedHome(home: string) {
-  const marker = path.join(home, '.newcc-initialized.json');
+  const marker = await existingMarker(home, 'initialized');
+  if (!marker) return false;
   const metadata = await info(marker);
   if (!metadata?.isFile() || metadata.size > 1024 * 1024) return false;
   const handle = await open(marker, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -156,7 +163,7 @@ export async function adoptCoreInstanceLayout(
   const gatewayLocks = path.join(control, 'gateway-locks');
   const lockDir = await info(gatewayLocks);
   if (lockDir && (!lockDir.isDirectory() || (await readdir(gatewayLocks)).length)) return;
-  const instance = resolveNewCCOriaCoreInstance({
+  const instance = resolveOriaCoreInstance({
     userDataPath: root,
     environment: options.environment,
   });
@@ -179,7 +186,7 @@ export async function adoptCoreInstanceLayout(
       if (
         recoveredId(old) &&
         names.has(old) &&
-        !(await info(path.join(root, old, '.newcc-recovery.json')))?.isFile()
+        !(await existingMarker(path.join(root, old), 'recovery'))
       )
         continue;
       await adopt(root, old, name);

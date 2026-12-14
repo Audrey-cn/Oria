@@ -12,7 +12,7 @@ import {
   type ComputerWindowStatus,
 } from '../../shared/computer-window';
 import { getWebPreferences } from '../../shared/sandbox-mode';
-import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
+import { resolveOriaCoreInstance } from '../oria-engine/instance';
 import { loadOriaCoreInstanceSelection } from '../oria-engine/instance-selection';
 import { resolveOriaCoreRuntimePaths } from '../oria-engine/paths';
 import { createPreviewShortcutListener } from '../preview-chrome';
@@ -229,7 +229,7 @@ export async function openComputerWindow(
       preparingLease = true;
       // The desktop gateway uses the selected instance as ORIA_CORE_HOME.
       const { home } = await loadOriaCoreInstanceSelection(
-        resolveNewCCOriaCoreInstance({ userDataPath: app.getPath('userData') })
+        resolveOriaCoreInstance({ userDataPath: app.getPath('userData') })
       );
       if (window !== computerWindow) return;
       leaseTarget = { runtime, home };

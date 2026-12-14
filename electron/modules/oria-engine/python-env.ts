@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
-import { type NewCCOriaCoreInstance } from './instance';
+import { type OriaCoreInstance } from './instance';
 import { SHARED_DESKTOP_TARGET_FILE } from '../../shared/shared-desktop';
 
 export function resolveOriaCoreCuaDriverCommand(
@@ -135,7 +135,7 @@ function ensureOriaCoreScratchDir(scratchDir: string): void {
 
 export function sanitizeOriaCorePythonEnvironment(
   source: NodeJS.ProcessEnv,
-  instance: NewCCOriaCoreInstance
+  instance: OriaCoreInstance
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...source,

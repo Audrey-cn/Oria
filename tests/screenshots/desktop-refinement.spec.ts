@@ -86,7 +86,7 @@ async function openWorkbench(page: Page) {
   await page.setViewportSize(desktop);
   await page.addInitScript(() => {
     localStorage.setItem(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({
         language: 'zh',
         theme: 'dark',

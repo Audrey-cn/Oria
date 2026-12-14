@@ -7,8 +7,8 @@ test.use({
   launchOptions: { args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] },
 });
 
-const BROWSER_RUNTIME_STORAGE_KEY = 'new-cc-browser-runtime-mock-v1';
-const SETTINGS_STORAGE_KEY = 'new-cc-settings';
+const BROWSER_RUNTIME_STORAGE_KEY = 'oria-browser-runtime-mock-v1';
+const SETTINGS_STORAGE_KEY = 'oria-settings';
 const SETTINGS_COMPACT_BREAKPOINT = 560;
 
 type SettingsRoute =

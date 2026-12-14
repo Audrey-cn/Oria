@@ -67,7 +67,7 @@ esac
       await chmod(sudo, 0o700);
     }
     await writeFile(
-      path.join(home, '.newcc-initialized.json'),
+      path.join(home, '.oria-initialized.json'),
       JSON.stringify({
         formatVersion: 1,
         transactionId: randomUUID(),

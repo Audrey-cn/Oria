@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { renameWithRetry } from '../../shared/durable-fs';
 import { normalizePathForComparison, pathsReferToSameLocation } from '../../shared/path-identity';
 import { redactSecrets } from '../../shared/secret-redaction';
-import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
+import { resolveOriaCoreInstance } from '../oria-engine/instance';
 import { isKnownInternalMemoryArtifact } from './extractor';
 import { estimateContextTokens } from '../context-engine/context-utils';
 
@@ -602,7 +602,7 @@ async function seedVault(
   const userDataPath = app?.getPath('userData');
   const roots = [directory];
   if (userDataPath) {
-    const oriaCoreHome = resolveNewCCOriaCoreInstance({ userDataPath }).home;
+    const oriaCoreHome = resolveOriaCoreInstance({ userDataPath }).home;
     roots.push(userDataPath, path.join(oriaCoreHome, 'memories'), oriaCoreHome);
   }
   let started = pending;

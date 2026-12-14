@@ -9,7 +9,7 @@ import { createOriaCoreProfileService } from '../../electron/modules/oria-engine
 import type { OriaCoreSupervisorPort } from '../../electron/modules/oria-engine/service-types';
 import { createOriaCoreRuntimeApi } from '../../electron/preload-api/oria-engine';
 import { messagingUpdateSchema } from '../../electron/modules/oria-engine/ipc-schemas';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { sanitizeOriaCorePythonEnvironment } from '../../electron/modules/oria-engine/python-env';
 import { OriaCoreMessagingSdkManager } from '../../electron/modules/oria-engine/messaging-sdk';
 
@@ -233,7 +233,7 @@ it.skipIf(!existsSync(managedPython))(
   async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'newcc-messaging-catalog-'));
     roots.push(root);
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: root });
+    const instance = resolveOriaCoreInstance({ userDataPath: root });
     const ids = [
       'telegram',
       'discord',
@@ -279,7 +279,7 @@ it.skipIf(!existsSync(managedPython))(
   async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'newcc-messaging-boot-'));
     roots.push(root);
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: root, environment: {} });
+    const instance = resolveOriaCoreInstance({ userDataPath: root, environment: {} });
     const host = path.join(root, 'host');
     const extras = path.join(instance.home, 'runtime-extras');
     await mkdir(extras, { recursive: true });

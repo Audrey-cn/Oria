@@ -6,7 +6,7 @@ import {
 import { OriaCoreShutdownError, OriaCoreTransportClosedError } from './shutdown-error';
 import { StringDecoder } from 'node:string_decoder';
 import type { VaultStreamRedactor } from '../secret-vault/redactor';
-import { type NewCCOriaCoreInstance } from './instance';
+import { type OriaCoreInstance } from './instance';
 import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { DaemonProcessIdentity } from '../daemon-sync/daemon-probe';
@@ -434,7 +434,7 @@ export class OriaCoreRuntimeSupervisor {
   constructor(
     private readonly input: {
       paths: OriaCoreRuntimePaths;
-      instance: NewCCOriaCoreInstance;
+      instance: OriaCoreInstance;
       identity: OriaCoreRuntimeIdentity;
       /** A stdio JSON-RPC peer (legacy and test fixtures). */
       processFactory?: OriaCoreProcessFactory;

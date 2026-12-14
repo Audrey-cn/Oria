@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
 import { ThreadRow } from '../../src/widgets/codex-shell/ui/ThreadRow';
 import { DaemonSettingsCard } from '../../src/widgets/settings-shell/ui/DaemonSettingsCard';
@@ -30,7 +30,7 @@ afterEach(async () => {
 
 function gateway(pid = 12_345) {
   const root = mkdtempSync(join(tmpdir(), 'oria-daemon-last-mile-'));
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: root });
+  const instance = resolveOriaCoreInstance({ userDataPath: root });
   const child = Object.assign(new EventEmitter(), {
     pid,
     stdin: new PassThrough(),

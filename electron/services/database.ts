@@ -1,5 +1,13 @@
 import * as electron from 'electron';
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync } from 'node:fs';
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+} from 'node:fs';
 import * as path from 'path';
 import type {
   ChatMessageDB,
@@ -39,7 +47,10 @@ import { emitAppProtocolInvalidation } from '../shared/app-protocol-signals';
 
 export { MAX_PERSISTED_EVENTS_PER_SESSION } from './database-sessions';
 
-type OpenDatabase = new (filename: string, options?: { readonly: boolean }) => SQLiteDatabase;
+type OpenDatabase = new (
+  filename: string,
+  options?: { readonly?: boolean; fileMustExist?: boolean; timeout?: number }
+) => SQLiteDatabase;
 
 interface DatabaseOpenFailure {
   kind: 'corrupt' | 'open-failed';
@@ -59,6 +70,47 @@ function checkIntegrity(db: SQLiteDatabase): void {
         code: 'SQLITE_CORRUPT',
       }
     );
+  }
+}
+
+function checkExistingDatabase(Database: OpenDatabase, dbPath: string, timeout?: number): void {
+  // Closing a writable WAL connection can checkpoint it. Inspect history read-only first.
+  const reader =
+    timeout === undefined
+      ? new Database(dbPath, { readonly: true })
+      : new Database(dbPath, { readonly: true, timeout });
+  try {
+    checkIntegrity(reader);
+  } finally {
+    reader.close();
+  }
+}
+
+function flushLegacyDatabase(Database: OpenDatabase, legacyPath: string): void {
+  const db = new Database(legacyPath, { fileMustExist: true, timeout: 0 });
+  try {
+    const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number };
+    const busy = () =>
+      Object.assign(new Error('Legacy SQLite database is in use'), { code: 'SQLITE_BUSY' });
+    if (checkpoint.busy !== 0) throw busy();
+    const mode = db.prepare('PRAGMA journal_mode=DELETE').get() as { journal_mode: string };
+    if (mode.journal_mode !== 'delete') throw busy();
+  } finally {
+    db.close();
+  }
+}
+
+function removeEmptyLegacySidecars(legacyPath: string): void {
+  for (const suffix of ['-wal', '-shm']) {
+    const sidecar = legacyPath + suffix;
+    try {
+      const info = lstatSync(sidecar, { throwIfNoEntry: false });
+      if (info?.isFile() && info.size === 0) unlinkSync(sidecar);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn('[DatabaseService] Could not remove empty legacy SQLite sidecar:', error);
+      }
+    }
   }
 }
 
@@ -190,23 +242,45 @@ export class DatabaseService implements DatabaseHelperContext {
     // Only a legacy SQLite caller needs the schema and its migration history.
     const { initializeSchema } = await import('./database-schema');
     const userData = electron.app.getPath('userData');
-    const dbPath = path.join(userData, 'new-cc.db');
-    const existing = existsSync(dbPath);
+    const canonicalPath = path.join(userData, 'oria.db');
+    const legacyPath = path.join(userData, 'new-cc.db');
+    let dbPath = canonicalPath;
     let db: SQLiteDatabase | undefined;
     let initializingSchema = false;
     try {
       mkdirSync(userData, { recursive: true });
-      // Closing a writable WAL connection can checkpoint it. Inspect existing
-      // history read-only before acquiring a handle that can modify the file.
-      if (existing) {
-        const reader = new Database(dbPath, { readonly: true });
+      let checked = false;
+      if (
+        !lstatSync(canonicalPath, { throwIfNoEntry: false }) &&
+        lstatSync(legacyPath, { throwIfNoEntry: false })?.isFile()
+      ) {
+        dbPath = legacyPath;
         try {
-          checkIntegrity(reader);
-        } finally {
-          reader.close();
+          checkExistingDatabase(Database, legacyPath, 0);
+          checked = true;
+          flushLegacyDatabase(Database, legacyPath);
+          if (!lstatSync(canonicalPath, { throwIfNoEntry: false })) {
+            renameSync(legacyPath, canonicalPath);
+            removeEmptyLegacySidecars(legacyPath);
+          } else {
+            checked = false;
+          }
+          dbPath = canonicalPath;
+        } catch (error) {
+          const { code } = error as NodeJS.ErrnoException;
+          if (
+            !/^(?:SQLITE_(?:BUSY|LOCKED|PERM|READONLY|CANTOPEN)(?:_.*)?|EBUSY|EACCES|EPERM|EROFS)$/.test(
+              code ?? ''
+            )
+          ) {
+            throw error;
+          }
+          console.warn('[DatabaseService] Could not migrate to oria.db; using new-cc.db:', error);
         }
       }
-      db = new Database(dbPath);
+      const existing = Boolean(lstatSync(dbPath, { throwIfNoEntry: false }));
+      if (existing && !checked) checkExistingDatabase(Database, dbPath);
+      db = new Database(dbPath, { fileMustExist: existing });
       if (!existing) checkIntegrity(db);
       initializingSchema = true;
       initializeSchema(db);

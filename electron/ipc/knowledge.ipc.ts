@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { ch } from '../shared/ipc-channels';
 import { ExternalKnowledge } from '../modules/memory/external-knowledge';
 import { getVaultConfig, setVaultPath } from '../modules/memory/vault';
-import { resolveNewCCOriaCoreInstance } from '../modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../modules/oria-engine/instance';
 import { windowRegistryService } from '../modules/window-registry';
 
 function notifyChanged(profile: string | null) {
@@ -28,7 +28,7 @@ export function registerKnowledgeIpcHandlers(
   function sources() {
     if (!service) {
       const userData = app.getPath('userData');
-      const { home } = resolveNewCCOriaCoreInstance({ userDataPath: userData });
+      const { home } = resolveOriaCoreInstance({ userDataPath: userData });
       service = new ExternalKnowledge(
         userData,
         home,

@@ -87,8 +87,8 @@ export interface BrowserRuntimeState {
   files: Record<string, string>;
 }
 
-export const STORAGE_KEY = 'new-cc-browser-runtime-mock-v1';
-export const MOCK_WORKSPACE = 'C:\\Users\\Preview\\NewCCMock';
+export const STORAGE_KEY = 'oria-browser-runtime-mock-v1';
+export const MOCK_WORKSPACE = 'C:\\Users\\Preview\\OriaMock';
 export const TERMINAL_DONE_MARKER = '__NEW_CC_TERMINAL_DONE__';
 export const TERMINAL_DONE_MARKER_PATTERN = /__NEW_CC_TERMINAL_DONE__:([a-zA-Z0-9_-]+):/;
 export const now = () => new Date().toISOString();

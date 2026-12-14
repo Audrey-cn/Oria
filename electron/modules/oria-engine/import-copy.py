@@ -52,8 +52,11 @@ SKIP_REASONS = ('SYMLINK_OUTSIDE_ROOT', 'SYMLINK_BROKEN', 'SYMLINK_LOOP', 'SPECI
 ERROR_CODES = ('UNSAFE_PATH', 'SOURCE_CHANGED', 'SIZE_LIMIT', 'INSTANCE_BUSY', 'CANCELLED', 'SOURCE_MISSING', 'IMPORT_FAILED')
 ERROR_REASONS = ERROR_CODES + ('CONFIG_PARSE', 'IO_ERROR')
 BACKUP_NAME = re.compile(r'^[0-9a-f]{32}\.db$')
-TARGET_SKIP_NAMES = (
-    '.newcc-initialized.json',
+RESERVED_TARGET_FILES = (
+    '.oria-initialized.json', '.newcc-initialized.json',
+    '.oria-compatibility.json', '.newcc-compatibility.json',
+)
+TARGET_SKIP_NAMES = RESERVED_TARGET_FILES + (
     'gateway.pid',
     'gateway.lock',
     'gateway_state.json',

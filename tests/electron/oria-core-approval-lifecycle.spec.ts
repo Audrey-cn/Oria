@@ -222,7 +222,7 @@ async function withApprovalFixture(
   try {
     await mkdir(home);
     await writeFile(
-      path.join(home, '.newcc-initialized.json'),
+      path.join(home, '.oria-initialized.json'),
       JSON.stringify({ formatVersion: 1, transactionId: randomUUID(), mode: 'fresh' })
     );
     await writeFile(path.join(home, '.env'), 'OPENAI_API_KEY=local-fixture\n');

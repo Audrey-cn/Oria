@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
+import { resolveOriaCoreInstance } from '../oria-engine/instance';
 import {
   parseDaemonDescriptor,
   readDaemonDescriptor,
@@ -53,7 +53,7 @@ export async function startHeadlessDaemon(options: HeadlessDaemonOptions): Promi
   }
   mkdirSync(instanceDir, { recursive: true, mode: 0o700 });
   const descriptorPath = join(instanceDir, 'daemon.json');
-  const { gatewayLockDir } = resolveNewCCOriaCoreInstance({
+  const { gatewayLockDir } = resolveOriaCoreInstance({
     userDataPath: instanceDir,
     environment: {},
   });

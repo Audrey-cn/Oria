@@ -1,10 +1,11 @@
+import { existingMarker } from './instance-layout';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { spawn } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import pythonSource from './quiesce-instance-db.py?raw';
-import { resolveNewCCOriaCoreInstance } from './instance';
+import { resolveOriaCoreInstance } from './instance';
 import { sanitizeOriaCorePythonEnvironment } from './python-env';
 import { sanitizeImportDiagnostic } from './instance-import';
 import type { OriaCoreRuntimePaths } from './types';
@@ -61,7 +62,7 @@ function clamp(value: unknown, fallback: number, min: number, max: number): numb
  * specific INVALID_DATABASE / UNSAFE_PATH token) and leaves data in place.
  *
  * Applicability mirrors the exact copyTarget precondition: a reimport whose
- * instance home already carries `.newcc-initialized.json` and a state.db.
+ * instance home already carries an initialization marker and a state.db.
  * Everything else returns without spawning (first imports into junk homes are
  * unaffected), and copyTarget's sidecar check stays the fail-closed last line
  * of defense.
@@ -72,8 +73,7 @@ export async function quiesceInstanceDb(
 ): Promise<void> {
   const db = path.join(instanceHome, 'state.db');
   try {
-    const marker = await lstat(path.join(instanceHome, '.newcc-initialized.json'));
-    if (!marker.isFile()) return;
+    if (!(await existingMarker(instanceHome, 'initialized'))) return;
     const info = await lstat(db);
     // Hard links (nlink != 1) must fail closed before the helper can open
     // SQLite; a checkpoint would truncate the file through its other name.
@@ -92,6 +92,8 @@ export async function quiesceInstanceDb(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     if (error instanceof QuiesceInstanceDbError) throw error;
+    if ((error as NodeJS.ErrnoException).code === 'UNSAFE_PATH')
+      throw new QuiesceInstanceDbError('UNSAFE_PATH', 'initialization marker');
     throw new QuiesceInstanceDbError('INSTANCE_BUSY', 'state.db');
   }
   const deadlineMs = clamp(options.deadlineMs, 5_000, 500, 60_000);
@@ -107,7 +109,7 @@ export async function quiesceInstanceDb(
     launchHome = await mkdtemp(path.join(path.dirname(instanceHome), '.quiesce-launch-'));
     const environment = sanitizeOriaCorePythonEnvironment(
       options.environment ?? process.env,
-      resolveNewCCOriaCoreInstance({ userDataPath: launchHome, environment: {} })
+      resolveOriaCoreInstance({ userDataPath: launchHome, environment: {} })
     );
     const workerPath = path.join(launchHome, 'quiesce-instance-db.py');
     await writeFile(workerPath, pythonSource, { mode: 0o600, flag: 'wx' });

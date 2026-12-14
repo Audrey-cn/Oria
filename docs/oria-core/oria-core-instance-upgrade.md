@@ -4,11 +4,20 @@
 
 `prepareOriaCoreUpgrade(instance, options, identity)` 复用阶段 2 `OriaCoreInstanceImport.lock()` 与阶段 3 Python 快照、完整性、能力检查、fsync、隔离环境和子进程协议。Python worker 另有 PID 锁，父进程退出而 worker 尚存时拒绝第二个 worker；死 worker 的锁在持有维护锁时回收。不调用原生 Hermes，不连接、迁移、清理或修改 `~/.hermes`。
 
-兼容记录 `.newcc-compatibility.json` 包含 protocol、App/核心版本、commit、schema、FTS 布局。没有记录的已初始化实例也先备份。已记录且身份未变化的实例仍检查真实 DB 能力，不重复备份；只改变 App 版本而核心/数据兼容性不变时仅更新记录，不挤占迁移备份保留名额。开发 fake 模式仅允许无数据库的空实例跳过 Python 检查，有数据库时同样受保护。
+桌面端优先读取 `.oria-compatibility.json`、`.oria-initialized.json`、`.oria-backup.json` 和 `.oria-recovery.json`。对应文件缺失时才读取 beta.6 / beta.7 的 `.newcc-*.json`。新写入使用规范名称。更新活动实例时，兼容记录原子落盘后才移除旧记录，旧初始化标记在规范标记缺失时原子改名。新快照只在备份目录生成备份标记，SHA-256 清单排除备份标记自身。历史快照可以继续列出、固定、解除固定、恢复及按保留策略删除。固定操作原子更新快照已有的元数据文件名。
 
-升级/恢复写入各目录的元数据有严格边界。活动 home 只会出现 `.newcc-compatibility.json`：真实升级在激活前写入 stage 并随 rename 发布，仅 App 版本变化时就地更新，`planOnly` 永不写；字段即上述 protocol、App/核心版本、commit、schema 与 FTS 布局。`.newcc-backup.json` 是备份元数据（formatVersion、id、createdAt、schema、identity、`pinned`、files SHA-256 清单），只存在于 `oria-core-backups/upgrade-<UUID>/`：`upgrade_copy` 在顶层排除该名字，home→backup 不带入旧残留（随后照常写新元数据，files 清单逻辑不变、仍不含自身），backup→stage 与 backup→recovered 也不再把备份元数据带进 home 或恢复目录；子目录里的同名文件属普通实例文件，照常复制。恢复生成的 `oria-core-recovered-<UUID>` 含 `.newcc-recovery.json`（backupId、createdAt、schema）与备份快照内容（含备份当时的旧 `.newcc-compatibility.json`），同样不含 `.newcc-backup.json`。旧版本留下的 home 内 `.newcc-backup.json` 残留无害，不被读取或依赖；no-op 升级不动 home，下一次真实升级即自愈消失。
+仅桌面 App 版本变化或需要接管旧标记时，升级器逐个检查根目录和命名 profile 的已知安全边界、数据库版本和 FTS 能力。protocol、核心 version、commit、schema 与 FTS 存储版本一致，且所有库均兼容时，只更新必要的元数据。这个分支不遍历实例内容、不要求实例体积四倍的剩余空间，也不创建升级备份。有 WAL 等 sidecar 时沿用离线快照校验及其独立空间检查，繁忙或不能安全快照的库仍会阻止启动。计划、恢复、未完成的 journal 及真正的核心升级继续执行完整预检。
 
-升级事务先预检空间（实例体积的四倍加 32 MiB；DB 快照另沿用阶段 3 检查），再复制主库/WAL，SQLite 只在私有副本恢复和 backup。备份包含根 DB、配置、凭据、记忆及其他普通实例文件；cache、进程 pid/lock/state，以及 logs/ 下除崩溃取证 `logs/runtime-forensics.jsonl` 以外的文件不复制。`logs/runtime-forensics.jsonl` 在其为真实目录下的正规文件时保留（目录 0700、文件 0600）：以 O_NOFOLLOW|O_DIRECTORY 打开 `logs/`，再经该 fd 相对打开文件，不跟随 symlink；若能力缺失则跳过复制而不走路径拷贝。文件 0600、目录 0700；拒绝链接和特殊文件。普通文件总量上限 10 GiB、100000 项、64 层，数据库另沿用阶段 3 10 GiB 上限。
+### 根实例和命名 profile 的路径策略
+
+| 层级               | 处理                                                                                                                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 管理目录与核心状态 | home、control、backups、profiles、各 profile 和扩展根必须是真实目录。数据库及 sidecar、配置、凭据、标记和持久状态拒绝符号链接、重解析点和多重硬链接文件。                                                             |
+| 可重建状态         | 跳过 browser-profile、cache、tools、installs、image_cache、audio_cache、plugin-update-checks、runtime、进程状态和 profile 日志。根日志只保留安全打开的 `logs/runtime-forensics.jsonl`，目录权限 0700，文件权限 0600。 |
+| 用户扩展           | skills、plugins、hooks、scripts 内的链接只读取链接文本。快照不包含链接或目标内容。真实升级在私有 stage 完成写入后尽力重建链接。允许的普通硬链接文件复制为独立文件。                                                   |
+| 其余持久内容       | 严格验证目录与文件类型，逐文件复制、校验并计入空间预算。任意其他嵌套位置的 state.db 将阻止升级。                                                                                                                      |
+
+真实升级预检实例体积四倍加 32 MiB 的空间。数据库快照另沿用阶段 3 的空间和稳定性检查。根 `state.db` 与每个 `profiles/<name>/state.db` 都在写入备份前单独检查降级风险和 schema 能力。快照包含各自合并了 WAL 的数据库及其 SHA-256。私有 stage 对每个库执行 SessionDB 迁移、checkpoint、DELETE 日志模式、完整性校验、会话与消息行数核对，再发布实例。恢复时验证同一份清单，并保留命名 profile 的目录结构。
 
 备份完成、落盘并写文件 SHA-256 清单后，才在另一个完整 home 副本迁移。校验数据库、外键、能力及会话/消息数量，再通过双 rename 发布；旧 home 在发布完成后清理。备份失败或迁移失败不会修改活动 home。升级 journal 位于 `oria-core-control/upgrade-journal.json`，记录 copying/ready/activated 和 from/to 身份。rename 空档只恢复同事务的旧 home；已有活动 home 时永不自动用旧快照覆盖。中断 stage 保留隔离，不复用。激活后的 gateway 健康状态仍由现有 supervisor 管理，启动失败进入 repair，不自动回滚覆盖新数据。
 
@@ -18,14 +27,14 @@
 
 - `state.db` 允许 SQLite 文件头字段变化：file change counter、version-valid-for 等计数字段，以及 WAL 模式的活动 home 升级后被规范为 rollback journal（`journal_mode=DELETE`）时文件头第 18/19 字节（读/写格式版本，WAL=2、rollback=1）的变化；schema cookie 属于 schema 的一部分，不在允许范围内。原因：升级会把 stage 副本用 SessionDB 打开执行 `wal_checkpoint(TRUNCATE)` 与 `journal_mode=DELETE`（`instance-upgrade.py` `upgrade_run`），再 rename 进活动 home。同一 schema 版本下 schema 与全部行数据（含 `sqlite_sequence`）必须逐行一致（旧 schema 迁移有其独立用例，不在本不变量内）。测试按完整、不过滤的 `iterdump` 逻辑比较断言，不断言字节相等。
 - `upgrade_copy` 顶层排除项在升级后的活动 home 中被删除属预期：`cache/`（如 `cache/schema_columns.json`）、`logs/` 下除 `runtime-forensics.jsonl` 以外的文件、`gateway.pid`、`gateway.lock`、`gateway_state.json`，以及 `state.db-wal` / `state.db-shm` / `state.db-journal`（这些 sidecar 的内容已在 stage 迁移时合并进 `state.db`）。崩溃取证 `logs/runtime-forensics.jsonl` 若升级前是真实 `logs/` 目录下的正规文件，则必须随活动 home 逐字节保留（权限 0700/0600）。
-- `.newcc-compatibility.json` 按设计更新为新身份；`.newcc-backup.json` 不得出现在活动 home（见上文元数据边界）。
+- `.oria-compatibility.json` 按设计更新为新身份；`.oria-backup.json` 不得出现在活动 home（见上文元数据边界）。
 - 其余普通文件（config.yaml、memories、凭据等）必须逐字节一致。
 
 拒绝与无操作路径保持更强保证：`DOWNGRADE_BLOCKED`、`planOnly`、`checkOnly` 等没有发生真实升级的路径下活动 home 逐字节不变。测试中的字节断言针对的正是这些路径，是对「内容不变」的更强约束，不是被放宽的对象。
 
 升级备份位于 `oria-core-backups/upgrade-<UUID>`。保留最早基线、最近两份升级快照及所有 `pinned:true` 的快照。阶段 2 备份不在本策略中删除；异常清理失败保守多留，不使已提交升级回滚。`pinned` 为离线备份元数据标记，设置 → 运行时的「升级备份」小节（PR-6）按时间倒序列出升级快照并支持置顶/取消置顶。
 
-`oria-core-backups/` 另有全局字节上限（默认 20 GiB，`backupCapBytes`，生产校验不得低于 10 GiB 单备份上限；小上限仅限显式测试选项 `allowSmallBackupCapForTests`）。计量为目录下所有直接条目（含阶段 2 备份与杂项）的 lstat 字节总和：普通文件计 `st_size`，symlink/特殊文件只计链接自身、绝不跟随，不计目录 inode 开销。删除计划为纯函数、在任何变更前一次性算出并在激活后原样执行：先计数保留（最近两份、最早基线、全部 pinned），再按最旧优先删除非 pinned、非最新、非最早的候选快照，直到总量含待创建备份回到上限内；最新快照、最早基线与 pinned 永不进入计划。创建备份前若整个计划执行后受保护总量加新备份（`upgrade_size(home)`）仍超上限，则以 `INSUFFICIENT_SPACE` 拒绝升级（提示含 20 GiB 上限与"未修改"）；此时不静默删除、不创建备份、不动实例，也不新建 `oria-core-control/` 或 `oria-core-backups/`（它们尚不存在时）。（生产路径上 TypeScript 维护锁和 Python worker 锁仍可能为锁文件创建 `oria-core-control/`；`oria-core-backups/` 只在真正开始写备份时创建。）删除只经守卫执行器，全程锚定一次打开的备份根目录 fd（O_NOFOLLOW|O_DIRECTORY，fstat/lstat 身份核对）：id 须 canonical UUID，目标经 dir_fd lstat 须为真实目录且 (st_dev, st_ino) 与计划期一致，并经快照 fd O_NOFOLLOW 重读 `.newcc-backup.json` 拒绝 pinned 或 id 不符；内容删除经该已校验 fd 以 dir_fd 方式递归（内部 symlink 只 unlink、绝不跟随），最后在 lstat 身份吻合后按名 rmdir，并以仍打开的快照 fd 的 nlink 是否降到 0 确认成功：只有本 inode 被摘除才回报成功。Linux 无法通过 `/proc/self/fd` 或 `unlinkat(AT_EMPTY_PATH|AT_REMOVEDIR)` 对目录做按 inode 的 rmdir。因此在最后一次 lstat 与 rmdir 之间若被换成同名空目录，该空目录可能被删掉，但 nlink 检查会回报失败、已清空的原 inode 仍保留；没有备份内容丢失。这是已知的同 uid 残留竞态。目标被换、元数据翻 pinned 只能导致跳过；父目录被替换时只可能删到锚定根内已校验的原快照，永不指向外部；能力缺失（fd open/lstat/unlink/rmdir 或 fd scandir）则零删除。pinned 翻转的决定与删除所有权由维护锁串行（PR-6 的 pinned UI 必须取该锁）。`planOnly` 与真实运行同决策：no-op 返回空计划，不可行同抛 `INSUFFICIENT_SPACE`；报告按实际成功删除呈现（跳过/失败者留在 `backups`），另附 `backupBytes`/`capBytes`，不含路径。非 canonical UUID 的 `upgrade-*` 条目计为不可删除的固定字节。
+`oria-core-backups/` 另有全局字节上限（默认 20 GiB，`backupCapBytes`，生产校验不得低于 10 GiB 单备份上限；小上限仅限显式测试选项 `allowSmallBackupCapForTests`）。计量为目录下所有直接条目（含阶段 2 备份与杂项）的 lstat 字节总和：普通文件计 `st_size`，symlink/特殊文件只计链接自身、绝不跟随，不计目录 inode 开销。删除计划为纯函数、在任何变更前一次性算出并在激活后原样执行：先计数保留（最近两份、最早基线、全部 pinned），再按最旧优先删除非 pinned、非最新、非最早的候选快照，直到总量含待创建备份回到上限内；最新快照、最早基线与 pinned 永不进入计划。创建备份前若整个计划执行后受保护总量加新备份（`upgrade_size(home)`）仍超上限，则以 `INSUFFICIENT_SPACE` 拒绝升级（提示含 20 GiB 上限与"未修改"）；此时不静默删除、不创建备份、不动实例，也不新建 `oria-core-control/` 或 `oria-core-backups/`（它们尚不存在时）。（生产路径上 TypeScript 维护锁和 Python worker 锁仍可能为锁文件创建 `oria-core-control/`；`oria-core-backups/` 只在真正开始写备份时创建。）删除只经守卫执行器，全程锚定一次打开的备份根目录 fd（O_NOFOLLOW|O_DIRECTORY，fstat/lstat 身份核对）：id 须 canonical UUID，目标经 dir_fd lstat 须为真实目录且 (st_dev, st_ino) 与计划期一致，并经快照 fd O_NOFOLLOW 重读 `.oria-backup.json` 拒绝 pinned 或 id 不符；内容删除经该已校验 fd 以 dir_fd 方式递归（内部 symlink 只 unlink、绝不跟随），最后在 lstat 身份吻合后按名 rmdir，并以仍打开的快照 fd 的 nlink 是否降到 0 确认成功：只有本 inode 被摘除才回报成功。Linux 无法通过 `/proc/self/fd` 或 `unlinkat(AT_EMPTY_PATH|AT_REMOVEDIR)` 对目录做按 inode 的 rmdir。因此在最后一次 lstat 与 rmdir 之间若被换成同名空目录，该空目录可能被删掉，但 nlink 检查会回报失败、已清空的原 inode 仍保留；没有备份内容丢失。这是已知的同 uid 残留竞态。目标被换、元数据翻 pinned 只能导致跳过；父目录被替换时只可能删到锚定根内已校验的原快照，永不指向外部；能力缺失（fd open/lstat/unlink/rmdir 或 fd scandir）则零删除。pinned 翻转的决定与删除所有权由维护锁串行（PR-6 的 pinned UI 必须取该锁）。`planOnly` 与真实运行同决策：no-op 返回空计划，不可行同抛 `INSUFFICIENT_SPACE`；报告按实际成功删除呈现（跳过/失败者留在 `backups`），另附 `backupBytes`/`capBytes`，不含路径。非 canonical UUID 的 `upgrade-*` 条目计为不可删除的固定字节。
 
 数据库 schema 超过内置版本、兼容记录协议/schema/FTS 存储版本更新、未知同版本结构或损坏库均禁止 writer 启动，包括 doctor、REST 与 lazy RPC。主进程返回脱敏错误，已有 repair gate 显示中文提示和备份入口。不能通过重新导入/全新开始绕过保护，不降低 schema 数字，不删除新 trigger。
 
@@ -33,4 +42,4 @@
 
 选择提交前失败不会改活动选择；提交后即使目录 fsync 或锁清理异常，也保持门禁关闭并重启，不恢复旧路径 writer。崩溃后选择文件为旧或新完整记录，两边数据都保留。切换预检不创建候选升级 journal，实际升级在选定实例的下一次启动完成；禁止跨越未恢复的维护 journal 切换。已选恢复目录在升级/导入 rename 空档中暂时缺失时，启动允许既有 journal 先恢复，避免过早拒绝加载。原 home 仍是 `<userData>/oria-core`，活动副本使用自己的 `oria-core-recovered-<UUID>` 路径，共享控制目录与备份目录。
 
-命名 profile 的数据库暂未纳入升级 adapter；遇到嵌套 `state.db` 时安全拒绝升级，避免把不一致的多库副本标成有效备份。加密备份、GUI 新旧 DMG 来回安装、真实断电和 macOS 签名包验收仍需后续验证。
+加密备份、GUI 新旧 DMG 来回安装、真实断电和 macOS 签名包验收仍需后续验证。

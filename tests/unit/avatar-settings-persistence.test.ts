@@ -14,7 +14,7 @@ describe('profile avatar settings persistence', () => {
     'normalizes a legacy or malformed avatar without discarding the rest of the profile: %j',
     async (userAvatar) => {
       localStorage.setItem(
-        'new-cc-settings',
+        'oria-settings',
         JSON.stringify({
           userName: 'Avery Cole',
           theme: 'dark',
@@ -42,7 +42,7 @@ describe('profile avatar settings persistence', () => {
     useAppStore.getState().updateSettings({
       userAvatar: { source: 'monogram', paletteId: 'moss-sage', initials: 'a c' },
     });
-    expect(JSON.parse(localStorage.getItem('new-cc-settings')!).userAvatar).toEqual({
+    expect(JSON.parse(localStorage.getItem('oria-settings')!).userAvatar).toEqual({
       source: 'monogram',
       paletteId: 'moss-sage',
       initials: 'AC',

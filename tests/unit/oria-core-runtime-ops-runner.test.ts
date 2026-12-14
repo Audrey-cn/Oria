@@ -1,4 +1,4 @@
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { resolve as resolveInstancePath } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -52,7 +52,7 @@ describe('OriaCoreOpsRunner', () => {
     (action) => {
       const child = new FakeChild();
       const { processFactory, calls } = factory(child);
-      const instance = resolveNewCCOriaCoreInstance({
+      const instance = resolveOriaCoreInstance({
         userDataPath: resolveInstancePath(
           'test-results/stage1/ops-contract',
           String(process.pid),
@@ -77,7 +77,7 @@ describe('OriaCoreOpsRunner', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -132,7 +132,7 @@ describe('OriaCoreOpsRunner', () => {
     const child = new FakeChild();
     const { processFactory, calls } = factory(child);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -149,7 +149,7 @@ describe('OriaCoreOpsRunner', () => {
     const { processFactory, calls } = factory(child);
     const home = join(tmpdir(), `ops-runner-test-${process.pid}`);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({ userDataPath: home }),
+      instance: resolveOriaCoreInstance({ userDataPath: home }),
       paths,
       processFactory,
       environment: { ORIA_CORE_HOME: join(home, 'hermes-home') },
@@ -172,7 +172,7 @@ describe('OriaCoreOpsRunner', () => {
     const { processFactory, calls } = factory(child);
     const home = join(tmpdir(), `ops-runner-home-${process.pid}`);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({ userDataPath: home }),
+      instance: resolveOriaCoreInstance({ userDataPath: home }),
       paths,
       processFactory,
       environment: {},
@@ -188,7 +188,7 @@ describe('OriaCoreOpsRunner', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -206,7 +206,7 @@ describe('OriaCoreOpsRunner', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -234,7 +234,7 @@ describe('OriaCoreOpsRunner', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -262,7 +262,7 @@ describe('OriaCoreOpsRunner', () => {
       },
     };
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -280,7 +280,7 @@ describe('OriaCoreOpsRunner', () => {
     const child = new FakeChild();
     const { processFactory } = factory(child);
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -296,7 +296,7 @@ describe('OriaCoreOpsRunner', () => {
 
   it('returns an idle snapshot for an action that never ran', () => {
     const runner = new OriaCoreOpsRunner({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,

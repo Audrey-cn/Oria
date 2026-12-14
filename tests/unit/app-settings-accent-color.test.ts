@@ -39,18 +39,18 @@ describe('accentColor persistence and accent preset sync', () => {
     useAppStore.getState().updateSettings({ accentColor: 'violet' });
     expect(useAppStore.getState().settings.accentColor).toBe('violet');
     expect(setAttribute).toHaveBeenCalledWith('data-accent-preset', 'violet');
-    expect(JSON.parse(storage.get('new-cc-settings') ?? '{}').accentColor).toBe('violet');
+    expect(JSON.parse(storage.get('oria-settings') ?? '{}').accentColor).toBe('violet');
   });
 
   it('restores a persisted accent on startup', async () => {
-    storage.set('new-cc-settings', JSON.stringify({ runMode: 'standard', accentColor: 'amber' }));
+    storage.set('oria-settings', JSON.stringify({ runMode: 'standard', accentColor: 'amber' }));
     const { useAppStore } = await import('../../src/stores/useAppStore');
     expect(useAppStore.getState().settings.accentColor).toBe('amber');
     expect(setAttribute).toHaveBeenCalledWith('data-accent-preset', 'amber');
   });
 
   it('keeps legacy settings without accentColor backward-compatible', async () => {
-    storage.set('new-cc-settings', JSON.stringify({ runMode: 'standard', userName: 'Legacy' }));
+    storage.set('oria-settings', JSON.stringify({ runMode: 'standard', userName: 'Legacy' }));
     const { useAppStore } = await import('../../src/stores/useAppStore');
     expect(useAppStore.getState().settings.accentColor).toBe('monochrome');
     expect(useAppStore.getState().settings.userName).toBe('Legacy');
@@ -63,7 +63,7 @@ describe('accentColor persistence and accent preset sync', () => {
     ['invalid-palette', 'obsidian'],
   ])('hydrates brand theme %s without discarding other settings', async (brandTheme, expected) => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({ runMode: 'standard', userName: 'Keep me', theme: 'dark', brandTheme })
     );
     const { useAppStore } = await import('../../src/stores/useAppStore');
@@ -80,7 +80,7 @@ describe('accentColor persistence and accent preset sync', () => {
 
   it('normalizes an unknown stored accent to monochrome without failing the whole read', async () => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({ runMode: 'standard', userName: 'Keep me', accentColor: 'chartreuse' })
     );
     const { useAppStore } = await import('../../src/stores/useAppStore');
@@ -89,7 +89,7 @@ describe('accentColor persistence and accent preset sync', () => {
   });
 
   it('persists and rehydrates both appearance selectors alongside legacy preferences', async () => {
-    storage.set('new-cc-settings', JSON.stringify({ runMode: 'standard', accentColor: 'violet' }));
+    storage.set('oria-settings', JSON.stringify({ runMode: 'standard', accentColor: 'violet' }));
     const { useAppStore } = await import('../../src/stores/useAppStore');
     useAppStore.getState().updateSettings({ appearanceAccentPreset: 'teal', textContrast: 'soft' });
     expect(setAttribute).toHaveBeenCalledWith('data-accent-preset', 'teal');

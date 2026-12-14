@@ -24,8 +24,8 @@ import {
 } from '../../electron/modules/oria-engine/crash-forensics';
 import { OriaCoreInstanceImport } from '../../electron/modules/oria-engine/instance-import';
 import {
-  resolveNewCCOriaCoreInstance,
-  type NewCCOriaCoreInstance,
+  resolveOriaCoreInstance,
+  type OriaCoreInstance,
 } from '../../electron/modules/oria-engine/instance';
 
 import {
@@ -125,7 +125,7 @@ describe('Hermes runtime composition', () => {
     async (version) => {
       const root = await mkdtemp(path.join(tmpdir(), 'oria-warm-start-'));
       tempDirs.push(root);
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+      const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
       const paths = {
         pythonExecutable: hostPythonExecutable!,
         sourceRoot: path.resolve('runtime/oria-engine'),
@@ -199,6 +199,164 @@ describe('Hermes runtime composition', () => {
       } finally {
         worker.mockRestore();
         await service.shutdown();
+      }
+    }
+  );
+
+  it.each([
+    'canonical only',
+    'legacy only',
+    'both compatibility markers',
+    'legacy initialization',
+    'named profile',
+    'linked config',
+    'invalid tick socket',
+  ])('checks warm startup eligibility with %s', async (fixture) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'oria-warm-eligibility-'));
+    tempDirs.push(root);
+    const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+    await mkdir(instance.home, { recursive: true });
+    const file = (name: string) => path.join(instance.home, name);
+    const record = JSON.stringify({
+      protocol: 1,
+      ...compositionMocks.manifest.oriaCore,
+      appVersion: '1.0.0',
+      schema: 32,
+      ftsStorageVersion: 3,
+    });
+    if (fixture !== 'legacy only') await writeFile(file('.oria-compatibility.json'), record);
+    if (fixture === 'legacy only' || fixture === 'both compatibility markers')
+      await writeFile(file('.newcc-compatibility.json'), record);
+    if (fixture === 'legacy initialization')
+      await writeFile(
+        file('.newcc-initialized.json'),
+        JSON.stringify({ formatVersion: 1, mode: 'fresh', transactionId: randomUUID() })
+      );
+    if (fixture === 'named profile') await mkdir(file('profiles/research'), { recursive: true });
+    if (fixture === 'linked config') {
+      await writeFile(path.join(root, 'external-config'), 'fixture');
+      await link(path.join(root, 'external-config'), file('config.yaml'));
+    }
+    if (fixture === 'invalid tick socket') {
+      await mkdir(file('state'));
+      await writeFile(file('state/gateway.loop-tick.42.sock'), '');
+    }
+    const worker = vi
+      .spyOn(upgrades, 'prepareOriaCoreUpgrade')
+      .mockResolvedValue({ formatVersion: 1, backups: [] });
+    try {
+      const service = await createOriaCoreRuntimeComposition({
+        userDataPath: instance.userDataPath,
+        appPath: process.cwd(),
+        resourcesPath: process.cwd(),
+        isPackaged: false,
+        env: { HOME: root, NEW_CC_E2E: '1' },
+        windowReady: new Promise<void>(() => {}),
+      });
+      try {
+        expect(worker).toHaveBeenCalledTimes(fixture === 'canonical only' ? 0 : 1);
+      } finally {
+        await service.shutdown();
+      }
+    } finally {
+      worker.mockRestore();
+    }
+  });
+
+  it.each([
+    [
+      'UNSAFE_PATH',
+      'Unsafe instance path: profiles/work files/config.yaml',
+      'Unsafe instance path: profiles/work files/config.yaml',
+    ],
+    ['UNSAFE_PATH', 'Unsafe instance path: /var/private/config.yaml', 'UNSAFE_PATH'],
+    ['UNSAFE_PATH', 'Unsafe instance path: ../other/config.yaml', 'UNSAFE_PATH'],
+    [
+      'UNSAFE_PATH',
+      'Unsafe instance path: state/sk-abcdefghijklmnop1234',
+      'Unsafe instance path: state/sk-[REDACTED]',
+    ],
+    ['UNSAFE_PATH', 'Unsafe instance path: .env\npassword=hidden', 'UNSAFE_PATH'],
+    ['INVALID_DATABASE', 'password=hidden', 'INVALID_DATABASE'],
+    ['untrusted/secret', 'password=hidden', 'IMPORT_FAILED'],
+  ])('logs controlled %s diagnostics for the repair gate', async (code, message, detail) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'oria-upgrade-diagnostic-'));
+    tempDirs.push(root);
+    const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+    await mkdir(instance.home, { recursive: true });
+    await writeFile(path.join(instance.home, '.newcc-compatibility.json'), '{}');
+    const worker = vi
+      .spyOn(upgrades, 'prepareOriaCoreUpgrade')
+      .mockRejectedValueOnce(Object.assign(new Error(message), { code }))
+      .mockResolvedValue({ formatVersion: 1, backups: [] });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const service = await createOriaCoreRuntimeComposition({
+        userDataPath: instance.userDataPath,
+        appPath: process.cwd(),
+        resourcesPath: process.cwd(),
+        isPackaged: false,
+        env: { HOME: root, NEW_CC_E2E: '1' },
+      });
+      try {
+        expect(log).toHaveBeenCalledWith('[Oria Core] Instance upgrade check failed:', {
+          code: code === 'untrusted/secret' ? 'IMPORT_FAILED' : code,
+          detail,
+        });
+        const status = service.getStatus();
+        expect(status).toMatchObject({ state: 'invalid', failure: { code: 'RECOVERY_REQUIRED' } });
+        expect(status.failure?.message).not.toContain(message);
+      } finally {
+        await service.shutdown();
+      }
+    } finally {
+      log.mockRestore();
+      worker.mockRestore();
+    }
+  });
+
+  it.skipIf(!hostRuntimeAvailable)(
+    'carries the rejected relative entry from the offline worker to the main log',
+    async () => {
+      const root = await mkdtemp(path.join(tmpdir(), 'oria-worker-diagnostic-'));
+      tempDirs.push(root);
+      const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+      await mkdir(instance.home, { recursive: true });
+      await writeFile(
+        path.join(instance.home, '.oria-compatibility.json'),
+        JSON.stringify({
+          protocol: 1,
+          ...compositionMocks.manifest.oriaCore,
+          appVersion: '1.0.0',
+          schema: 32,
+          ftsStorageVersion: 3,
+        })
+      );
+      await writeFile(path.join(root, 'external-config'), 'private config contents');
+      await link(path.join(root, 'external-config'), path.join(instance.home, 'config.yaml'));
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const service = await createOriaCoreRuntimeComposition({
+          userDataPath: instance.userDataPath,
+          appPath: process.cwd(),
+          resourcesPath: process.cwd(),
+          isPackaged: false,
+          env: { HOME: root, NEW_CC_E2E: '1' },
+        });
+        try {
+          expect(log).toHaveBeenCalledWith('[Oria Core] Instance upgrade check failed:', {
+            code: 'UNSAFE_PATH',
+            detail: 'Unsafe instance path: config.yaml',
+          });
+          expect(service.getStatus()).toMatchObject({
+            state: 'invalid',
+            failure: { code: 'RECOVERY_REQUIRED' },
+          });
+        } finally {
+          await service.shutdown();
+        }
+      } finally {
+        log.mockRestore();
       }
     }
   );
@@ -352,7 +510,7 @@ describe('Hermes runtime composition', () => {
 
   it('still refuses fresh initialization when an external maintenance lock exists', async () => {
     const { service, api, userDataPath } = await createFirstRunRaceFixture();
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+    const instance = resolveOriaCoreInstance({ userDataPath });
     const lockPath = path.join(instance.controlDir, 'maintenance.lock');
     // A live PID in the on-disk lock exercises external-owner detection, not the local active set.
     await writeFile(lockPath, JSON.stringify({ pid: process.pid, token: 'external-owner' }));
@@ -510,7 +668,7 @@ describe('Hermes runtime composition', () => {
 
   it('setBackupPinned reports LOCK_FAILED explicitly when the maintenance lock is held', async () => {
     const { service, api, userDataPath } = await createFirstRunRaceFixture();
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+    const instance = resolveOriaCoreInstance({ userDataPath });
     const lockPath = path.join(instance.controlDir, 'maintenance.lock');
     await writeFile(lockPath, JSON.stringify({ pid: process.pid, token: 'external-owner' }));
     try {
@@ -537,7 +695,7 @@ describe('Hermes runtime composition', () => {
       const root = await mkdtemp(path.join(tmpdir(), 'newcc-composition-pin-'));
       tempDirs.push(root);
       const userDataPath = path.join(root, 'userData');
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+      const instance = resolveOriaCoreInstance({ userDataPath });
       await mkdir(instance.home, { recursive: true });
       await mkdir(instance.backupDir, { recursive: true });
       const backupId = '12345678-1234-4123-8123-123456789abc';
@@ -545,7 +703,7 @@ describe('Hermes runtime composition', () => {
       await mkdir(snapshot, { recursive: true });
       await writeFile(path.join(snapshot, 'payload'), Buffer.alloc(100, 1));
       await writeFile(
-        path.join(snapshot, '.newcc-backup.json'),
+        path.join(snapshot, '.oria-backup.json'),
         JSON.stringify({
           formatVersion: 1,
           id: backupId,
@@ -593,7 +751,7 @@ describe('Hermes runtime composition', () => {
       const root = await mkdtemp(path.join(tmpdir(), 'newcc-composition-switch-'));
       tempDirs.push(root);
       const userDataPath = path.join(root, 'userData');
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+      const instance = resolveOriaCoreInstance({ userDataPath });
       const paths = {
         pythonExecutable: hostPythonExecutable!,
         sourceRoot: path.resolve('runtime/oria-engine'),
@@ -681,7 +839,7 @@ describe('Hermes runtime composition', () => {
     async () => {
       const root = await mkdtemp(path.join(tmpdir(), 'newcc-composition-downgrade-'));
       tempDirs.push(root);
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+      const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
       const paths = {
         pythonExecutable: hostPythonExecutable!,
         sourceRoot: path.resolve('runtime/oria-engine'),
@@ -901,7 +1059,7 @@ describe('Hermes runtime composition', () => {
     try {
       // Make any Python invocation fail, including an unnecessary probe.
       await rm(pythonExecutable);
-      const { home } = resolveNewCCOriaCoreInstance({ userDataPath });
+      const { home } = resolveOriaCoreInstance({ userDataPath });
       await mkdir(home, { recursive: true });
       await expect(service.stopLocalDaemon!()).resolves.toBeUndefined();
       for (const name of [
@@ -1165,7 +1323,7 @@ describe('Hermes runtime composition × pending-restart races', () => {
       await writeFile(path.join(sourceHome, 'config.yaml'), 'model: imported\n');
 
       const userDataPath = path.join(root, 'userData');
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+      const instance = resolveOriaCoreInstance({ userDataPath });
       // Persisted first-run choice: the gate only starts a gateway after it.
       await new OriaCoreInstanceImport(instance, {
         paths: {
@@ -1260,7 +1418,7 @@ describe('Hermes runtime composition × pending-restart races', () => {
       const root = await mkdtemp(path.join(tmpdir(), 'newcc-composition-restart-restore-'));
       tempDirs.push(root);
       const userDataPath = path.join(root, 'userData');
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+      const instance = resolveOriaCoreInstance({ userDataPath });
       const options = {
         paths: {
           pythonExecutable: hostPythonExecutable!,
@@ -1357,7 +1515,7 @@ describe('Hermes runtime composition × pending-restart races', () => {
       const root = await mkdtemp(path.join(tmpdir(), 'newcc-composition-restart-switch-'));
       tempDirs.push(root);
       const userDataPath = path.join(root, 'userData');
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+      const instance = resolveOriaCoreInstance({ userDataPath });
       const options = {
         paths: {
           pythonExecutable: hostPythonExecutable!,
@@ -1443,7 +1601,7 @@ describe('Hermes runtime composition × pending-restart races', () => {
         // The in-process supervisor still targets the old instance; only the
         // recreated one (app restart) moves to the new instance home.
         expect(
-          (compositionMocks.supervisorInput as { instance: NewCCOriaCoreInstance }).instance.home
+          (compositionMocks.supervisorInput as { instance: OriaCoreInstance }).instance.home
         ).toBe(instance.home);
 
         // The race window is over: leave fake time for the app-restart
@@ -1459,7 +1617,7 @@ describe('Hermes runtime composition × pending-restart races', () => {
         const restarted = await createOriaCoreRuntimeComposition(input);
         try {
           const captured = compositionMocks.supervisorInput as {
-            instance: NewCCOriaCoreInstance;
+            instance: OriaCoreInstance;
           };
           expect(captured.instance.home).toBe(recoveredHome);
           // The (re)created supervisor's forensics path points at the NEW
@@ -1524,7 +1682,7 @@ describe('Hermes restore auto-restart (F-2)', () => {
     const root = await mkdtemp(path.join(tmpdir(), prefix));
     tempDirs.push(root);
     const userDataPath = path.join(root, 'userData');
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+    const instance = resolveOriaCoreInstance({ userDataPath });
     const options = {
       paths: {
         pythonExecutable: hostPythonExecutable!,
@@ -1687,7 +1845,7 @@ describe('Hermes restore auto-restart (F-2)', () => {
         }
         await writeFile(path.join(instance.home, 'sentinel'), 'original');
         const markerBefore = await readFile(
-          path.join(instance.home, '.newcc-initialized.json'),
+          path.join(instance.home, '.oria-initialized.json'),
           'utf8'
         );
         // Valid external source failing only inside the copy walk: the journal
@@ -1713,7 +1871,7 @@ describe('Hermes restore auto-restart (F-2)', () => {
         });
         // Original instance data and activation marker preserved byte-for-byte.
         expect(await readFile(path.join(instance.home, 'sentinel'), 'utf8')).toBe('original');
-        expect(await readFile(path.join(instance.home, '.newcc-initialized.json'), 'utf8')).toBe(
+        expect(await readFile(path.join(instance.home, '.oria-initialized.json'), 'utf8')).toBe(
           markerBefore
         );
         expect(
@@ -2253,7 +2411,7 @@ describe('Hermes reimport WAL quiesce (closeout M1)', () => {
   interface M1Fixture {
     root: string;
     sourceHome: string;
-    instance: NewCCOriaCoreInstance;
+    instance: OriaCoreInstance;
     service: Awaited<ReturnType<typeof createOriaCoreRuntimeComposition>>;
     events: string[];
     children: ChildProcess[];
@@ -2274,7 +2432,7 @@ describe('Hermes reimport WAL quiesce (closeout M1)', () => {
     await writeFile(path.join(sourceHome, 'SOUL.md'), 'fixture\n');
     seedSourceHome(sourceHome);
     const userDataPath = path.join(root, 'app');
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+    const instance = resolveOriaCoreInstance({ userDataPath });
     const service = await createOriaCoreRuntimeComposition({
       userDataPath,
       appPath: path.resolve('.'),

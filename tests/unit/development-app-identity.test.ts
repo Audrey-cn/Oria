@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { configureDevelopmentAppIdentity } from '../../electron/app/development-app-identity';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 
 function appHarness(input: { packaged?: boolean; appData?: string } = {}) {
   return {
@@ -62,7 +62,7 @@ describe('configureDevelopmentAppIdentity', () => {
 
     const userDataPath = `${appData}/Oria`;
     expect(app.setPath).toHaveBeenCalledWith('userData', userDataPath);
-    const instance = resolveNewCCOriaCoreInstance({
+    const instance = resolveOriaCoreInstance({
       userDataPath,
       platform: 'darwin',
       homeDirectory: '/Users/test',

@@ -338,10 +338,12 @@ function ChatShellContent() {
   const inspectedBotSessionRef = useRef<string | null>(null);
   const preInspectWorkbenchSessionRef = useRef<string | null>(null);
   const butterbarItems = useButterbarItems();
-  const { isBotsMode, modeToggle, botsSurface, switchToBots, openBotTarget } = useBotShellMode(
-    settings.language === 'zh' ? 'zh' : 'en',
-    {
+  const runtimeState = projection.status.state;
+  const runtimeNeedsRepair = runtimeState === 'invalid' || runtimeState === 'crashed';
+  const { isBotsMode, showBotsSurface, modeToggle, botsSurface, switchToBots, openBotTarget } =
+    useBotShellMode(settings.language === 'zh' ? 'zh' : 'en', {
       deferToParentSuspense: true,
+      runtimeNeedsRepair,
       prerenderBots: isMainWorkspaceWindow(),
       onOpenSettings: () => openSettings(),
       onInspectInWorkbench: (sessionId: string) => {
@@ -356,8 +358,7 @@ function ChatShellContent() {
           ? settings.userAvatar
           : JSON.stringify(settings.userAvatar),
       userName: settings.userName,
-    }
-  );
+    });
   const updateSettings = useAppStore((state) => state.updateSettings);
   const [draft, setDraft] = useOriaCoreComposerDraft(projection);
   const [referenceFocus, setReferenceFocus] = useState<{
@@ -1878,25 +1879,19 @@ function ChatShellContent() {
     handleChatSearchStopTask,
   });
 
-  const runtimeState = projection.status.state;
-  const workbenchSurface =
-    runtimeState === 'invalid' || runtimeState === 'crashed' ? (
-      <OriaEngineRepair
+  const workbenchSurface = runtimeNeedsRepair ? (
+    <OriaEngineRepair language={settings.language} status={projection.status} error={chat.error} />
+  ) : runtimeState === 'stopped' ? (
+    <div className="h-screen overflow-hidden bg-app text-text-100">
+      <RuntimeStoppedNotice
         language={settings.language}
         status={projection.status}
-        error={chat.error}
+        onOpenRuntimeSettings={() => openSettings('terminal-execution' as SettingsSection)}
       />
-    ) : runtimeState === 'stopped' ? (
-      <div className="h-screen overflow-hidden bg-app text-text-100">
-        <RuntimeStoppedNotice
-          language={settings.language}
-          status={projection.status}
-          onOpenRuntimeSettings={() => openSettings('terminal-execution' as SettingsSection)}
-        />
-      </div>
-    ) : (
-      shellFrame
-    );
+    </div>
+  ) : (
+    shellFrame
+  );
 
   // Workbench brief actions and Bot Shell select through the same Bot runtime.
   return (
@@ -1914,7 +1909,7 @@ function ChatShellContent() {
               undefined,
               <>
                 <WorkspaceReady
-                  bots={isBotsMode}
+                  bots={showBotsSurface}
                   ready={
                     runtimeState === 'ready' &&
                     (chat.sessionsAreAuthoritative || !!chat.error) &&
@@ -1924,12 +1919,12 @@ function ChatShellContent() {
                     !!(composerModelController.catalog || composerModelController.error)
                   }
                 />
-                <BotSurfaceVisibleContext.Provider value={!isBotsMode}>
+                <BotSurfaceVisibleContext.Provider value={!showBotsSurface}>
                   <div
                     className="shell-mode-surface h-screen overflow-hidden"
                     data-shell-surface="workbench"
-                    aria-hidden={isBotsMode}
-                    inert={isBotsMode}
+                    aria-hidden={showBotsSurface}
+                    inert={showBotsSurface}
                   >
                     {workbenchSurface}
                     <Modal

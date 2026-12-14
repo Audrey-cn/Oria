@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
 import { readVaultSidecar } from '../memory/vault';
-import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
+import { resolveOriaCoreInstance } from '../oria-engine/instance';
 import { loadOriaCoreInstanceSelection } from '../oria-engine/instance-selection';
 import { sessionStore } from '../session-store/service';
 
@@ -40,7 +40,7 @@ export async function rpeLearningEnabled(profile?: string): Promise<boolean> {
     const desktop = desktopPolicy.safeParse(sessionStore.getSettings({ strict: true }));
     if (!desktop.success || desktop.data.memoryEnabled === false) return false;
     const { home, originalHome } = await loadOriaCoreInstanceSelection(
-      resolveNewCCOriaCoreInstance({ userDataPath: app.getPath('userData') })
+      resolveOriaCoreInstance({ userDataPath: app.getPath('userData') })
     );
     const root = await optionalDirectory(home);
     if (!root) return !originalHome && (profile === undefined || profile === 'default');

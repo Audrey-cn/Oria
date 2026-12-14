@@ -14,7 +14,7 @@ import { GatewayWebSocket } from '../../electron/modules/oria-engine/gateway-web
 import { OriaCoreJsonRpcClient } from '../../electron/modules/oria-engine/json-rpc-client';
 import { nodeOriaCoreProcessFactory } from '../../electron/modules/oria-engine/process-factory';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { hostPythonExecutable, hostRuntimeAvailable } from './helpers/oria-core-host-python';
 
 vi.mock('electron', async () => ({
@@ -174,7 +174,7 @@ it('reaps bootstrap before ready, carries full-sized RPCs and events, pings, and
   });
   const children: ChildProcessWithoutNullStreams[] = [];
   const argsSeen: string[][] = [];
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: home });
+  const instance = resolveOriaCoreInstance({ userDataPath: home });
   const sourceRoot = path.resolve('runtime/oria-engine');
   const supervisor = new OriaCoreRuntimeSupervisor({
     instance,
@@ -365,7 +365,7 @@ async function healthFixture(
     return spawn(process.execPath, ['-e', 'console.log(process.argv[1])', JSON.stringify(receipt)]);
   });
   const supervisor = new OriaCoreRuntimeSupervisor({
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: home }),
+    instance: resolveOriaCoreInstance({ userDataPath: home }),
     paths: {
       sourceRoot: home,
       workingDirectory: home,

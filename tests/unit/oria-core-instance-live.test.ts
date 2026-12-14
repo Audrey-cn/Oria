@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
 import { OriaCoreRestSidecar } from '../../electron/modules/oria-engine/rest-sidecar';
 import { OriaCoreOpsRunner } from '../../electron/modules/oria-engine/ops-runner';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { sanitizeOriaCorePythonEnvironment } from '../../electron/modules/oria-engine/python-env';
 import type { OriaCoreProcessFactory } from '../../electron/modules/oria-engine/process-factory';
 import { hostPythonExecutable, hostRuntimeAvailable } from './helpers/oria-core-host-python';
@@ -114,7 +114,7 @@ describe.skipIf(!hostRuntimeAvailable)('real Hermes instance sentinel', () => {
     await writeFile(path.join(native, 'sentinel.txt'), 'native-do-not-touch');
     await writeFile(path.join(native, 'config.yaml'), 'model:\n  default: synthetic-sentinel\n');
     const before = await snapshot(native);
-    const instance = resolveNewCCOriaCoreInstance({
+    const instance = resolveOriaCoreInstance({
       environment: {},
       userDataPath: path.join(root, 'userData'),
     });
@@ -149,7 +149,7 @@ describe.skipIf(!hostRuntimeAvailable)('real Hermes instance sentinel', () => {
       readinessTimeoutMs: startupTimeoutMs + 30_000,
     });
     const ops = new OriaCoreOpsRunner({ paths, instance, environment });
-    const secondInstance = resolveNewCCOriaCoreInstance({
+    const secondInstance = resolveOriaCoreInstance({
       environment: {},
       userDataPath: path.join(root, 'second-userData'),
     });
@@ -211,7 +211,7 @@ describe.skipIf(!hostRuntimeAvailable)('real Hermes Python launch isolation', ()
     await mkdir(nativeScratch, { recursive: true });
     await writeFile(path.join(native, 'sentinel.txt'), 'native-do-not-touch');
     const before = await snapshot(native);
-    const instance = resolveNewCCOriaCoreInstance({
+    const instance = resolveOriaCoreInstance({
       environment: {},
       userDataPath: path.join(root, 'userData'),
     });
@@ -280,11 +280,11 @@ describe.skipIf(!hostRuntimeAvailable)('real Hermes Python launch isolation', ()
       ORIA_CORE_HOME: native,
       ORIA_CORE_GATEWAY_LOCK_DIR: nativeLocks,
     };
-    const instanceA = resolveNewCCOriaCoreInstance({
+    const instanceA = resolveOriaCoreInstance({
       environment: {},
       userDataPath: path.join(root, 'userData'),
     });
-    const instanceB = resolveNewCCOriaCoreInstance({
+    const instanceB = resolveOriaCoreInstance({
       environment: {},
       userDataPath: path.join(root, 'second-userData'),
     });

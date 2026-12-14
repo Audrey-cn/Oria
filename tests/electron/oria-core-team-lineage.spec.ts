@@ -197,7 +197,7 @@ async function verifyTeamDelegation(action: 'deny' | 'stop' | 'crash') {
     const review = path.join(home, 'profiles', 'review');
     await mkdir(review, { recursive: true });
     await writeFile(
-      path.join(home, '.newcc-initialized.json'),
+      path.join(home, '.oria-initialized.json'),
       JSON.stringify({
         formatVersion: 1,
         transactionId: randomUUID(),

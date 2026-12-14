@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOriaCoreRuntimeService } from '../../electron/modules/oria-engine/service';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { createPreviewSupervisor } from './helpers/oria-core-preview-supervisor';
 import {
   isWslPath,
@@ -201,17 +201,17 @@ describe('standalone instance fallback', () => {
       homeDirectory: root,
       environment: { XDG_CONFIG_HOME: config },
     };
-    expect(resolveNewCCOriaCoreInstance(input).userDataPath).toBe(path.join(config, 'Oria'));
+    expect(resolveOriaCoreInstance(input).userDataPath).toBe(path.join(config, 'Oria'));
     await mkdir(path.join(config, 'New CC'), { recursive: true });
-    expect(resolveNewCCOriaCoreInstance(input).userDataPath).toBe(path.join(config, 'New CC'));
+    expect(resolveOriaCoreInstance(input).userDataPath).toBe(path.join(config, 'New CC'));
     await mkdir(path.join(config, 'Oria'));
-    expect(resolveNewCCOriaCoreInstance(input).userDataPath).toBe(path.join(config, 'Oria'));
+    expect(resolveOriaCoreInstance(input).userDataPath).toBe(path.join(config, 'Oria'));
   });
 
   it('keeps an explicitly supplied userDataPath authoritative', async () => {
     const root = await temporaryRoot();
     expect(
-      resolveNewCCOriaCoreInstance({
+      resolveOriaCoreInstance({
         userDataPath: path.join(root, 'chosen'),
         platform: 'linux',
         environment: { XDG_CONFIG_HOME: path.join(root, 'other') },
@@ -221,7 +221,7 @@ describe('standalone instance fallback', () => {
 
   it('uses the home .config directory without an XDG override', () => {
     expect(
-      resolveNewCCOriaCoreInstance({
+      resolveOriaCoreInstance({
         platform: 'linux',
         homeDirectory: '/l10-home',
         environment: {},

@@ -8,7 +8,7 @@ import {
   decideRetry,
 } from '../../electron/modules/bot-task-ledger/overnight-guard';
 import { OriaCoreJsonRpcClient } from '../../electron/modules/oria-engine/json-rpc-client';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
 import { createOriaCoreRuntimeService } from '../../electron/modules/oria-engine/service';
 import type { OriaCoreSupervisorPort } from '../../electron/modules/oria-engine/service-types';
@@ -534,7 +534,7 @@ async function unresponsiveSupervisor() {
       workingDirectory: '/runtime/source',
     },
     identity: { version: 'test', commit: 'test' },
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: directory }),
+    instance: resolveOriaCoreInstance({ userDataPath: directory }),
     environment: {},
     restartPolicy: { backoffMs: [20], maxRestarts: 2 },
     processFactory: {

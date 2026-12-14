@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { sanitizeOriaCorePythonEnvironment } from '../../electron/modules/oria-engine/python-env';
 
 function temporaryUserDataRoot(): string {
@@ -11,17 +11,17 @@ function temporaryUserDataRoot(): string {
 
 describe('NewCC Hermes instance', () => {
   it('derives all mutable paths from userData and rejects relative roots', () => {
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: '/tmp/newcc-test' });
+    const instance = resolveOriaCoreInstance({ userDataPath: '/tmp/newcc-test' });
     expect(instance.home).toBe('/tmp/newcc-test/oria-core');
     expect(instance.gatewayLockDir).toBe('/tmp/newcc-test/oria-core-control/gateway-locks');
     expect(instance.backupDir).toBe('/tmp/newcc-test/oria-core-backups');
     expect(instance.logDir).toBe('/tmp/newcc-test/oria-core/logs');
     expect(instance.scratchDir).toBe('/tmp/newcc-test/oria-core/cache/scratch');
     expect(instance.importStatePath).toBe('/tmp/newcc-test/oria-core-control/import-state.json');
-    expect(() => resolveNewCCOriaCoreInstance({ userDataPath: 'relative' })).toThrow();
+    expect(() => resolveOriaCoreInstance({ userDataPath: 'relative' })).toThrow();
   });
   it('overrides shell instance selectors while preserving provider keys and HOME', () => {
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: temporaryUserDataRoot() });
+    const instance = resolveOriaCoreInstance({ userDataPath: temporaryUserDataRoot() });
     const env = sanitizeOriaCorePythonEnvironment(
       {
         ORIA_CORE_HOME: '/native',
@@ -66,7 +66,7 @@ describe('NewCC Hermes instance', () => {
     expect(env.OPENAI_API_KEY).toBe('synthetic');
   });
   it('routes inherited temp dirs and the scratch marker to the instance scratch dir', () => {
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: temporaryUserDataRoot() });
+    const instance = resolveOriaCoreInstance({ userDataPath: temporaryUserDataRoot() });
     const env = sanitizeOriaCorePythonEnvironment(
       {
         TMPDIR: '/native/.hermes/cache/scratch',
@@ -84,7 +84,7 @@ describe('NewCC Hermes instance', () => {
     expect(env.tmpdir).toBeUndefined();
   });
   it('creates the instance scratch dir owner-only before any Python child starts', () => {
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: temporaryUserDataRoot() });
+    const instance = resolveOriaCoreInstance({ userDataPath: temporaryUserDataRoot() });
     sanitizeOriaCorePythonEnvironment({}, instance);
     if (process.platform !== 'win32') {
       expect(statSync(instance.scratchDir).mode & 0o777).toBe(0o700);
@@ -92,28 +92,28 @@ describe('NewCC Hermes instance', () => {
   });
   it('derives platform production roots', () => {
     expect(
-      resolveNewCCOriaCoreInstance({
+      resolveOriaCoreInstance({
         platform: 'darwin',
         homeDirectory: '/Users/test',
         environment: {},
       }).home
     ).toBe('/Users/test/Library/Application Support/Oria/oria-core');
     expect(
-      resolveNewCCOriaCoreInstance({
+      resolveOriaCoreInstance({
         platform: 'linux',
         homeDirectory: '/home/test',
         environment: {},
       }).home
     ).toBe('/home/test/.config/Oria/oria-core');
     expect(
-      resolveNewCCOriaCoreInstance({
+      resolveOriaCoreInstance({
         platform: 'linux',
         homeDirectory: '/home/test',
         environment: { XDG_CONFIG_HOME: '/custom/xdg' },
       }).home
     ).toBe('/custom/xdg/Oria/oria-core');
     expect(
-      resolveNewCCOriaCoreInstance({
+      resolveOriaCoreInstance({
         platform: 'win32',
         homeDirectory: 'C:\\Users\\test',
         environment: {},
@@ -127,7 +127,7 @@ describe('NewCC Hermes instance', () => {
       mkdirSync(legacy);
       mkdirSync(path.join(existingUserData, 'hermes-control'));
       mkdirSync(path.join(existingUserData, 'hermes-backups'));
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath: existingUserData });
+      const instance = resolveOriaCoreInstance({ userDataPath: existingUserData });
       expect(instance.userDataPath).toBe(existingUserData);
       expect(instance.home).toBe(legacy);
       expect(instance.gatewayLockDir).toBe(
@@ -142,7 +142,7 @@ describe('NewCC Hermes instance', () => {
   });
   it('separates production, development and two test roots', () => {
     const instances = ['/app/New CC', '/app/new-cc-dev', '/tmp/test-a', '/tmp/test-b'].map(
-      (userDataPath) => resolveNewCCOriaCoreInstance({ userDataPath })
+      (userDataPath) => resolveOriaCoreInstance({ userDataPath })
     );
     expect(new Set(instances.map((x) => x.home)).size).toBe(4);
     expect(new Set(instances.map((x) => x.gatewayLockDir)).size).toBe(4);

@@ -1,5 +1,80 @@
 
 # Embedded after history-import.py: reuse its audited snapshot/probe/fsync primitives.
+COMPAT_MARKER = '.oria-compatibility.json'
+LEGACY_COMPAT_MARKER = '.newcc-compatibility.json'
+INIT_MARKER = '.oria-initialized.json'
+LEGACY_INIT_MARKER = '.newcc-initialized.json'
+BACKUP_MARKER = '.oria-backup.json'
+LEGACY_BACKUP_MARKER = '.newcc-backup.json'
+RECOVERY_MARKER = '.oria-recovery.json'
+LEGACY_RECOVERY_MARKER = '.newcc-recovery.json'
+BACKUP_MARKERS = (BACKUP_MARKER, LEGACY_BACKUP_MARKER)
+
+
+def _marker_version(info, name):
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or windows_reparse(info):
+        raise _unsafe_entry(Path(name))
+    return _file_version(info)
+
+
+def _find_marker(directory, names, dir_fd):
+    for name in names:
+        try:
+            info = (os.lstat(name, dir_fd=dir_fd) if dir_fd is not None
+                    else (directory / name).lstat())
+        except FileNotFoundError:
+            continue
+        return name, _marker_version(info, name)
+    return None, None
+
+
+def _read_marker(directory, names, dir_fd):
+    name, version = _find_marker(directory, names, dir_fd)
+    if name is None:
+        return None, None, None
+    if dir_fd is None:
+        stream = open_digest_source(directory / name)
+    else:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0)
+        stream = os.fdopen(os.open(name, flags, dir_fd=dir_fd), 'rb')
+    with stream as handle:
+        if _marker_version(os.fstat(handle.fileno()), name) != version:
+            raise _unsafe_entry(Path(name))
+        data = json.load(handle)
+        if (_marker_version(os.fstat(handle.fileno()), name) != version
+                or _find_marker(directory, names, dir_fd) != (name, version)):
+            raise _unsafe_entry(Path(name))
+    return name, version, data
+
+
+def marker_directory(directory):
+    return windows_upgrade_backup_root(directory) if os.name == 'nt' else backup_root(directory)
+
+
+def read_marker(directory, *names):
+    with marker_directory(directory) as (fd, _):
+        name, _, data = _read_marker(directory, names, fd)
+        return name, data
+
+
+def write_compatibility_marker(home, record):
+    legacy = home / LEGACY_COMPAT_MARKER
+    old_version = regular_file(legacy)
+    regular_file(home / COMPAT_MARKER)
+    upgrade_json(home / COMPAT_MARKER, record)
+    if old_version is not None and regular_file(legacy) == old_version:
+        legacy.unlink()
+        fsync_directory(home)
+
+
+def adopt_initialized_marker(home):
+    legacy = home / LEGACY_INIT_MARKER
+    canonical = home / INIT_MARKER
+    if regular_file(canonical) is None and regular_file(legacy) is not None:
+        os.replace(legacy, canonical)
+        fsync_directory(home)
+
+
 def upgrade_json(file, value):
     temporary = file.with_name(file.name + '.' + uuid.uuid4().hex + '.tmp')
     try:
@@ -18,209 +93,314 @@ def upgrade_json(file, value):
         raise
 
 
-def upgrade_copy(source, destination):
-    """Offline full instance copy, excluding transient process state, DB sidecars
-    and the top-level backup metadata (which only ever lives under oria-core-backups).
-
-    logs/ is excluded except for the crash-forensics file
-    logs/runtime-forensics.jsonl, which is copied when it is a regular file
-    under a real (non-symlink) logs/ directory. Symlinks are never followed.
-    Destination logs/ is 0700 and the file is 0600 (private_dir / file_digest).
-    """
-    private_dir(destination)
-    total = 0
-    count = 0
-    def copy_forensics(src_logs, dst_logs):
-        # Open logs/ with O_NOFOLLOW|O_DIRECTORY and copy the forensics file
-        # relative to that fd, so a same-name symlink planted after the
-        # initial check cannot redirect the read (F-7).
-        nonlocal total, count
-        if os.name == 'nt':
-            info = src_logs.lstat()
-            if windows_reparse(info) or not stat.S_ISDIR(info.st_mode):
-                return
-            with windows_locked_directories(src_logs):
-                source_file = src_logs / 'runtime-forensics.jsonl'
-                try:
-                    info = source_file.lstat()
-                except FileNotFoundError:
-                    return
-                if windows_reparse(info) or not stat.S_ISREG(info.st_mode):
-                    return
-                version = regular_file(source_file)
-                count += 1
-                total += info.st_size
-                if count > 100000 or total > 10 * 1024**3:
-                    raise HistoryImportError('SIZE_LIMIT', 'Instance copy exceeds limit.')
-                private_dir(dst_logs)
-                dest = dst_logs / source_file.name
-                digest = file_digest(source_file, dest)
-                if regular_file(source_file) != version or file_digest(source_file) != digest:
-                    raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
-                fsync_file(dest)
-                fsync_directory(dst_logs)
-            return
-        supported = getattr(os, 'supports_dir_fd', ())
-        if (os.open not in supported or os.lstat not in supported
-                or not getattr(os, 'O_NOFOLLOW', 0)
-                or not getattr(os, 'O_DIRECTORY', 0)):
-            return  # Fail closed: never fall back to a path-based copy.
-        flags = (os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-                 | getattr(os, 'O_CLOEXEC', 0))
-        try:
-            logs_fd = os.open(src_logs, flags)
-        except OSError:
-            return  # symlink, missing, or special: never follow
-        try:
-            opened = os.fstat(logs_fd)
-            if not stat.S_ISDIR(opened.st_mode):
-                return
-            try:
-                info = os.lstat('runtime-forensics.jsonl', dir_fd=logs_fd)
-            except OSError:
-                return
-            if not stat.S_ISREG(info.st_mode):
-                return  # symlink or special: never follow
-            count += 1
-            if count > 100000:
-                raise HistoryImportError('SIZE_LIMIT', 'Too many instance files.')
-            total += info.st_size
-            if total > 10 * 1024**3:
-                raise HistoryImportError('SIZE_LIMIT', 'Instance copy exceeds limit.')
-            private_dir(dst_logs)
-            src_flags = (os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
-                         | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0))
-            src_fd = os.open('runtime-forensics.jsonl', src_flags, dir_fd=logs_fd)
-            try:
-                current = os.fstat(src_fd)
-                if (not stat.S_ISREG(current.st_mode) or current.st_nlink != 1
-                        or (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns)
-                        != (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)):
-                    raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
-                dest = dst_logs / 'runtime-forensics.jsonl'
-                out_fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                try:
-                    os.chmod(dest, 0o600)
-                    digest = hashlib.sha256()
-                    while True:
-                        chunk = os.read(src_fd, 1024 * 1024)
-                        if not chunk:
-                            break
-                        check_cancelled()
-                        digest.update(chunk)
-                        view = memoryview(chunk)
-                        while view:
-                            written = os.write(out_fd, view)
-                            if written <= 0:
-                                raise HistoryImportError('UNSAFE_PATH', '取证文件无法完整写入。')
-                            view = view[written:]
-                    os.fsync(out_fd)
-                finally:
-                    os.close(out_fd)
-                again = os.fstat(src_fd)
-                if (again.st_dev, again.st_ino, again.st_size, again.st_mtime_ns, again.st_ctime_ns) != (
-                        info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns):
-                    raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
-            finally:
-                os.close(src_fd)
-            now = os.fstat(logs_fd)
-            if (now.st_dev, now.st_ino) != (opened.st_dev, opened.st_ino):
-                raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
-            fsync_directory(dst_logs)
-        finally:
-            os.close(logs_fd)
-    def copy_tree(src, dst, depth=0):
-        nonlocal total, count
-        if depth > 64:
-            raise HistoryImportError('SIZE_LIMIT', 'Instance tree too deep.')
-        for entry in sorted(src.iterdir()):
-            if src == source and entry.name in ('state.db', 'state.db-wal', 'state.db-shm',
-                    'state.db-journal', 'cache', 'browser-profile', 'tools', 'installs',
-                    'gateway.pid', 'gateway.lock', 'gateway_state.json', '.newcc-backup.json'):
-                continue
-            if src == source and entry.name == 'logs':
-                copy_forensics(entry, dst / 'logs')
-                continue
-            count += 1
-            if count > 100000:
-                raise HistoryImportError('SIZE_LIMIT', 'Too many instance files.')
-            info = entry.lstat()
-            target = dst / entry.name
-            if windows_reparse(info):
-                raise HistoryImportError('UNSAFE_PATH', 'Backup contents must not contain Windows reparse points.')
-            if stat.S_ISDIR(info.st_mode):
-                private_dir(target)
-                copy_tree(entry, target, depth + 1)
-            else:
-                if entry.name == 'state.db' and src != source:
-                    raise HistoryImportError('UNSUPPORTED_SCHEMA', '命名 profile 数据库尚不支持自动升级，请保留数据并离线检查。')
-                regular_file(entry)
-                total += info.st_size
-                if total > 10 * 1024**3:
-                    raise HistoryImportError('SIZE_LIMIT', 'Instance copy exceeds limit.')
-                digest = file_digest(entry, target)
-                if regular_file(entry) != (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) or file_digest(entry) != digest:
-                    raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
-                fsync_file(target)
-        fsync_directory(dst)
-    copy_tree(source, destination)
+# Paths below profiles/<id>/ use the same policy as the default instance.
+_ECOSYSTEM_DIRS = {'skills', 'plugins', 'scripts', 'hooks'}
+_TRANSIENT_DIRS = {'browser-profile', 'cache', 'tools', 'installs', 'image_cache',
+                   'audio_cache', 'plugin-update-checks', 'runtime'}
+_PROCESS_FILES = {'gateway.pid', 'gateway.lock', 'gateway_state.json', 'gateway.sock.path'}
+_STATE_DB_FILES = {'state.db', 'state.db-wal', 'state.db-shm', 'state.db-journal'}
+_MARKERS = {COMPAT_MARKER, LEGACY_COMPAT_MARKER, INIT_MARKER,
+            LEGACY_INIT_MARKER, RECOVERY_MARKER, LEGACY_RECOVERY_MARKER, *BACKUP_MARKERS}
+_STRICT_FILES = {'config.yaml', 'profile.yaml', 'auth.json', '.env', 'SOUL.md',
+                 'USER.md', 'MEMORY.md'} | _STATE_DB_FILES | _MARKERS
+_STRICT_DIRS = {'sessions', 'memories', 'cron', 'state', 'profiles'} | _ECOSYSTEM_DIRS
 
 
-def _is_gateway_socket_in_root(root, entry):
-    if entry == root / 'gateway.sock':
+def _profile_parts(relative):
+    parts = relative.parts
+    if len(parts) >= 2 and parts[0] == 'profiles':
+        return parts[2:]
+    return parts
+
+
+def _unsafe_entry(relative):
+    label = '<invalid>' if relative.anchor or '..' in relative.parts else relative.as_posix()
+    label = ''.join(c if c.isprintable() else '?' for c in label)[:180]
+    return HistoryImportError('UNSAFE_PATH', 'Unsafe instance path: ' + label)
+
+
+def _file_version(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _is_ecosystem_entry(parts):
+    return len(parts) > 1 and parts[0] in _ECOSYSTEM_DIRS
+
+
+def _linkable_ecosystem_file(parts):
+    # Credential and database leaves keep their single-link requirement even
+    # when bundled alongside a skill. Private directories can also contain keys.
+    name = parts[-1].casefold()
+    db_name = name.removesuffix('-shm').removesuffix('-wal').removesuffix('-journal')
+    if db_name.endswith(('.db', '.sqlite', '.sqlite3')) or name in {f.casefold() for f in _STRICT_FILES}:
+        return False
+    from oria_core_cli.profiles import profile_path_is_private
+    return not any(profile_path_is_private(parts[i:]) for i in range(1, len(parts)))
+
+
+def _control_socket(parts):
+    if parts == ('gateway.sock',):
         return True
-    if entry.parent == root / 'state':
-        pid = entry.name.removeprefix('gateway.loop-tick.').removesuffix('.sock')
-        return (
-            entry.name == f'gateway.loop-tick.{pid}.sock'
-            and bool(pid)
-            and pid.isascii()
-            and pid.isdigit()
-        )
+    if len(parts) == 2 and parts[0] == 'state':
+        pid = parts[1].removeprefix('gateway.loop-tick.').removesuffix('.sock')
+        return parts[1] == f'gateway.loop-tick.{pid}.sock' and pid.isascii() and pid.isdigit()
     return False
 
 
-def upgrade_accounted_file(home, entry):
-    # The standard Gateway may retain its control socket and shutdown-watchdog
-    # loop-tick socket across desktop restarts (while WAL/SHM sidecars are open).
-    # Account for other entries strictly, including a symlink at these paths.
-    # Snapshot copies still reject sockets during a real upgrade.
-    home_path = Path(home)
-    entry_path = Path(entry)
-    allowed_socket = _is_gateway_socket_in_root(home_path, entry_path)
-    if not allowed_socket:
+@contextmanager
+def _tree_directory(path, relative, info, parent_fd=None):
+    """Hold the exact listed directory across enumeration and all child opens."""
+    if not stat.S_ISDIR(info.st_mode) or windows_reparse(info):
+        raise _unsafe_entry(relative)
+    if os.name == 'nt':
+        with windows_locked_directories(path):
+            opened = path.lstat()
+            if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino):
+                raise HistoryImportError('SOURCE_BUSY', 'Instance directory changed during traversal.')
+            yield None
+    else:
+        flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0)
+        fd = os.open(path if parent_fd is None else path.name, flags, dir_fd=parent_fd)
         try:
-            rel = entry_path.relative_to(home_path / 'profiles')
-            if len(rel.parts) >= 2 and rel.parts[0] not in ('', '.', '..'):
-                allowed_socket = _is_gateway_socket_in_root(
-                    home_path / 'profiles' / rel.parts[0], entry_path
-                )
-        except ValueError:
-            allowed_socket = False
-    if allowed_socket:
-        try:
-            if stat.S_ISSOCK(entry_path.lstat().st_mode):
-                return None
-        except FileNotFoundError:
-            return None
-    return regular_file(entry)
+            opened = os.fstat(fd)
+            if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino):
+                raise HistoryImportError('SOURCE_BUSY', 'Instance directory changed during traversal.')
+            yield fd
+        finally:
+            os.close(fd)
 
 
-def upgrade_size(home):
-    home_path = Path(home)
+def _child_stat(path, parent_fd):
+    return path.lstat() if parent_fd is None else os.lstat(path.name, dir_fd=parent_fd)
+
+
+def _copy_open_file(path, parent_fd, info, destination):
+    """Copy and check a single, pinned source file. Never inherit hard links."""
+    with ExitStack() as held:
+        if os.name == 'nt':
+            fd = held.enter_context(windows_file_descriptor(path))
+        else:
+            fd = os.open(path.name, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | os.O_NONBLOCK,
+                         dir_fd=parent_fd)
+            held.callback(os.close, fd)
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or _file_version(info) != _file_version(opened):
+            raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
+        out_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        held.callback(os.close, out_fd)
+        written = 0
+        digest = hashlib.sha256()
+        while chunk := os.read(fd, 1024 * 1024):
+            check_cancelled()
+            digest.update(chunk)
+            written += len(chunk)
+            if written > info.st_size:
+                raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
+            view = memoryview(chunk)
+            while view:
+                size = os.write(out_fd, view)
+                if size <= 0:
+                    raise HistoryImportError('IO_ERROR', 'Incomplete instance file copy.')
+                view = view[size:]
+        os.lseek(fd, 0, os.SEEK_SET)
+        verified = hashlib.sha256()
+        while chunk := os.read(fd, 1024 * 1024):
+            check_cancelled()
+            verified.update(chunk)
+        if (written != info.st_size or digest.digest() != verified.digest()
+                or _file_version(os.fstat(fd)) != _file_version(info)
+                or _file_version(_child_stat(path, parent_fd)) != _file_version(info)):
+            raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
+        os.fsync(out_fd)
+
+
+def _upgrade_tree(source, destination=None, links=None, from_backup=False, *, include_forensics=True):
     total = 0
-    for root, dirs, files in os.walk(home, followlinks=False):
-        if Path(root) == home_path:
-            for skipped in ('browser-profile', 'cache', 'tools', 'installs'):
-                if skipped in dirs:
-                    dirs.remove(skipped)
-        for name in dirs:
-            safe_directory(Path(root) / name)
-        for name in files:
-            info = upgrade_accounted_file(home, Path(root) / name)
-            if info:
-                total += info[2]
-    return total
+    database_bytes = 0
+    count = 0
+    names = []
+    source = Path(source)
+    if destination is not None:
+        private_dir(destination)
+
+    def visit(relative, parent_fd, info, *, omitted=False):
+        nonlocal total, database_bytes, count
+        path = source / relative
+        parts = _profile_parts(relative)
+        root = len(parts) == 1
+        name = relative.name
+        target = destination / relative if destination is not None and not omitted else None
+        if len(relative.parts) > 64:
+            raise HistoryImportError('SIZE_LIMIT', 'Instance tree too deep.')
+        count += 1
+        if count > 100001:
+            raise HistoryImportError('SIZE_LIMIT', 'Too many instance files.')
+        if root and name in _TRANSIENT_DIRS | _PROCESS_FILES:
+            if not from_backup:
+                return
+            omitted = True
+            target = None
+
+        forensic = relative.parts == ('logs', 'runtime-forensics.jsonl')
+        logs = parts == ('logs',)
+        if logs and not from_backup and (not include_forensics or relative.parts != ('logs',)):
+            return
+        if logs and os.name != 'nt' and destination is not None and not getattr(os, 'O_NOFOLLOW', 0):
+            return
+        # Historical direct live-copy callers skip unavailable optional logs.
+        # Preflight and backup verification still validate every retained slot.
+        if (destination is not None and not from_backup and (forensic or logs)
+                and (windows_reparse(info) or stat.S_ISLNK(info.st_mode))):
+            return
+        ecosystem = _is_ecosystem_entry(parts) and not from_backup
+        if (stat.S_ISLNK(info.st_mode) or windows_reparse(info)) and ecosystem:
+            if links is not None:
+                try:
+                    text = os.readlink(path if parent_fd is None else name, dir_fd=parent_fd)
+                except OSError:
+                    # Windows providers can expose opaque reparse data without
+                    # a portable link target. Never open the entry to find it.
+                    if windows_reparse(info):
+                        return
+                    raise
+                if _file_version(_child_stat(path, parent_fd)) != _file_version(info):
+                    raise HistoryImportError('SOURCE_BUSY', 'Instance link changed during copying.')
+                directory = bool(getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_DIRECTORY)
+                links.append((relative, text, directory))
+            return
+        if windows_reparse(info) or stat.S_ISLNK(info.st_mode):
+            raise _unsafe_entry(relative)
+        if name == 'state.db' and not root and not omitted:
+            raise HistoryImportError('UNSUPPORTED_SCHEMA',
+                                     'Unexpected nested instance database: ' + relative.as_posix())
+        if root and name in _STRICT_FILES and not stat.S_ISREG(info.st_mode):
+            raise _unsafe_entry(relative)
+        if ((root and name in _STRICT_DIRS) or (len(relative.parts) == 2 and relative.parts[0] == 'profiles')
+                or logs) and not stat.S_ISDIR(info.st_mode):
+            raise _unsafe_entry(relative)
+        if forensic and not stat.S_ISREG(info.st_mode):
+            raise _unsafe_entry(relative)
+        if stat.S_ISSOCK(info.st_mode) and not from_backup:
+            return
+        if _control_socket(parts) and not stat.S_ISREG(info.st_mode):
+            raise _unsafe_entry(relative)
+        if stat.S_ISDIR(info.st_mode):
+            if target is not None and not logs:
+                private_dir(target)
+            with _tree_directory(path, relative, info, parent_fd) as fd:
+                if logs and not from_backup:
+                    children = ['runtime-forensics.jsonl']
+                else:
+                    children = os.listdir(path if fd is None else fd)
+                for child in children:
+                    child_path = path / child
+                    try:
+                        child_info = _child_stat(child_path, fd)
+                    except FileNotFoundError:
+                        if logs:
+                            continue
+                        raise HistoryImportError('SOURCE_BUSY', 'Instance changed during traversal.') from None
+                    child_omitted = omitted or (logs and (child != 'runtime-forensics.jsonl'
+                                                           or relative.parts != ('logs',)))
+                    visit(relative / child, fd, child_info, omitted=child_omitted)
+                if target is not None and (not logs or target.exists()):
+                    fsync_directory(target)
+            return
+        if not stat.S_ISREG(info.st_mode) or (info.st_nlink != 1 and not (
+                ecosystem and _linkable_ecosystem_file(parts))):
+            raise _unsafe_entry(relative)
+        if omitted or (root and name in BACKUP_MARKERS) or relative.parts == (LEGACY_COMPAT_MARKER,):
+            return
+        if root and name in _STATE_DB_FILES:
+            database_bytes += info.st_size
+            if name == 'state.db':
+                names.append(str(relative))
+            return
+        total += info.st_size
+        if total > 10 * 1024**3:
+            raise HistoryImportError('SIZE_LIMIT', 'Instance copy exceeds limit.')
+        names.append(str(relative))
+        if target is not None:
+            if forensic:
+                private_dir(target.parent)
+            _copy_open_file(path, parent_fd, info, target)
+
+    visit(Path(), None, source.lstat())
+    return total + database_bytes, names
+
+
+def upgrade_copy(source, destination, preserved_symlinks=None, *, from_backup=False):
+    _upgrade_tree(source, destination, preserved_symlinks, from_backup)
+
+
+def restore_ecosystem_links(stage, links):
+    """Recreate opaque link text only after all stage data has been written."""
+    for relative, text, directory in links:
+        relative = Path(relative)
+        if (relative.is_absolute() or relative.anchor or '..' in relative.parts
+                or not _is_ecosystem_entry(_profile_parts(relative))):
+            raise _unsafe_entry(relative)
+        with ExitStack() as held:
+            parent = Path(stage)
+            fd = held.enter_context(_tree_directory(parent, Path(), parent.lstat()))
+            for part in relative.parent.parts:
+                parent = parent / part
+                fd = held.enter_context(_tree_directory(parent, parent.relative_to(stage),
+                                                        _child_stat(parent, fd), fd))
+            try:
+                os.symlink(text, relative.name if fd is not None else parent / relative.name,
+                           target_is_directory=directory, dir_fd=fd)
+            except OSError:
+                # Rebuilding external references is best-effort. Parent checks
+                # above remain mandatory, and symlink() never replaces an entry.
+                continue
+            if fd is not None:
+                os.fsync(fd)
+
+
+def upgrade_accounted_file(home, entry, *, require_offline=False):
+    try:
+        info = entry.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISSOCK(info.st_mode) and not require_offline:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or windows_reparse(info):
+        raise _unsafe_entry(entry.relative_to(home))
+    return _file_version(info)
+
+
+def validate_fast_paths(home, profile_dir, *, require_offline=False):
+    """Bound compatibility work to known instance slots and the gateway state directory."""
+    relative = profile_dir.relative_to(home)
+    upgrade_accounted_file(home, profile_dir / 'gateway.sock', require_offline=require_offline)
+    for name in sorted(_STRICT_FILES | _STRICT_DIRS):
+        path = profile_dir / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if name in _STRICT_DIRS:
+            if not stat.S_ISDIR(info.st_mode) or windows_reparse(info):
+                raise _unsafe_entry(relative / name)
+        else:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or windows_reparse(info):
+                raise _unsafe_entry(relative / name)
+    state = profile_dir / 'state'
+    if state.exists():
+        with _tree_directory(state, relative / 'state', state.lstat()) as fd:
+            for name in os.listdir(state if fd is None else fd):
+                if _control_socket(('state', name)):
+                    try:
+                        info = _child_stat(state / name, fd)
+                    except FileNotFoundError:
+                        continue
+                    if require_offline or not stat.S_ISSOCK(info.st_mode):
+                        raise _unsafe_entry(relative / 'state' / name)
+
+
+def upgrade_size(home, *, from_backup=False, include_forensics=False):
+    return _upgrade_tree(home, from_backup=from_backup, include_forensics=include_forensics)[0]
 
 
 def tree_bytes(path):
@@ -335,7 +515,7 @@ def windows_upgrade_backup_root(backups):
 
 
 def metadata_bytes_bound(previous_record, manifest_paths):
-    """Proven upper bound for the generated .newcc-backup.json.
+    """Proven upper bound for the generated backup marker.
 
     Fixed header allowance covers formatVersion/id/createdAt/schema/pinned/
     files framing and separators; identity is measured exactly via json.dumps
@@ -347,31 +527,8 @@ def metadata_bytes_bound(previous_record, manifest_paths):
 
 
 def upgrade_incoming_bound(home, previous_record):
-    """Upper bound for the backup upgrade_copy(home) will produce.
-
-    Counts home's regular files with upgrade_size semantics (cache/ and other
-    logs/ files are counted although the copy excludes them: conservative;
-    logs/runtime-forensics.jsonl is actually copied and is also counted) plus
-    the bound for
-    the generated metadata manifest. The recovered state.db only recombines
-    bytes already counted here (state.db + WAL + journal), so no extra DB
-    slack is needed.
-    """
-    home_path = Path(home)
-    total = 0
-    names = ['state.db']
-    for root, dirs, files in os.walk(home, followlinks=False):
-        if Path(root) == home_path:
-            for skipped in ('browser-profile', 'cache', 'tools', 'installs'):
-                if skipped in dirs:
-                    dirs.remove(skipped)
-        for name in dirs:
-            safe_directory(Path(root) / name)
-        for name in files:
-            info = upgrade_accounted_file(home, Path(root) / name)
-            if info:
-                total += info[2]
-                names.append(os.path.relpath(os.path.join(root, name), home))
+    """Charge the same payload as the copy, plus the generated digest manifest."""
+    total, names = _upgrade_tree(home)
     return total + metadata_bytes_bound(previous_record, names)
 
 
@@ -414,13 +571,13 @@ def windows_delete_backup(backups, backup_id, expected_identity):
     mark.restype = wintypes.BOOL
     delete = ctypes.c_ubyte(1)
     snapshot_dir = backups / ('upgrade-' + backup_id)
-    metadata = snapshot_dir / '.newcc-backup.json'
+    metadata = None
     postorder = []
     count = 0
 
     with ExitStack() as held:
         def prepare(entry, directory, depth):
-            nonlocal count
+            nonlocal count, metadata
             count += 1
             if count > 100001 or depth > 64:
                 raise HistoryImportError('SIZE_LIMIT', 'Backup tree exceeds the removal limit.')
@@ -440,8 +597,13 @@ def windows_delete_backup(backups, backup_id, expected_identity):
                 if (not isinstance(protection, dict) or protection.get('formatVersion') != 1
                         or protection.get('id') != backup_id or protection.get('pinned') is not False):
                     raise HistoryImportError('UNSAFE_PATH', 'Backup protection changed.')
-            if entry == snapshot_dir and (info.st_dev, info.st_ino) != expected_identity:
-                raise HistoryImportError('UNSAFE_PATH', 'Backup directory was replaced.')
+            if entry == snapshot_dir:
+                if (info.st_dev, info.st_ino) != expected_identity:
+                    raise HistoryImportError('UNSAFE_PATH', 'Backup directory was replaced.')
+                name, _ = _find_marker(snapshot_dir, BACKUP_MARKERS, None)
+                if name is None:
+                    raise HistoryImportError('UNSAFE_PATH', 'Backup metadata is missing.')
+                metadata = snapshot_dir / name
             if directory:
                 for child in entry.iterdir():
                     child_info = child.lstat()
@@ -454,8 +616,6 @@ def windows_delete_backup(backups, backup_id, expected_identity):
             postorder.append((entry, handle, release))
 
         try:
-            if regular_file(metadata) is None:
-                return False
             prepare(snapshot_dir, True, 0)
             if not any(entry == metadata for entry, _, _ in postorder):
                 return False
@@ -526,12 +686,9 @@ def delete_backup(root_fd, root_identity, backup_id, expected_identity):
             return False
         # Re-read protection metadata from the snapshot itself: a replacement
         # that flipped pinned or changed the id must never be deleted.
-        meta_fd = os.open('.newcc-backup.json',
-                          os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0),
-                          dir_fd=snap_fd)
-        with os.fdopen(meta_fd, 'rb') as handle:
-            data = json.loads(handle.read())
-        if not isinstance(data, dict) or data.get('id') != backup_id or data.get('pinned'):
+        _, _, data = _read_marker(None, BACKUP_MARKERS, snap_fd)
+        if (not isinstance(data, dict) or data.get('formatVersion') != 1
+                or data.get('id') != backup_id or data.get('pinned') is not False):
             return False
         # Delete the validated inode's contents through that same fd.
         _remove_tree_fd(snap_fd)
@@ -608,7 +765,7 @@ def delete_backup(root_fd, root_identity, backup_id, expected_identity):
                     os.close(parent_fd)
                 except OSError:
                     pass
-    except (OSError, ValueError):
+    except (OSError, ValueError, HistoryImportError):
         return False
     finally:
         if snap_fd >= 0:
@@ -634,13 +791,10 @@ def upgrade_available(backups):
         if not entry.name.startswith('upgrade-'):
             continue  # Stage 2 activation backups are never pruned by this policy.
         safe_directory(entry)
-        metadata = entry / '.newcc-backup.json'
-        if metadata.exists():
-            regular_file(metadata)
-            data = json.loads(metadata.read_text())
-            if data.get('formatVersion') == 1 and data.get('id') == entry.name[8:]:
-                data['bytes'] = tree_bytes(entry)
-                available.append(data)
+        name, data = read_marker(entry, *BACKUP_MARKERS)
+        if name is not None and data.get('formatVersion') == 1 and data.get('id') == entry.name[8:]:
+            data['bytes'] = tree_bytes(entry)
+            available.append(data)
     available.sort(key=lambda item: item['createdAt'], reverse=True)
     return available
 
@@ -682,10 +836,9 @@ def _backup_list_best_effort(backups):
             if not entry.name.startswith('upgrade-'):
                 continue
             safe_directory(entry)
-            metadata = entry / '.newcc-backup.json'
-            if metadata.exists():
-                regular_file(metadata)
-                item = _backup_entry_from_metadata(json.loads(metadata.read_text()), entry)
+            name, data = read_marker(entry, *BACKUP_MARKERS)
+            if name is not None:
+                item = _backup_entry_from_metadata(data, entry)
                 if item is not None:
                     available.append(item)
         except (OSError, ValueError, TypeError, HistoryImportError):
@@ -725,25 +878,19 @@ def pin_refresh_report(backups, written):
 
 def windows_pin_backup(backups, name, backup_id, pinned):
     snapshot_dir = backups / name
-    metadata = snapshot_dir / '.newcc-backup.json'
     if not os.path.lexists(snapshot_dir):
         raise HistoryImportError('SOURCE_MISSING', '没有找到备份。')
     with windows_locked_directories(snapshot_dir):
-        expected = regular_file(metadata)
-        if expected is None:
+        try:
+            marker, expected, data = _read_marker(snapshot_dir, BACKUP_MARKERS, None)
+        except ValueError:
+            raise HistoryImportError('INVALID_DATABASE', '备份元数据无效。') from None
+        if marker is None:
             raise HistoryImportError('SOURCE_MISSING', '没有找到备份。')
-        with open_digest_source(metadata) as handle:
-            info = os.fstat(handle.fileno())
-            if (info.st_nlink != 1
-                    or (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != expected[:4]):
-                raise HistoryImportError('UNSAFE_PATH', '备份元数据在校验期间被替换。')
-            try:
-                data = json.load(handle)
-            except ValueError:
-                raise HistoryImportError('INVALID_DATABASE', '备份元数据无效。') from None
+        metadata = snapshot_dir / marker
         if not isinstance(data, dict) or data.get('formatVersion') != 1 or data.get('id') != backup_id:
             raise HistoryImportError('INVALID_DATABASE', '备份元数据无效。')
-        if regular_file(metadata) != expected:
+        if _find_marker(snapshot_dir, BACKUP_MARKERS, None) != (marker, expected):
             raise HistoryImportError('UNSAFE_PATH', '备份元数据在校验期间被替换。')
         data['pinned'] = pinned
         try:
@@ -766,7 +913,6 @@ def upgrade_pin(backups, request):
     creation, no upgrade work. Requires the caller to hold the maintenance
     lock, so it cannot race delete_backup's metadata check.
     """
-    import errno
     if not isinstance(request, dict) or type(request.get('id')) is not str \
             or type(request.get('pinned')) is not bool:
         raise HistoryImportError('INVALID_DATABASE', 'Invalid pin request.')
@@ -794,48 +940,46 @@ def upgrade_pin(backups, request):
             opened = os.fstat(snap_fd)
             if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
                 raise HistoryImportError('UNSAFE_PATH', '备份在校验期间被替换。')
-            meta_flags = (os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
-                          | getattr(os, 'O_CLOEXEC', 0))
             try:
-                meta_fd = os.open('.newcc-backup.json', meta_flags, dir_fd=snap_fd)
-            except OSError as error:
-                if error.errno == errno.ENOENT:
-                    raise HistoryImportError('SOURCE_MISSING', '没有找到备份。') from None
-                # Symlinked or otherwise unfollowable metadata is never trusted.
+                marker, expected, data = _read_marker(None, BACKUP_MARKERS, snap_fd)
+            except OSError:
                 raise HistoryImportError('UNSAFE_PATH', '备份元数据无法安全打开。') from None
-            with os.fdopen(meta_fd, 'rb') as handle:
-                try:
-                    data = json.loads(handle.read())
-                except ValueError:
-                    raise HistoryImportError('INVALID_DATABASE', '备份元数据无效。') from None
+            except ValueError:
+                raise HistoryImportError('INVALID_DATABASE', '备份元数据无效。') from None
+            if marker is None:
+                raise HistoryImportError('SOURCE_MISSING', '没有找到备份。')
             if (not isinstance(data, dict) or data.get('formatVersion') != 1
                     or data.get('id') != backup_id):
                 raise HistoryImportError('INVALID_DATABASE', '备份元数据无效。')
             data['pinned'] = request['pinned']
-            temporary = '.newcc-backup.json.' + uuid.uuid4().hex + '.tmp'
-            replaced = False
+            temporary = marker + '.' + uuid.uuid4().hex + '.tmp'
+            remove_temporary = False
             try:
                 fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600,
                              dir_fd=snap_fd)
+                remove_temporary = True
                 with os.fdopen(fd, 'w') as output:
                     json.dump(data, output)
                     output.flush()
                     os.fsync(output.fileno())
-                os.replace(temporary, '.newcc-backup.json',
+                if _find_marker(None, BACKUP_MARKERS, snap_fd) != (marker, expected):
+                    raise HistoryImportError('UNSAFE_PATH', '备份元数据在校验期间被替换。')
+                os.replace(temporary, marker,
                            src_dir_fd=snap_fd, dst_dir_fd=snap_fd)
-                replaced = True
+                remove_temporary = False
                 try:
                     os.fsync(snap_fd)
                 except OSError:
                     # Pin is already visible; do not report "nothing changed".
                     pass
             except OSError:
-                if not replaced:
+                raise HistoryImportError('UNSAFE_PATH', '备份元数据无法安全写入。') from None
+            finally:
+                if remove_temporary:
                     try:
                         os.unlink(temporary, dir_fd=snap_fd)
                     except OSError:
                         pass
-                    raise HistoryImportError('UNSAFE_PATH', '备份元数据无法安全写入。') from None
         finally:
             os.close(snap_fd)
     return pin_refresh_report(backups, data)
@@ -866,16 +1010,15 @@ def upgrade_cache_report(control, backups, identity, report):
         summaries = []
         for item in report['backups']:
             summary = {key: item[key] for key in ('id', 'createdAt', 'schema', 'pinned')}
-            metadata = backups / ('upgrade-' + item['id']) / '.newcc-backup.json'
-            version = regular_file(metadata)
-            if version is None:
-                return
-            written = json.loads(metadata.read_text())
-            if (any(written.get(key) != value for key, value in summary.items())
-                    or regular_file(metadata) != version):
+            snapshot = backups / ('upgrade-' + item['id'])
+            with marker_directory(snapshot) as (fd, _):
+                marker, version, written = _read_marker(snapshot, BACKUP_MARKERS, fd)
+            if marker is None or not isinstance(written, dict) or any(
+                    written.get(key) != value for key, value in summary.items()):
                 return
             if 'bytes' in item:
                 summary['bytes'] = item['bytes']
+            summary['metadataName'] = marker
             summary['metadataVersion'] = version
             summaries.append(summary)
         if upgrade_backup_directory_version(backups) == directory:
@@ -896,10 +1039,15 @@ def upgrade_cached_backups(control, backups, identity):
         if not backups.exists():
             return []
         cache_path = control / 'upgrade-summary.json'
-        if regular_file(cache_path) is None:
+        _, cached = read_marker(control, cache_path.name)
+        if not isinstance(cached, dict):
             return None
-        cached = json.loads(cache_path.read_text())
-        if (cached['identity'] != identity
+        # A desktop-only update changes no snapshot contents. Reuse the compact
+        # listing after checking the engine identity and each selected inode.
+        cached_identity = cached['identity']
+        if (not isinstance(cached_identity, dict)
+                or {k: v for k, v in cached_identity.items() if k != 'appVersion'}
+                != {k: v for k, v in identity.items() if k != 'appVersion'}
                 or cached['directory'] != upgrade_backup_directory_version(backups)):
             return None
         available = []
@@ -908,8 +1056,11 @@ def upgrade_cached_backups(control, backups, identity):
             if (type(backup_id) is not str or '/' in backup_id or '\\' in backup_id
                     or type(item['pinned']) is not bool):
                 return None
-            version = regular_file(backups / ('upgrade-' + backup_id) / '.newcc-backup.json')
-            if version is None or list(version) != item['metadataVersion']:
+            snapshot = backups / ('upgrade-' + backup_id)
+            with marker_directory(snapshot) as (fd, _):
+                marker, version = _find_marker(snapshot, BACKUP_MARKERS, fd)
+            if (version is None or marker != item.get('metadataName', LEGACY_BACKUP_MARKER)
+                    or list(version) != item['metadataVersion']):
                 return None
             summary = {key: item[key] for key in ('id', 'createdAt', 'schema', 'pinned')}
             if 'bytes' in item:
@@ -953,6 +1104,67 @@ def upgrade_database_compatible(home, schema):
         return False
     return (compatible and regular_file(database) == before
             and [regular_file(sidecar) for sidecar in sidecars] == sidecar_versions)
+
+
+def database_homes(home):
+    homes = [home]
+    profiles = home / 'profiles'
+    if os.path.lexists(profiles):
+        def check_directory(directory):
+            try:
+                safe_directory(directory)
+            except HistoryImportError as error:
+                if error.code == 'UNSAFE_PATH':
+                    raise _unsafe_entry(directory.relative_to(home)) from None
+                raise
+        check_directory(profiles)
+        for profile in sorted(profiles.iterdir()):
+            check_directory(profile)
+            homes.append(profile)
+    return homes
+
+
+@contextmanager
+def database_directory(home, directory):
+    """Anchor DB and sidecar reads beneath the verified home/profile chain."""
+    relative = directory.relative_to(home)
+    with ExitStack() as handles:
+        parent = home
+        fd = handles.enter_context(_tree_directory(home, Path(), home.lstat()))
+        for part in relative.parts:
+            parent = parent / part
+            info = _child_stat(parent, fd)
+            fd = handles.enter_context(_tree_directory(parent, parent.relative_to(home), info, fd))
+        yield fd
+
+
+def copy_database_snapshots(snapshots, destination):
+    for relative, (snap, _) in snapshots.items():
+        if snap:
+            target = destination / relative / 'state.db'
+            file_digest(snap, target)
+            fsync_file(target)
+            fsync_directory(target.parent)
+
+
+def migrate_database(database, expected, programs):
+    from oria_core_state import SessionDB
+    def row_counts(conn):
+        return [conn.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
+                for table in ('sessions', 'messages')]
+    with closing(ro_connect(database)) as conn:
+        counts = row_counts(conn)
+    SessionDB(database).close()
+    with closing(sqlite3.connect(database)) as conn:
+        if conn.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0] != 0:
+            raise HistoryImportError('INSTANCE_BUSY', 'Candidate checkpoint did not complete.')
+        if conn.execute('PRAGMA journal_mode=DELETE').fetchone()[0].lower() != 'delete':
+            raise HistoryImportError('INVALID_DATABASE', 'Could not finalize candidate journal mode.')
+        integrity(conn)
+        if counts != row_counts(conn):
+            raise HistoryImportError('INVALID_DATABASE', 'Migration changed history counts.')
+    probe(database, expected, programs)
+    fsync_file(database)
 
 
 def upgrade_run(options):
@@ -1021,11 +1233,9 @@ def upgrade_run(options):
     if options.get('listOnly'):
         available = upgrade_available(backups) if backups.exists() else []
         return report(available, backupBytes=backup_total_bytes(backups) if backups.exists() else 0)
-    record_path = home / '.newcc-compatibility.json'
-    previous_record = None
-    if record_path.exists() and not options.get('restoreId'):
-        regular_file(record_path)
-        previous_record = json.loads(record_path.read_text())
+    marker_name, previous_record = (None, None) if options.get('restoreId') else read_marker(
+        home, COMPAT_MARKER, LEGACY_COMPAT_MARKER)
+    if marker_name is not None:
         if (previous_record.get('protocol') != 1
                 or previous_record.get('schema', SCHEMA_VERSION + 1) > SCHEMA_VERSION
                 or type(previous_record.get('ftsStorageVersion')) is not int
@@ -1035,35 +1245,54 @@ def upgrade_run(options):
     cap = options.get('backupCapBytes', 20 * 1024**3)
     if type(cap) is not int or cap < 1:
         raise HistoryImportError('SIZE_LIMIT', 'Invalid backup capacity cap.')
-    if (not recovering and not requested and not options.get('checkOnly') and not options.get('planOnly')
-            and previous_record and all(previous_record.get(key) == record[key]
-                                       for key in ('protocol', 'version', 'commit', 'appVersion', 'schema', 'ftsStorageVersion'))
-            and upgrade_database_compatible(home, SCHEMA_VERSION)):
-        # Keep the known process-control path's existing special-file guard
-        # without traversing the instance: sockets are allowed, links are not.
-        upgrade_accounted_file(home, home / 'gateway.sock')
+    identity_matches = previous_record is not None and all(
+        previous_record.get(key) == record[key]
+        for key in ('protocol', 'version', 'commit', 'schema', 'ftsStorageVersion'))
+    shell_only = (identity_matches and not recovering and not requested
+                  and not options.get('checkOnly') and not options.get('planOnly'))
+    homes = [] if requested else database_homes(home)
+
+    def finish_compatible():
+        if (previous_record != record or marker_name != COMPAT_MARKER
+                or os.path.lexists(home / LEGACY_COMPAT_MARKER)):
+            write_compatibility_marker(home, record)
+        adopt_initialized_marker(home)
         available = upgrade_cached_backups(control, backups, record)
         if available is not None:
             return upgrade_report(available, capBytes=cap, deletionPlan=[])
-        available = upgrade_available(backups)
-        return report(available, backupBytes=backup_total_bytes(backups), capBytes=cap, deletionPlan=[])
-    available = upgrade_available(backups) if backups.exists() else []
-    # Check space before copying DB or instance files; no core opener has run on home.
-    required = upgrade_size(home) * 4 + 32 * 1024**2
-    if shutil.disk_usage(home.parent).free < required:
-        raise HistoryImportError('INSUFFICIENT_SPACE', '备份空间不足，未升级或修改实例。请释放空间后重试。')
+        available = upgrade_available(backups) if backups.exists() else []
+        return report(available, backupBytes=backup_total_bytes(backups) if backups.exists() else 0,
+                      capBytes=cap, deletionPlan=[])
+
+    def check_tree_space():
+        required = upgrade_size(home, include_forensics=True) * 4 + 32 * 1024**2
+        if shutil.disk_usage(home.parent).free < required:
+            raise HistoryImportError('INSUFFICIENT_SPACE', '备份空间不足，未升级或修改实例。请释放空间后重试。')
+
+    if shell_only:
+        for directory in homes:
+            validate_fast_paths(home, directory)
+        if all(upgrade_database_compatible(directory, SCHEMA_VERSION) for directory in homes):
+            return finish_compatible()
+    else:
+        check_tree_space()
     with staging_directory(home.parent, []) as work:
         baseline = SessionDB(work / 'baseline.db')
         try:
             expected, programs = bundled_schema(baseline)
         finally:
             baseline.close()
-        def checked_snapshot(src):
-            if not (src / 'state.db').exists():
-                if any(Path(str(src / 'state.db') + suffix).exists() for suffix in ('-wal', '-shm', '-journal')):
+        def checked_snapshot(base, src):
+            with database_directory(base, src) as fd:
+                return snapshot_from_directory(src, fd)
+
+        def snapshot_from_directory(src, fd):
+            sidecars = [regular_file(src / ('state.db' + suffix), dir_fd=fd) for suffix in ('-wal', '-shm', '-journal')]
+            if regular_file(src / 'state.db', dir_fd=fd) is None:
+                if any(sidecars):
                     raise HistoryImportError('INVALID_DATABASE', '数据库主文件缺失，保留 sidecar 并停止升级。')
                 return None, 0
-            snap = snapshot(src / 'state.db', work)
+            snap = snapshot(src / 'state.db', work, dir_fd=fd)
             with closing(ro_connect(snap)) as conn:
                 try:
                     rows = conn.execute('SELECT version FROM schema_version').fetchall()
@@ -1075,6 +1304,20 @@ def upgrade_run(options):
                     raise HistoryImportError('UNSUPPORTED_SCHEMA', '无法识别实例数据库，请使用匹配版本进行离线检查。') from None
             version = probe(snap, expected, programs)
             return snap, version
+        if not requested:
+            snapshots = {directory.relative_to(home): checked_snapshot(home, directory) for directory in homes}
+            current = True
+            for snap, schema in snapshots.values():
+                if snap:
+                    with closing(ro_connect(snap)) as conn:
+                        storage = (conn.execute("SELECT value FROM state_meta WHERE key='fts_storage_version'").fetchone()
+                                   if schema == SCHEMA_VERSION and 'state_meta' in schema_shape(conn) else None)
+                    current = current and schema == SCHEMA_VERSION and bool(storage and str(storage[0]) == '3')
+            if shell_only:
+                if current:
+                    return finish_compatible()
+                check_tree_space()
+        available = upgrade_available(backups) if backups.exists() else []
         if requested:
             try:
                 canonical_restore = str(uuid.UUID(requested)) == requested
@@ -1086,16 +1329,17 @@ def upgrade_run(options):
             if not selected:
                 raise HistoryImportError('SOURCE_MISSING', '没有找到备份。')
             source = backups / ('upgrade-' + requested)
-            if shutil.disk_usage(home.parent).free < upgrade_size(source) * 4 + 32 * 1024**2:
+            restore_space = upgrade_size(source, from_backup=True) * 4 + 32 * 1024**2
+            if shutil.disk_usage(home.parent).free < restore_space:
                 raise HistoryImportError('INSUFFICIENT_SPACE', '恢复空间不足。')
             manifest = selected.get('files')
             actual_files = {str(file.relative_to(source)) for file in source.rglob('*')
-                            if not file.is_dir() and file != source / '.newcc-backup.json'}
+                            if not file.is_dir() and file not in (source / BACKUP_MARKER, source / LEGACY_BACKUP_MARKER)}
             # Backups contain a clean DB snapshot. Never consume unverified WAL/journal
             # or copy additional configuration that was not part of the committed backup.
             if (not isinstance(manifest, dict) or not manifest
                     or actual_files != set(manifest)
-                    or any(name in actual_files for name in ('state.db-wal', 'state.db-shm', 'state.db-journal'))):
+                    or any(Path(name).name in ('state.db-wal', 'state.db-shm', 'state.db-journal') for name in actual_files)):
                 raise HistoryImportError('INVALID_DATABASE', '备份文件与完整性清单不一致，当前实例未修改。')
             for relative, digest in manifest.items():
                 candidate = source / relative
@@ -1105,60 +1349,40 @@ def upgrade_run(options):
                 regular_file(candidate)
                 if file_digest(candidate) != digest:
                     raise HistoryImportError('INVALID_DATABASE', '备份文件校验失败，当前实例未修改。')
-            if not selected.get('files'):
-                raise HistoryImportError('INVALID_DATABASE', '备份缺少完整性清单。')
-            snap, version = checked_snapshot(source)
+            snapshots = {directory.relative_to(source): checked_snapshot(source, directory) for directory in database_homes(source)}
+            version = snapshots[Path('.')][1]
             # The original may be explicitly configured on another volume. Recovered
             # homes always belong to the desktop's selectable userData siblings.
-            if shutil.disk_usage(control.parent).free < upgrade_size(source) * 4 + 32 * 1024**2:
+            if shutil.disk_usage(control.parent).free < restore_space:
                 raise HistoryImportError('INSUFFICIENT_SPACE', '恢复空间不足。')
             recovered = control.parent / ('oria-core-recovered-' + str(uuid.uuid4()))
-            upgrade_copy(source, recovered)
-            if snap:
-                file_digest(snap, recovered / 'state.db')
-                fsync_file(recovered / 'state.db')
-            upgrade_json(recovered / '.newcc-recovery.json', {'backupId': requested, 'createdAt': time.time(), 'schema': version})
+            upgrade_copy(source, recovered, from_backup=True)
+            copy_database_snapshots(snapshots, recovered)
+            if COMPAT_MARKER not in manifest and LEGACY_COMPAT_MARKER in manifest:
+                _, legacy_record = read_marker(source, LEGACY_COMPAT_MARKER)
+                write_compatibility_marker(recovered, legacy_record)
+            adopt_initialized_marker(recovered)
+            upgrade_json(recovered / RECOVERY_MARKER, {'backupId': requested, 'createdAt': time.time(), 'schema': version})
             fsync_directory(recovered.parent)
             return report(available, recoveredName=recovered.name)
-        snap, version = checked_snapshot(home)
+        version = snapshots[Path('.')][1]
         if options.get('checkOnly'):
             return report(available)
-        if os.name == 'nt':
-            record = {'protocol': 1, **identity, 'schema': SCHEMA_VERSION, 'ftsStorageVersion': 3}
-            compatible = previous_record and all(
-                previous_record.get(key) == record[key]
-                for key in ('protocol', 'commit', 'version', 'schema', 'ftsStorageVersion')
-            ) and version in (0, SCHEMA_VERSION)
-            # Fresh initialization writes only this marker. Anything else goes
-            # through the existing upgrade path, including imported instances.
-            marker = home / '.newcc-initialized.json'
-            fresh = (
-                version == 0 and previous_record is None and not record_path.is_symlink()
-                and {entry.name for entry in home.iterdir()} == {marker.name}
-                and regular_file(marker)
-            )
-            if fresh:
-                initialization = json.loads(marker.read_text(encoding='utf-8'))
-                fresh = (initialization.get('mode') == 'fresh'
-                         and initialization.get('formatVersion') == 1)
-            if compatible or fresh:
-                if previous_record != record and not options.get('planOnly'):
-                    upgrade_json(record_path, record)
-                return report(available, backupBytes=backup_total_bytes(backups) if backups.exists() else 0,
-                                      capBytes=cap, deletionPlan=[])
+        fresh = False
+        if os.name == 'nt' and previous_record is None and len(homes) == 1 and not version:
+            name, initialization = read_marker(home, INIT_MARKER, LEGACY_INIT_MARKER)
+            fresh = (name and {entry.name for entry in home.iterdir()} == {name}
+                     and initialization.get('mode') == 'fresh' and initialization.get('formatVersion') == 1)
+        if (identity_matches and current) or fresh:
+            if not options.get('planOnly'):
+                return finish_compatible()
+            return report(available, backupBytes=backup_total_bytes(backups) if backups.exists() else 0,
+                          capBytes=cap, deletionPlan=[])
+        if not options.get('planOnly'):
+            for directory in homes:
+                validate_fast_paths(home, directory, require_offline=True)
         if not backups.exists():
-            # Same decision order as the existing-backups branch: no-op
-            # (already compatible) returns before the incoming cap check,
-            # so a missing backups/ directory cannot change a no-op into
-            # INSUFFICIENT_SPACE. Refuse before creating the directories
-            # only when a real snapshot would be needed and does not fit.
             incoming = upgrade_incoming_bound(home, previous_record)
-            record = {'protocol': 1, **identity, 'schema': SCHEMA_VERSION, 'ftsStorageVersion': 3}
-            if previous_record and all(previous_record.get(key) == record[key]
-                                       for key in ('protocol', 'commit', 'version', 'schema', 'ftsStorageVersion')) and version in (0, SCHEMA_VERSION):
-                if previous_record != record and not options.get('planOnly'):
-                    upgrade_json(record_path, record)
-                return report(available, backupBytes=0, capBytes=cap, deletionPlan=[])
             if incoming > cap:
                 raise HistoryImportError('INSUFFICIENT_SPACE',
                     '升级备份总容量超过上限（默认 20 GiB；当前上限 ' + str(cap) + ' 字节），'
@@ -1172,7 +1396,7 @@ def upgrade_run(options):
         with guard(backups) as (root_fd, root_identity):
             # Budget the pending backup as the newest snapshot: upgrade_size
             # semantics plus a proven upper bound for the generated
-            # .newcc-backup.json (see upgrade_incoming_bound).
+            # .oria-backup.json (see upgrade_incoming_bound).
             incoming = upgrade_incoming_bound(home, previous_record)
             total_bytes = backup_total_bytes(backups)
             supported = os.name == 'nt' or (root_fd is not None and pruning_supported())
@@ -1210,17 +1434,6 @@ def upgrade_run(options):
                 + [{'id': '<incoming>', 'createdAt': float('inf'), 'pinned': False, 'bytes': 0}],
                 cap, incoming, fixed_bytes)
             planned = [backup_id for backup_id in planned if backup_id != '<incoming>']
-            record = {'protocol': 1, **identity, 'schema': SCHEMA_VERSION, 'ftsStorageVersion': 3}
-            if previous_record and all(previous_record.get(key) == record[key]
-                                       for key in ('protocol', 'commit', 'version', 'schema', 'ftsStorageVersion')) and version in (0, SCHEMA_VERSION):
-                if previous_record != record and not options.get('planOnly'):
-                    # planOnly never mutates the active home, not even the
-                    # compatibility record on an app-shell-only change.
-                    upgrade_json(record_path, record)
-                # planOnly shares the real run's decisions: a no-op run deletes
-                # nothing, so its plan is empty.
-                return report(available, backupBytes=total_bytes, capBytes=cap,
-                                      deletionPlan=[])
             planned_ids = set(planned)
             if fixed_bytes + sum(size for backup_id, size in entry_bytes.items()
                                  if backup_id not in planned_ids) + incoming > cap:
@@ -1240,34 +1453,23 @@ def upgrade_run(options):
             backup = backups / ('upgrade-' + transaction)
             journal = {'layoutVersion': 2, 'homeName': home.name, 'id': transaction, 'phase': 'copying', 'from': previous_record, 'to': record}
             upgrade_json(journal_path, journal)
-            upgrade_copy(home, backup)
-            if snap:
-                file_digest(snap, backup / 'state.db')
-                fsync_file(backup / 'state.db')
+            links = []
+            upgrade_copy(home, backup, preserved_symlinks=links)
+            copy_database_snapshots(snapshots, backup)
             metadata = {'formatVersion': 1, 'id': transaction, 'createdAt': time.time(),
                         'schema': version, 'identity': previous_record, 'pinned': False,
                         'files': {str(file.relative_to(backup)): file_digest(file)
                                   for file in backup.rglob('*') if file.is_file()}}
-            metadata['files'].pop('.newcc-backup.json', None)
-            upgrade_json(backup / '.newcc-backup.json', metadata)
+            upgrade_json(backup / BACKUP_MARKER, metadata)
             fsync_directory(backups)
-            upgrade_copy(backup, stage)
-            if snap:
-                file_digest(snap, stage / 'state.db')
-                with closing(ro_connect(snap)) as conn:
-                    counts = [conn.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] for table in ('sessions', 'messages')]
-                # Only the private candidate reaches the migration opener.
-                candidate = SessionDB(stage / 'state.db')
-                candidate.close()
-                with closing(sqlite3.connect(stage / 'state.db')) as conn:
-                    conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-                    conn.execute('PRAGMA journal_mode=DELETE')
-                    integrity(conn)
-                    if counts != [conn.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] for table in ('sessions', 'messages')]:
-                        raise HistoryImportError('INVALID_DATABASE', 'Migration changed history counts.')
-                probe(stage / 'state.db', expected, programs)
-                fsync_file(stage / 'state.db')
-            upgrade_json(stage / '.newcc-compatibility.json', record)
+            upgrade_copy(backup, stage, from_backup=True)
+            copy_database_snapshots(snapshots, stage)
+            for relative, (snap, _) in snapshots.items():
+                if snap:
+                    migrate_database(stage / relative / 'state.db', expected, programs)
+            write_compatibility_marker(stage, record)
+            adopt_initialized_marker(stage)
+            restore_ecosystem_links(stage, links)
             journal['phase'] = 'ready'
             upgrade_json(journal_path, journal)
             os.rename(home, previous)

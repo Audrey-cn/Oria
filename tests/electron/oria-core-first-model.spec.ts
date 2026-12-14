@@ -518,7 +518,7 @@ test('fires a desktop cron job with its selected model and project', async () =>
         JSON.stringify({ approvals: { cron_mode: 'approve' } })
       );
       await writeFile(
-        path.join(home, '.newcc-initialized.json'),
+        path.join(home, '.oria-initialized.json'),
         JSON.stringify({ formatVersion: 1, transactionId: randomUUID(), mode: 'fresh' })
       );
     }
@@ -777,7 +777,7 @@ test('upgrades a populated Hermes home on startup and restores a separate backup
   test.setTimeout(180_000);
   const isolated = await mkdtemp(path.join(await realpath(tmpdir()), 'newcc-existing-instance-'));
   const home = path.join(isolated, 'oria-core');
-  const marker = path.join(home, '.newcc-compatibility.json');
+  const marker = path.join(home, '.oria-compatibility.json');
   const preserved = 'Existing instance fixture before upgrade';
   const freshContent = 'Active instance kept after restore';
   const fixtureFile = 'upgrade-fixture.md';
@@ -803,7 +803,7 @@ test('upgrades a populated Hermes home on startup and restores a separate backup
         const dir = path.join(backupRoot, `upgrade-${id}`);
         await mkdir(dir, { recursive: true });
         await writeFile(
-          path.join(dir, '.newcc-backup.json'),
+          path.join(dir, '.oria-backup.json'),
           JSON.stringify({ formatVersion: 1, id, createdAt: 100 + index, schema: 0, pinned })
         );
         existingBackupIds.add(id);
@@ -832,7 +832,7 @@ test('upgrades a populated Hermes home on startup and restores a separate backup
     );
     expect(status.backups?.some(({ id }) => id === obsoleteId)).toBe(false);
     await expect(
-      readFile(path.join(backupRoot, `upgrade-${obsoleteId}`, '.newcc-backup.json'))
+      readFile(path.join(backupRoot, `upgrade-${obsoleteId}`, '.oria-backup.json'))
     ).rejects.toMatchObject({ code: 'ENOENT' });
     const newBackups = status.backups?.filter(({ id }) => !existingBackupIds.has(id));
     expect(newBackups).toEqual([expect.objectContaining({ id: expect.any(String) })]);
@@ -841,7 +841,7 @@ test('upgrades a populated Hermes home on startup and restores a separate backup
 
     const backupId = newBackups![0].id;
     const backup = path.join(isolated, 'oria-core-backups', `upgrade-${backupId}`);
-    const metadataPath = path.join(backup, '.newcc-backup.json');
+    const metadataPath = path.join(backup, '.oria-backup.json');
     const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
     expect(metadata).toMatchObject({
       id: backupId,

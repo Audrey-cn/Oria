@@ -259,7 +259,7 @@ describe('packaged application size contract', () => {
     expect(verifier).toContain('Renderer asset budget exceeds 21500000 bytes');
 
     const viteConfig = await readFile(join(process.cwd(), 'electron.vite.config.ts'), 'utf8');
-    expect(viteConfig).toContain('newcc-katex-woff2-only');
+    expect(viteConfig).toContain('oria-katex-woff2-only');
     expect(viteConfig).toContain('chunkSizeWarningLimit: 2500');
     await expect(access(join(process.cwd(), 'vite.config.ts'))).rejects.toThrow();
   });

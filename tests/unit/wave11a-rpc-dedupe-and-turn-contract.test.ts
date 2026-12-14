@@ -7,7 +7,7 @@ import {
   InFlightRpcDeduper,
   stableJsonStringify,
 } from '../../electron/modules/oria-engine/rpc-dedupe';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
 import { parseOriaCoreStarmapGraphPayload } from '../../electron/modules/oria-engine/starmap-graph';
 import {
@@ -228,7 +228,7 @@ it.each(['stop', 'crash'] as const)(
         workingDirectory: '/runtime/source',
       },
       identity: { version: 'test', commit: 'test' },
-      instance: resolveNewCCOriaCoreInstance({ userDataPath: directory }),
+      instance: resolveOriaCoreInstance({ userDataPath: directory }),
       environment: {},
       autoRestart: false,
       processFactory: {
@@ -285,7 +285,7 @@ it('keeps reads waiting for automatic restart coalesced through the replacement 
       workingDirectory: '/runtime/source',
     },
     identity: { version: 'test', commit: 'test' },
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: directory }),
+    instance: resolveOriaCoreInstance({ userDataPath: directory }),
     environment: {},
     restartPolicy: { backoffMs: [1], maxRestarts: 1 },
     processFactory: {

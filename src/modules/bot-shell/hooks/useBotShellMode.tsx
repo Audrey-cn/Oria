@@ -297,6 +297,7 @@ function BotsSurface({ isVisible = true, ...props }: BotShellProps) {
 }
 
 export interface UseBotShellModeOptions {
+  runtimeNeedsRepair?: boolean;
   prerenderBots?: boolean;
   deferToParentSuspense?: boolean;
   onOpenSettings?: () => void;
@@ -408,14 +409,16 @@ export function useBotShellMode(language: BotLanguage, options?: UseBotShellMode
     }
   }, [isBotsMode]);
 
-  const { deferToParentSuspense, prerenderBots, ...surfaceOptions } = options ?? {};
+  const { deferToParentSuspense, prerenderBots, runtimeNeedsRepair, ...surfaceOptions } =
+    options ?? {};
+  const showBotsSurface = isBotsMode && !runtimeNeedsRepair;
   const surface =
     hasVisitedBots || prerenderBots ? (
       <BotsSurface
         language={language}
         onSwitchToWorkbench={() => switchMode(false)}
         {...surfaceOptions}
-        isVisible={isBotsMode}
+        isVisible={showBotsSurface}
         chiefRevealRequest={chiefRevealRequest}
         pendingBotTarget={pendingBotTarget}
         consumeBotTarget={consumeBotTarget}
@@ -433,14 +436,18 @@ export function useBotShellMode(language: BotLanguage, options?: UseBotShellMode
   // Prepare the first frame at background priority without running hidden
   // DOM effects, focusing controls or starting a remote screen. After the
   // first visit keep the normal live surface and its conversation state.
-  const bots = prerenderBots ? (
-    <Activity mode={hasVisitedBots ? 'visible' : 'hidden'}>{surface}</Activity>
-  ) : (
-    surface
-  );
+  const bots =
+    prerenderBots || runtimeNeedsRepair ? (
+      <Activity mode={hasVisitedBots && !runtimeNeedsRepair ? 'visible' : 'hidden'}>
+        {surface}
+      </Activity>
+    ) : (
+      surface
+    );
 
   return {
     isBotsMode,
+    showBotsSurface,
     pendingBotTarget,
     openBotTarget,
     consumeBotTarget,
@@ -458,11 +465,11 @@ export function useBotShellMode(language: BotLanguage, options?: UseBotShellMode
       />
     ),
     botsSurface: (
-      <BotRuntimeProvider language={language} isBotsMode={isBotsMode}>
+      <BotRuntimeProvider language={language} isBotsMode={showBotsSurface}>
         {bots && !deferToParentSuspense ? (
           <Suspense
             fallback={
-              isBotsMode ? (
+              showBotsSurface ? (
                 <div aria-busy="true" className="h-screen bg-[var(--oria-surface-canvas)]" />
               ) : null
             }
@@ -473,7 +480,7 @@ export function useBotShellMode(language: BotLanguage, options?: UseBotShellMode
           bots
         )}
         <ChiefSurfaceFlightPortal
-          flight={surfaceFlight}
+          flight={runtimeNeedsRepair ? null : surfaceFlight}
           language={language}
           onDone={clearSurfaceFlight}
         />

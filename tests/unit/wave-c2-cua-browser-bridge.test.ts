@@ -16,7 +16,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveOriaCoreCuaDriverCommand } from '../../electron/modules/oria-engine/python-env';
 import { resolveOriaCoreRuntimePaths } from '../../electron/modules/oria-engine/paths';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
 import { transitionBotDesktopLease } from '../../electron/modules/sandbox/computer-window';
 import {
@@ -194,7 +194,7 @@ else:
 
   it('injects the driver at spawn and interrupts the Python session from the global shortcut', async () => {
     const directory = temporaryDirectory();
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: directory, environment: {} });
+    const instance = resolveOriaCoreInstance({ userDataPath: directory, environment: {} });
     const driverName = process.platform === 'win32' ? 'cua-driver.exe' : 'cua-driver';
     const driver = path.join(directory, 'runtimes/cua-driver/releases/0.73.1', driverName);
     mkdirSync(path.dirname(driver), { recursive: true });

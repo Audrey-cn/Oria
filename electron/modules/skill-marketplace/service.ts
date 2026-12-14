@@ -23,7 +23,7 @@ import { safeExtractZip } from '../../shared/safe-zip-extract';
 import { open as openZipFile, type Entry as ZipEntry } from 'yauzl';
 import { clearSkillCache, SKILL_DISABLED_MARKER } from '../skill-injector';
 import { scanSkillSecurity } from '../skill-security';
-import { resolveNewCCOriaCoreInstance } from '../oria-engine/instance';
+import { resolveOriaCoreInstance } from '../oria-engine/instance';
 import { loadOriaCoreInstanceSelection } from '../oria-engine/instance-selection';
 import type { OriaCoreHostEvent } from '../oria-engine/service-types';
 import { windowRegistryService } from '../window-registry';
@@ -803,9 +803,7 @@ export async function resolveOriaCoreProfileLocation(
   userDataPath: string,
   requestedProfile?: string | null
 ): Promise<{ home: string; profile: string } | null> {
-  const { home } = await loadOriaCoreInstanceSelection(
-    resolveNewCCOriaCoreInstance({ userDataPath })
-  );
+  const { home } = await loadOriaCoreInstanceSelection(resolveOriaCoreInstance({ userDataPath }));
   // Instance startup owns creation of the managed engine home.
   if (!lstatSync(home, { throwIfNoEntry: false })?.isDirectory()) return null;
   const selection = join(home, 'active_profile');

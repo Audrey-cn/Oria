@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { HistoryImportError, importHistory, type HistoryImportOptions } from './history-import';
 import { OriaCoreInstanceImport } from './instance-import';
-import type { NewCCOriaCoreInstance } from './instance';
+import type { OriaCoreInstance } from './instance';
 
 export interface UpgradeBackup {
   id: string;
@@ -40,7 +40,7 @@ export interface UpgradeRunOptions extends HistoryImportOptions {
 
 /** Runs only before writers start, or after every managed child has stopped. */
 export async function prepareOriaCoreUpgrade(
-  instance: NewCCOriaCoreInstance,
+  instance: OriaCoreInstance,
   options: UpgradeRunOptions,
   identity: { version: string; commit: string; appVersion: string },
   restoreId?: string,
@@ -90,7 +90,7 @@ export async function prepareOriaCoreUpgrade(
  * runtime, and returns the refreshed backup list with per-backup bytes.
  */
 export async function setOriaCoreBackupPinned(
-  instance: NewCCOriaCoreInstance,
+  instance: OriaCoreInstance,
   options: UpgradeRunOptions,
   identity: { version: string; commit: string; appVersion: string },
   pin: { id: string; pinned: boolean },

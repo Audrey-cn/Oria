@@ -1,4 +1,4 @@
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { resolve as resolveInstancePath } from 'node:path';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHmac } from 'node:crypto';
@@ -46,7 +46,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   it('negotiates per gateway and clears capabilities when the process stops', async () => {
     const { factory } = fixtureFactory('capabilities');
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -74,7 +74,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   it('waits for gateway.ready and uses the pinned executable without a shell', async () => {
     const { factory, calls } = fixtureFactory();
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -111,7 +111,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
     const { factory, calls } = fixtureFactory();
     let child!: ChildProcessWithoutNullStreams;
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -174,7 +174,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   it('enters invalid when readiness times out', async () => {
     const { factory } = fixtureFactory('no-ready');
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -191,7 +191,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
     const { factory } = fixtureFactory('crash-after-ready');
     // Restart ladder disabled: this test pins the raw crash-evidence path.
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -211,7 +211,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   it('removes Python environment contamination before spawning', async () => {
     const { factory, calls } = fixtureFactory();
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -257,7 +257,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   it('pins the bundled gateway to the checked-out Hermes source root', async () => {
     const { factory, calls } = fixtureFactory();
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -276,7 +276,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   it('mints a main-owned managed-worktree authorization bound to canonical inputs', async () => {
     const { factory, calls } = fixtureFactory();
     const supervisor = new OriaCoreRuntimeSupervisor({
-      instance: resolveNewCCOriaCoreInstance({
+      instance: resolveOriaCoreInstance({
         userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
       }),
       paths,
@@ -319,7 +319,7 @@ describe('OriaCoreRuntimeSupervisor', () => {
   });
   it('keeps the managed-worktree key across bridge restarts within one instance', async () => {
     const userDataPath = await mkdtemp(path.join(tmpdir(), 'newcc-worktree-key-'));
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath });
+    const instance = resolveOriaCoreInstance({ userDataPath });
     const { factory, calls } = fixtureFactory();
     const create = () =>
       new OriaCoreRuntimeSupervisor({

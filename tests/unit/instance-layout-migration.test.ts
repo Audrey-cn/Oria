@@ -14,7 +14,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { adoptCoreInstanceLayout } from '../../electron/modules/oria-engine/instance-layout-migration';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { loadOriaCoreInstanceSelection } from '../../electron/modules/oria-engine/instance-selection';
 import { previousLayout, coreLayout } from '../../electron/modules/oria-engine/instance-layout';
 import { OriaCoreInstanceImport } from '../../electron/modules/oria-engine/instance-import';
@@ -53,45 +53,58 @@ async function fixture() {
   );
   return { root, home, control, backups, recovered, id };
 }
-it('adopts an initialized layout once and keeps absolute attachment and active recovery references usable', async () => {
-  const f = await fixture();
-  const inode = (await stat(f.home)).ino;
-  await adoptCoreInstanceLayout(f.root, options);
-  await adoptCoreInstanceLayout(f.root, options);
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: f.root });
-  expect(instance.home).toBe(path.join(f.root, coreLayout.home));
-  expect((await stat(instance.home)).ino).toBe(inode);
-  expect(await realpath(f.home)).toBe(await realpath(instance.home));
-  const [{ attachment }] = JSON.parse(
-    await readFile(path.join(instance.home, 'sessions.json'), 'utf8')
-  );
-  expect(await readFile(attachment, 'utf8')).toBe('Original attachment');
-  expect(await readFile(path.join(instance.backupDir, 'archive.zip'))).toEqual(
-    Buffer.from([0x50, 0x4b])
-  );
-  expect((await loadOriaCoreInstanceSelection(instance)).home).toBe(
-    path.join(f.root, coreLayout.recovered + f.id)
-  );
-  expect(await new OriaCoreInstanceImport(instance, options).status()).toMatchObject({
-    initialized: true,
-    busy: false,
-  });
-});
+it.each(['oria', 'newcc'])(
+  'adopts the layout with %s markers and keeps attachment and recovery references usable',
+  async (prefix) => {
+    const f = await fixture();
+    if (prefix === 'oria') {
+      await rename(
+        path.join(f.home, '.newcc-initialized.json'),
+        path.join(f.home, '.oria-initialized.json')
+      );
+      await rename(
+        path.join(f.recovered, '.newcc-recovery.json'),
+        path.join(f.recovered, '.oria-recovery.json')
+      );
+    }
+    const inode = (await stat(f.home)).ino;
+    await adoptCoreInstanceLayout(f.root, options);
+    await adoptCoreInstanceLayout(f.root, options);
+    const instance = resolveOriaCoreInstance({ userDataPath: f.root });
+    expect(instance.home).toBe(path.join(f.root, coreLayout.home));
+    expect((await stat(instance.home)).ino).toBe(inode);
+    expect(await realpath(f.home)).toBe(await realpath(instance.home));
+    const [{ attachment }] = JSON.parse(
+      await readFile(path.join(instance.home, 'sessions.json'), 'utf8')
+    );
+    expect(await readFile(attachment, 'utf8')).toBe('Original attachment');
+    expect(await readFile(path.join(instance.backupDir, 'archive.zip'))).toEqual(
+      Buffer.from([0x50, 0x4b])
+    );
+    expect((await loadOriaCoreInstanceSelection(instance)).home).toBe(
+      path.join(f.root, coreLayout.recovered + f.id)
+    );
+    expect(await new OriaCoreInstanceImport(instance, options).status()).toMatchObject({
+      initialized: true,
+      busy: false,
+    });
+  }
+);
 it('defers a held maintenance lock, a live gateway marker and configured homes', async () => {
   const f = await fixture();
   const lock = path.join(f.control, 'maintenance.lock');
   await writeFile(lock, JSON.stringify({ pid: process.pid, token: 'held' }));
   await adoptCoreInstanceLayout(f.root, options);
   expect(JSON.parse(await readFile(lock, 'utf8')).token).toBe('held');
-  expect(resolveNewCCOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
+  expect(resolveOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
   await rm(lock);
   const gateway = path.join(f.recovered, 'gateway.pid');
   await writeFile(gateway, String(process.pid));
   await adoptCoreInstanceLayout(f.root, options);
-  expect(resolveNewCCOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
+  expect(resolveOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
   await rm(gateway);
   await adoptCoreInstanceLayout(f.root, options, f.home);
-  expect(resolveNewCCOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
+  expect(resolveOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
 });
 it('resumes a move interrupted before installing the compatibility pointer', async () => {
   const f = await fixture();
@@ -117,7 +130,7 @@ it('does not claim an unmarked home or follow a link into an external installati
   const f = await fixture();
   await rm(path.join(f.home, '.newcc-initialized.json'));
   await adoptCoreInstanceLayout(f.root, options);
-  expect(resolveNewCCOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
+  expect(resolveOriaCoreInstance({ userDataPath: f.root }).home).toBe(f.home);
   const external = await mkdtemp(path.join(tmpdir(), 'native-install-'));
   roots.push(external);
   await rename(f.home, path.join(external, 'native'));
@@ -138,7 +151,7 @@ it('keeps the pre-migration recovery name when a released maintenance transactio
   await rm(f.recovered, { recursive: true });
   await writeFile(path.join(f.control, 'upgrade-journal.json'), '{}');
   await adoptCoreInstanceLayout(f.root, options);
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: f.root });
+  const instance = resolveOriaCoreInstance({ userDataPath: f.root });
   expect((await loadOriaCoreInstanceSelection(instance)).home).toBe(f.recovered);
 });
 
@@ -147,12 +160,12 @@ it('resolves missing original homes across the old and current maintenance journ
   await rm(f.home, { recursive: true });
   const file = path.join(f.control, 'upgrade-journal.json');
   await writeFile(file, JSON.stringify({ id: randomUUID(), phase: 'ready' }));
-  expect(resolveNewCCOriaCoreInstance({ userDataPath: f.root }).home).toBe(
+  expect(resolveOriaCoreInstance({ userDataPath: f.root }).home).toBe(
     path.join(f.root, previousLayout.homes[0])
   );
   for (const homeName of [coreLayout.home, ...previousLayout.homes]) {
     await writeFile(file, JSON.stringify({ id: randomUUID(), phase: 'ready', homeName }));
-    expect(resolveNewCCOriaCoreInstance({ userDataPath: f.root }).home).toBe(
+    expect(resolveOriaCoreInstance({ userDataPath: f.root }).home).toBe(
       path.join(f.root, homeName)
     );
   }

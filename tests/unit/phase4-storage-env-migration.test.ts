@@ -10,7 +10,7 @@ import { hasOriaEnvFlag, readOriaEnv } from '../../electron/shared/oria-env';
 import { NewCcModelClient } from '../../electron/core/adapters/newcc-model-client';
 import { readEnvFeatureFlags } from '../../electron/shared/featureFlags';
 import { resolveOriaCoreHome } from '../../electron/modules/oria-engine/engine-home';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { resolveDailyLogPath } from '../../electron/modules/logger/paths';
 
 describe('storage key migration', () => {
@@ -115,13 +115,13 @@ it('reads configured engine homes in prefix order and still accepts ORIA_CORE_HO
     }).path
   ).toBe(oriaCoreHome);
   expect(
-    resolveNewCCOriaCoreInstance({
+    resolveOriaCoreInstance({
       userDataPath,
       environment: { ORIA_ENGINE_HOME: engineHome, ORIA_CORE_HOME: oriaCoreHome },
     }).home
   ).toBe(engineHome);
   expect(
-    resolveNewCCOriaCoreInstance({
+    resolveOriaCoreInstance({
       userDataPath,
       environment: { ORIA_CORE_HOME: oriaCoreHome },
     }).home

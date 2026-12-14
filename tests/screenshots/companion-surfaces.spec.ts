@@ -175,7 +175,7 @@ for (const [theme, colorScheme] of [
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.addInitScript((theme) => {
       localStorage.setItem(
-        'new-cc-settings',
+        'oria-settings',
         JSON.stringify({ theme, language: 'en', defaultLandingMode: 'bots' })
       );
       localStorage.setItem('new-cc-language-default-migrated-v1', '1');

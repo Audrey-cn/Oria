@@ -20,7 +20,7 @@ import {
   OriaCoreInstanceImport,
   sanitizeImportDiagnostic,
 } from '../../electron/modules/oria-engine/instance-import';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { hostPythonExecutable, hostRuntimeAvailable } from './helpers/oria-core-host-python';
 import { allocateShortUnixSocketFixtureRoot } from './helpers/short-unix-socket-temp-root';
 const roots: string[] = [];
@@ -33,7 +33,7 @@ async function setup() {
   roots.push(root);
   const source = path.join(root, '.hermes');
   await mkdir(source);
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'app') });
+  const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'app') });
   return {
     root,
     source,
@@ -142,6 +142,14 @@ describe.skipIf(!hostRuntimeAvailable)('hermes instance import (bundled runtime)
     await writeFile(path.join(instance.home, 'SOUL.md'), 'new activity');
     expect(await api.initialize('fresh')).toEqual(report);
     expect(await readFile(path.join(instance.home, 'SOUL.md'), 'utf8')).toBe('new activity');
+  });
+  it('writes canonical initialization and recognizes released initialization records', async () => {
+    const { instance, api } = await setup();
+    const report = await api.initialize('fresh');
+    const marker = path.join(instance.home, '.oria-initialized.json');
+    expect(JSON.parse(await readFile(marker, 'utf8'))).toEqual(report);
+    await rename(marker, path.join(instance.home, '.newcc-initialized.json'));
+    expect((await api.status()).initialized).toBe(true);
   });
   it('rolls back invalid input preserving pre-initialization home and permits retry', async () => {
     const { source, instance, api } = await setup();
@@ -509,7 +517,7 @@ describe.skipIf(!hostRuntimeAvailable)('hermes instance import (bundled runtime)
     await mkdir(path.join(sourceHome, '.hermes'), { recursive: true });
     await writeFile(path.join(sourceHome, '.hermes', 'SOUL.md'), 'soul');
     const userDataPath = path.join(real, 'app');
-    const viaSource = new OriaCoreInstanceImport(resolveNewCCOriaCoreInstance({ userDataPath }), {
+    const viaSource = new OriaCoreInstanceImport(resolveOriaCoreInstance({ userDataPath }), {
       paths,
       environment: { HOME: sourceHome },
     });
@@ -524,7 +532,7 @@ describe.skipIf(!hostRuntimeAvailable)('hermes instance import (bundled runtime)
     await mkdir(path.join(real, 'home', '.hermes'), { recursive: true });
     await writeFile(path.join(real, 'home', '.hermes', 'USER.md'), 'user');
     const viaUserData = new OriaCoreInstanceImport(
-      resolveNewCCOriaCoreInstance({ userDataPath: path.join(alias, 'app2') }),
+      resolveOriaCoreInstance({ userDataPath: path.join(alias, 'app2') }),
       { paths, environment: { HOME: path.join(real, 'home') } }
     );
     const userDataReport = await viaUserData.initialize('import');
@@ -843,7 +851,7 @@ describe.skipIf(!hostRuntimeAvailable)('hermes instance import (bundled runtime)
       // arguments for Node, so the helper simply exits 1 like a failed helper.
       const failHelper = path.join(root, 'fail-helper.js');
       await writeFile(failHelper, `#!${process.execPath}\nprocess.exit(1);\n`, { mode: 0o700 });
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'app') });
+      const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'app') });
       const api = new OriaCoreInstanceImport(instance, {
         paths: { pythonExecutable: failHelper, sourceRoot: paths.sourceRoot },
         environment: { HOME: root },
@@ -1084,7 +1092,7 @@ describe.skipIf(!hostRuntimeAvailable)('hermes instance import (symlink policy)'
       roots.push(root);
       const source = path.join(root, '.hermes');
       await mkdir(source);
-      const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'app') });
+      const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'app') });
       const api = new OriaCoreInstanceImport(instance, { paths, environment: { HOME: root } });
       await mkdir(path.join(source, 'memories'));
       await writeFile(path.join(source, 'memories', 'keep.md'), 'kept');

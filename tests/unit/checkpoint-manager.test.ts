@@ -113,31 +113,35 @@ describe('deleteCheckpoint', () => {
 });
 
 describe('legacy repository-local checkpoint compatibility', () => {
-  it('lists and restores a legacy checkpoint but never deletes it', async () => {
-    const id = 'cp-legacy';
-    const checkpointRoot = path.join(root, '.newcc-snapshots', 'checkpoints', id);
-    const relativePath = 'src/legacy.ts';
-    const manifest = {
-      id,
-      name: 'legacy',
-      createdAt: 1,
-      fileCount: 1,
-      files: [relativePath],
-    };
-    await fsp.mkdir(checkpointRoot, { recursive: true });
-    await fsp.writeFile(path.join(checkpointRoot, 'manifest.json'), JSON.stringify(manifest));
-    await fsp.writeFile(
-      path.join(checkpointRoot, Buffer.from(relativePath).toString('base64url')),
-      'legacy content'
-    );
-    await write(relativePath, 'new content');
+  it.each(['.oria-snapshots', '.newcc-snapshots'])(
+    'lists and restores a checkpoint under %s read-only',
+    async (directory) => {
+      const id = 'cp-legacy';
+      const checkpointRoot = path.join(root, directory, 'checkpoints', id);
+      const relativePath = 'src/legacy.ts';
+      const manifest = {
+        id,
+        name: 'legacy',
+        createdAt: 1,
+        fileCount: 1,
+        files: [relativePath],
+      };
+      await fsp.mkdir(checkpointRoot, { recursive: true });
+      await fsp.writeFile(path.join(checkpointRoot, 'manifest.json'), JSON.stringify(manifest));
+      await fsp.writeFile(
+        path.join(checkpointRoot, Buffer.from(relativePath).toString('base64url')),
+        'legacy content'
+      );
+      await write(relativePath, 'new content');
 
-    expect((await listCheckpoints(root)).map((checkpoint) => checkpoint.id)).toContain(id);
-    await restoreCheckpoint(root, id);
-    expect(read(relativePath)).toBe('legacy content');
-    expect(await deleteCheckpoint(root, id)).toBe(false);
-    expect(fs.existsSync(checkpointRoot)).toBe(true);
-  });
+      expect((await listCheckpoints(root)).map((checkpoint) => checkpoint.id)).toContain(id);
+      const result = await restoreCheckpoint(root, id, { deleteAdded: true });
+      expect(result.deleted).toEqual([]);
+      expect(read(relativePath)).toBe('legacy content');
+      expect(await deleteCheckpoint(root, id)).toBe(false);
+      expect(fs.existsSync(checkpointRoot)).toBe(true);
+    }
+  );
 
   it('does not restore a legacy manifest path outside the workspace', async () => {
     const id = 'cp-unsafe';

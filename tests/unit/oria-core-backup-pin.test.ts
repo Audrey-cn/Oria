@@ -18,7 +18,7 @@ import {
   setOriaCoreBackupPinned,
 } from '../../electron/modules/oria-engine/instance-upgrade';
 import { OriaCoreInstanceImport } from '../../electron/modules/oria-engine/instance-import';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { hostPythonExecutable, hostRuntimeAvailable } from './helpers/oria-core-host-python';
 
 const paths = {
@@ -33,7 +33,7 @@ afterEach(async () => {
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'newcc-pin-'));
   roots.push(root);
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+  const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
   await mkdir(instance.home, { recursive: true });
   const environment = { ...process.env, HOME: root, ORIA_CORE_HOME: path.join(root, '.hermes') };
   const options = { paths, environment };
@@ -81,7 +81,7 @@ async function fakeSnapshot(
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'payload'), Buffer.alloc(100, 1));
   await writeFile(
-    path.join(dir, '.newcc-backup.json'),
+    path.join(dir, '.oria-backup.json'),
     JSON.stringify({
       formatVersion: 1,
       id,
@@ -108,23 +108,23 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    snap = backups / ('upgrade-' + pid)",
       '    snap.mkdir()',
       "    meta = {'formatVersion': 1, 'id': pid, 'createdAt': 1763132000.5, 'schema': 32, 'identity': {'protocol': 1, 'commit': 'c' * 8}, 'pinned': False, 'files': {'payload': 'f' * 64, 'sub/deep.txt': 'd' * 64}}",
-      "    (snap / '.newcc-backup.json').write_text(_j.dumps(meta))",
+      "    (snap / '.oria-backup.json').write_text(_j.dumps(meta))",
       "    (snap / 'payload').write_text('x' * 100)",
       "    (snap / 'sub').mkdir()",
       "    (snap / 'sub' / 'deep.txt').write_text('deep')",
       "    report = upgrade_pin(backups, {'id': pid, 'pinned': True})",
-      "    after = _j.loads((snap / '.newcc-backup.json').read_text())",
+      "    after = _j.loads((snap / '.oria-backup.json').read_text())",
       "    results['only_pinned_flipped'] = after == dict(meta, pinned=True)",
       "    results['files_unchanged'] = after['files'] == meta['files']",
       "    results['no_tmp'] = not [n for n in os.listdir(snap) if n.endswith('.tmp')]",
-      "    results['no_extra_files'] = sorted(os.listdir(snap)) == ['.newcc-backup.json', 'payload', 'sub']",
+      "    results['no_extra_files'] = sorted(os.listdir(snap)) == ['.oria-backup.json', 'payload', 'sub']",
       "    entry = report['backups'][0]",
       "    results['report_keys'] = sorted(entry) == ['bytes', 'createdAt', 'id', 'pinned', 'schema']",
       "    results['report_pinned'] = entry['pinned'] is True",
-      "    results['report_bytes'] = entry['bytes'] == 100 + len((snap / '.newcc-backup.json').read_bytes()) + len('deep')",
+      "    results['report_bytes'] = entry['bytes'] == 100 + len((snap / '.oria-backup.json').read_bytes()) + len('deep')",
       "    results['report_no_files'] = 'files' not in entry",
       "    upgrade_pin(backups, {'id': pid, 'pinned': False})",
-      "    results['unpin_restores'] = _j.loads((snap / '.newcc-backup.json').read_text()) == meta",
+      "    results['unpin_restores'] = _j.loads((snap / '.oria-backup.json').read_text()) == meta",
       'finally:',
       '    shutil.rmtree(root)',
       'print(json.dumps(results))',
@@ -154,7 +154,7 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    pid = 'abcdef01-2345-4abc-8def-1234567890ab'",
       "    snap = backups / ('upgrade-' + pid)",
       '    snap.mkdir()',
-      "    (snap / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (snap / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       '    def attempt(name, request):',
       '        try:',
       '            upgrade_pin(backups, request)',
@@ -168,7 +168,7 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    attempt('bad_pinned', {'id': pid, 'pinned': 'yes'})",
       "    attempt('bad_request', 'oops')",
       "    attempt('missing_keys', {'id': pid})",
-      "    results['still_unpinned'] = _j.loads((snap / '.newcc-backup.json').read_text())['pinned'] is False",
+      "    results['still_unpinned'] = _j.loads((snap / '.oria-backup.json').read_text())['pinned'] is False",
       'finally:',
       '    shutil.rmtree(root)',
       'print(json.dumps(results))',
@@ -204,11 +204,11 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    meta_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
       "    snap = backups / ('upgrade-' + meta_id)",
       '    snap.mkdir()',
-      "    os.symlink(os.path.join(outside, 'evil.json'), snap / '.newcc-backup.json')",
+      "    os.symlink(os.path.join(outside, 'evil.json'), snap / '.oria-backup.json')",
       "    plain_id = 'abcdef01-2345-4abc-8def-1234567890ab'",
       "    plain = backups / ('upgrade-' + plain_id)",
       '    plain.mkdir()',
-      "    os.symlink(os.path.join(outside, 'valid.json'), plain / '.newcc-backup.json')",
+      "    os.symlink(os.path.join(outside, 'valid.json'), plain / '.oria-backup.json')",
       '    def attempt(name, request):',
       '        try:',
       '            upgrade_pin(backups, request)',
@@ -250,13 +250,13 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       '        return d',
       "    broken_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'",
       '    broken = make(broken_id)',
-      "    (broken / '.newcc-backup.json').write_text('not json')",
+      "    (broken / '.oria-backup.json').write_text('not json')",
       "    wrongver_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'",
       '    wrongver = make(wrongver_id)',
-      "    (wrongver / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 2, 'id': wrongver_id, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (wrongver / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 2, 'id': wrongver_id, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       "    wrongid_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'",
       '    wrongid = make(wrongid_id)',
-      "    (wrongid / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (wrongid / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       '    def attempt(name, backup_id):',
       '        try:',
       "            upgrade_pin(backups, {'id': backup_id, 'pinned': True})",
@@ -266,8 +266,8 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    attempt('broken_json', broken_id)",
       "    attempt('wrong_format_version', wrongver_id)",
       "    attempt('wrong_id', wrongid_id)",
-      "    results['broken_unchanged'] = (broken / '.newcc-backup.json').read_text() == 'not json'",
-      "    results['wrongver_unpinned'] = _j.loads((wrongver / '.newcc-backup.json').read_text())['pinned'] is False",
+      "    results['broken_unchanged'] = (broken / '.oria-backup.json').read_text() == 'not json'",
+      "    results['wrongver_unpinned'] = _j.loads((wrongver / '.oria-backup.json').read_text())['pinned'] is False",
       'finally:',
       '    shutil.rmtree(root)',
       'print(json.dumps(results))',
@@ -299,13 +299,13 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    pid = 'abcdef01-2345-4abc-8def-1234567890ab'",
       "    snap = backups / ('upgrade-' + pid)",
       '    snap.mkdir()',
-      "    (snap / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (snap / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       "    report = upgrade_run({'sourceHome': str(home), 'controlDir': str(control), 'backupDir': str(backups), 'pin': {'id': pid, 'pinned': True}})",
       "    results['pinned'] = report['backups'][0]['pinned'] is True",
       '    results[\'journal_untouched\'] = journal.read_text() == \'{"id": "stale"}\'',
       "    results['home_untouched'] = os.listdir(home) == []",
       "    results['only_snapshot'] = sorted(os.listdir(backups)) == ['upgrade-' + pid]",
-      "    results['only_snapshot_contents'] = sorted(os.listdir(snap)) == ['.newcc-backup.json']",
+      "    results['only_snapshot_contents'] = sorted(os.listdir(snap)) == ['.oria-backup.json']",
       'finally:',
       '    shutil.rmtree(root)',
       'print(json.dumps(results))',
@@ -331,10 +331,10 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    pid = 'abcdef01-2345-4abc-8def-1234567890ab'",
       "    snap = backups / ('upgrade-' + pid)",
       '    snap.mkdir()',
-      "    (snap / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (snap / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       "    bad = backups / 'upgrade-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'",
       '    bad.mkdir()',
-      "    (bad / '.newcc-backup.json').write_text('{not-json')",
+      "    (bad / '.oria-backup.json').write_text('{not-json')",
       '    real_replace, real_fsync = os.replace, os.fsync',
       "    state = {'replaced': False}",
       '    def replace(*args, **kwargs):',
@@ -348,7 +348,7 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       '    os.replace, os.fsync = replace, fsync',
       "    report = upgrade_pin(backups, {'id': pid, 'pinned': True})",
       '    os.replace, os.fsync = real_replace, real_fsync',
-      "    on_disk = _j.loads((snap / '.newcc-backup.json').read_text())['pinned'] is True",
+      "    on_disk = _j.loads((snap / '.oria-backup.json').read_text())['pinned'] is True",
       "    results['on_disk'] = on_disk",
       "    results['report_pinned'] = any(item['id'] == pid and item['pinned'] is True for item in report['backups'])",
       "    results['no_tmp'] = not [n for n in os.listdir(snap) if n.endswith('.tmp')]",
@@ -371,17 +371,17 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    pid = 'abcdef01-2345-4abc-8def-1234567890ab'",
       "    snap = backups / ('upgrade-' + pid)",
       '    snap.mkdir()',
-      "    (snap / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (snap / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       "    array_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'",
       "    array_snap = backups / ('upgrade-' + array_id)",
       '    array_snap.mkdir()',
-      "    (array_snap / '.newcc-backup.json').write_text('[]')",
+      "    (array_snap / '.oria-backup.json').write_text('[]')",
       "    missing_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'",
       "    missing_snap = backups / ('upgrade-' + missing_id)",
       '    missing_snap.mkdir()',
-      "    (missing_snap / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': missing_id}))",
+      "    (missing_snap / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': missing_id}))",
       "    report = upgrade_pin(backups, {'id': pid, 'pinned': True})",
-      "    results['on_disk'] = _j.loads((snap / '.newcc-backup.json').read_text())['pinned'] is True",
+      "    results['on_disk'] = _j.loads((snap / '.oria-backup.json').read_text())['pinned'] is True",
       "    results['report_pinned'] = any(item['id'] == pid and item['pinned'] is True for item in report['backups'])",
       "    results['skipped_malformed'] = all(item['id'] == pid for item in report['backups'])",
       'finally:',
@@ -403,7 +403,7 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       "    pid = 'abcdef01-2345-4abc-8def-1234567890ab'",
       "    snap = backups / ('upgrade-' + pid)",
       '    snap.mkdir()',
-      "    (snap / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+      "    (snap / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
       '    real_replace = os.replace',
       '    def boom(*args, **kwargs):',
       "        raise OSError('simulated replace failure')",
@@ -415,7 +415,7 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (Python level)', () => {
       '        code = error.code',
       '    os.replace = real_replace',
       "    results['code'] = code",
-      "    results['still_unpinned'] = _j.loads((snap / '.newcc-backup.json').read_text())['pinned'] is False",
+      "    results['still_unpinned'] = _j.loads((snap / '.oria-backup.json').read_text())['pinned'] is False",
       "    results['no_tmp'] = not [n for n in os.listdir(snap) if n.endswith('.tmp')]",
       'finally:',
       '    shutil.rmtree(root)',
@@ -460,20 +460,20 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (end-to-end through the Pytho
   it('flips only pinned and reports refreshed bytes; home and journals untouched', async () => {
     const { instance, options } = await fixture();
     const dir = await fakeSnapshot(instance, id, 10_000, false);
-    const before = JSON.parse(await readFile(path.join(dir, '.newcc-backup.json'), 'utf8'));
+    const before = JSON.parse(await readFile(path.join(dir, '.oria-backup.json'), 'utf8'));
     const report = await setOriaCoreBackupPinned(instance, options, identity, {
       id,
       pinned: true,
     });
-    const after = JSON.parse(await readFile(path.join(dir, '.newcc-backup.json'), 'utf8'));
+    const after = JSON.parse(await readFile(path.join(dir, '.oria-backup.json'), 'utf8'));
     expect(after).toEqual({ ...before, pinned: true });
     expect(after.files).toEqual(before.files);
-    expect(await readdir(dir)).toEqual(['.newcc-backup.json', 'payload']); // no temp leftovers
+    expect(await readdir(dir)).toEqual(['.oria-backup.json', 'payload']); // no temp leftovers
     const entry = report.backups.find((backup) => backup.id === id)!;
     expect(entry.pinned).toBe(true);
     expect(entry.bytes).toBe(
       (await lstat(path.join(dir, 'payload'))).size +
-        (await readFile(path.join(dir, '.newcc-backup.json'))).length
+        (await readFile(path.join(dir, '.oria-backup.json'))).length
     );
     expect(report.backupBytes).toBeGreaterThan(0);
     // No upgrade work: home untouched, no journal, no new snapshots.
@@ -497,7 +497,7 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (end-to-end through the Pytho
     }
     // Explicit failure: still unpinned, nothing changed.
     const after = JSON.parse(
-      await readFile(path.join(instance.backupDir, 'upgrade-' + id, '.newcc-backup.json'), 'utf8')
+      await readFile(path.join(instance.backupDir, 'upgrade-' + id, '.oria-backup.json'), 'utf8')
     );
     expect(after.pinned).toBe(false);
     // With the lock released the same pin succeeds.
@@ -516,13 +516,13 @@ describe.skipIf(!hostRuntimeAvailable)('backup pin (end-to-end through the Pytho
       const original = path.join(instance.userDataPath, 'separate-fixture');
       await rename(snapshot, original);
       await symlink(original, snapshot, 'junction');
-      const metadata = path.join(original, '.newcc-backup.json');
+      const metadata = path.join(original, '.oria-backup.json');
       const contents = await readFile(metadata);
       await expect(
         setOriaCoreBackupPinned(instance, options, identity, { id, pinned: true })
       ).rejects.toMatchObject({ code: 'UNSAFE_PATH' });
       expect(await readFile(metadata)).toEqual(contents);
-      expect(await readdir(original)).toEqual(['.newcc-backup.json', 'payload']);
+      expect(await readdir(original)).toEqual(['.oria-backup.json', 'payload']);
     },
     30_000
   );

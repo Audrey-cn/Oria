@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { readOriaEnv } from '../../shared/oria-env';
 import { recoveredId } from './instance-layout';
-import { resolveNewCCOriaCoreInstance, type NewCCOriaCoreInstance } from './instance';
+import { resolveOriaCoreInstance, type OriaCoreInstance } from './instance';
 import { sanitizeOriaCorePythonEnvironment } from './python-env';
 import type { OriaCoreRuntimePaths } from './types';
 
@@ -49,7 +49,7 @@ export class OriaCoreMessagingSdkManager {
   constructor(
     private readonly input: {
       paths: OriaCoreRuntimePaths;
-      instance: NewCCOriaCoreInstance;
+      instance: OriaCoreInstance;
       environment?: NodeJS.ProcessEnv;
     }
   ) {}
@@ -127,7 +127,7 @@ export class OriaCoreMessagingSdkManager {
       // Recovered homes are selected by the main process and are direct
       // children of the same userData root, just like the original home.
       const configuredHome = readOriaEnv('ENGINE_HOME', this.input.environment)?.trim();
-      const original = resolveNewCCOriaCoreInstance({
+      const original = resolveOriaCoreInstance({
         userDataPath: instance.userDataPath,
         environment: this.input.environment,
       });

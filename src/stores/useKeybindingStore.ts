@@ -6,7 +6,7 @@
  */
 
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import type { KeyCombo } from '../shared/keybindings/registry';
 import { getAction } from '../shared/keybindings/registry';
 
@@ -27,6 +27,34 @@ interface KeybindingActions {
 }
 
 export type KeybindingStore = KeybindingState & KeybindingActions;
+
+export const KEYBINDINGS_STORAGE_KEY = 'oria-keybindings';
+export const LEGACY_KEYBINDINGS_STORAGE_KEY = 'new-cc-keybindings';
+
+/** Persist over `oria-keybindings`, migrating a legacy blob on first read. */
+const keybindingStorage = {
+  getItem: (name: string) => {
+    const current = localStorage.getItem(name);
+    if (current !== null) return current;
+    const legacy = localStorage.getItem(LEGACY_KEYBINDINGS_STORAGE_KEY);
+    if (legacy === null) return null;
+    try {
+      localStorage.setItem(name, legacy);
+      localStorage.removeItem(LEGACY_KEYBINDINGS_STORAGE_KEY);
+    } catch {
+      // Storage unavailable — return the legacy value without migrating.
+    }
+    return legacy;
+  },
+  setItem: (name: string, value: string) => {
+    localStorage.setItem(name, value);
+    localStorage.removeItem(LEGACY_KEYBINDINGS_STORAGE_KEY);
+  },
+  removeItem: (name: string) => {
+    localStorage.removeItem(name);
+    localStorage.removeItem(LEGACY_KEYBINDINGS_STORAGE_KEY);
+  },
+};
 
 export const useKeybindingStore = create<KeybindingStore>()(
   persist(
@@ -57,8 +85,9 @@ export const useKeybindingStore = create<KeybindingStore>()(
       },
     }),
     {
-      name: 'new-cc-keybindings',
+      name: KEYBINDINGS_STORAGE_KEY,
       version: 1,
+      storage: createJSONStorage(() => keybindingStorage),
     }
   )
 );

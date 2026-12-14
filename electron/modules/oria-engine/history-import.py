@@ -37,9 +37,9 @@ def windows_reparse(info):
     return bool(getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def regular_file(path):
+def regular_file(path, *, dir_fd=None):
     try:
-        info = path.lstat()
+        info = path.lstat() if dir_fd is None else os.stat(path.name, dir_fd=dir_fd, follow_symlinks=False)
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or windows_reparse(info):
@@ -153,20 +153,20 @@ def windows_file_descriptor(path, write=False):
 
 
 @contextmanager
-def open_digest_source(path):
+def open_digest_source(path, *, dir_fd=None):
     if os.name == 'nt':
         with windows_file_descriptor(path) as descriptor:
             with os.fdopen(descriptor, 'rb', closefd=False) as source:
                 yield source
     else:
         flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-        with os.fdopen(os.open(path, flags), 'rb') as source:
+        with os.fdopen(os.open(path if dir_fd is None else path.name, flags, dir_fd=dir_fd), 'rb') as source:
             yield source
 
 
-def file_digest(path, destination=None):
+def file_digest(path, destination=None, *, dir_fd=None):
     digest = hashlib.sha256()
-    with open_digest_source(Path(path)) as source:
+    with open_digest_source(Path(path), dir_fd=dir_fd) as source:
         opened = os.fstat(source.fileno())
         if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
             raise HistoryImportError('UNSAFE_PATH', 'Database file changed type.')
@@ -220,7 +220,7 @@ def integrity(conn, *, before_migration=False):
         raise HistoryImportError('INVALID_DATABASE', 'Database contains broken history references.')
 
 
-def snapshot(source, work, attempts=3, max_bytes=10 * 1024**3):
+def snapshot(source, work, attempts=3, max_bytes=10 * 1024**3, *, dir_fd=None):
     """Copy a stable main/WAL set without SQLite touching the native directory.
 
     Two full content passes plus identity/mtime/ctime/size checks bracket the entire
@@ -234,7 +234,7 @@ def snapshot(source, work, attempts=3, max_bytes=10 * 1024**3):
         raw_dir = work / f'raw-{uuid.uuid4().hex}'
         private_dir(raw_dir)
         try:
-            before = [regular_file(p) for p in files]
+            before = [regular_file(p, dir_fd=dir_fd) for p in files]
             if before[0] is None:
                 raise HistoryImportError('SOURCE_MISSING', 'No state.db was found in the selected home.')
             if before[2] and before[2][2]:
@@ -249,11 +249,11 @@ def snapshot(source, work, attempts=3, max_bytes=10 * 1024**3):
             headroom = max(required // 10, 512 * 1024**2)
             if shutil.disk_usage(work).free < required + headroom:
                 raise HistoryImportError('INSUFFICIENT_SPACE', 'Not enough free space for a verified database snapshot.')
-            copied = [file_digest(p, raw_dir / p.name) if info else None for p, info in zip(files, before)]
-            if before != [regular_file(p) for p in files]:
+            copied = [file_digest(p, raw_dir / p.name, dir_fd=dir_fd) if info else None for p, info in zip(files, before)]
+            if before != [regular_file(p, dir_fd=dir_fd) for p in files]:
                 continue
-            verified = [file_digest(p) if info else None for p, info in zip(files, before)]
-            if copied != verified or before != [regular_file(p) for p in files]:
+            verified = [file_digest(p, dir_fd=dir_fd) if info else None for p, info in zip(files, before)]
+            if copied != verified or before != [regular_file(p, dir_fd=dir_fd) for p in files]:
                 continue
             raw = raw_dir / source.name
             # A private WAL copy may need recovery/SHM creation. No native path is attached.

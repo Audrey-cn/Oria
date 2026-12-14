@@ -1,3 +1,4 @@
+import { isOriaCoreCompatibilityFailure } from '../../../../electron/shared/oria-initialization';
 import {
   OriaEngineStoppedPanel,
   OriaRecoveryInstances,
@@ -229,12 +230,7 @@ export function OriaEngineRepair({
   // Raw failure diagnosis (status message or the chat error prop). Never shown
   // as chrome: it may be an untranslated diagnostic — kept in marked details.
   const rawFailureMessage = status.failure?.message || error || null;
-  const compatibilityBlocked = [
-    'DOWNGRADE_BLOCKED',
-    'UNSUPPORTED_SCHEMA',
-    'RECOVERY_REQUIRED',
-    'INSUFFICIENT_SPACE',
-  ].includes(status.failure?.code ?? '');
+  const compatibilityBlocked = isOriaCoreCompatibilityFailure(status.failure?.code);
   const [backups, setBackups] = useState<Array<{ id: string; createdAt: number; schema: number }>>(
     []
   );

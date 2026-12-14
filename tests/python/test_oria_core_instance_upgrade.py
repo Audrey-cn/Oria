@@ -1,4 +1,6 @@
 """Stage 4 offline upgrade transactions against real bundled Hermes SQLite."""
+from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,6 +53,98 @@ class UpgradeTests(unittest.TestCase):
         os.environ.clear()
         os.environ.update(self.old_env)
         self.temp.cleanup()
+
+    def make_profiles(self):
+        from oria_core_state import SessionDB
+        for name in ('scout', 'scribe'):
+            profile = self.home / 'profiles' / name
+            profile.mkdir(parents=True)
+            db = SessionDB(profile / 'state.db')
+            db.import_sessions([{'id': name, 'source': 'cli', 'started_at': 1,
+                                 'messages': [{'role': 'user', 'content': name, 'timestamp': 2}]}])
+            db.close()
+        return self.home / 'profiles/scout'
+
+    def test_named_backups_activation_restore_and_shell_only(self):
+        scout = self.make_profiles()
+        with closing(sqlite3.connect(scout / 'state.db')) as db:
+            db.execute('ALTER TABLE sessions DROP COLUMN compression_failure_error')
+            db.execute('UPDATE schema_version SET version=31')
+            db.commit()
+        for transient in ('logs', 'cache'):
+            (scout / transient).mkdir(exist_ok=True)
+            (scout / transient / 'transient').touch()
+        target = self.root / 'external'
+        target.write_text('external target must stay outside snapshots')
+        subtrees = ('skills', 'plugins', 'scripts', 'hooks', 'profiles/scout/skills')
+        for subtree in subtrees:
+            (self.home / subtree).mkdir(exist_ok=True)
+            (self.home / subtree / 'external').symlink_to(target)
+        report = run(self.options)
+        item = report['backups'][0]
+        backup = Path(self.options['backupDir']) / ('upgrade-' + item['id'])
+        manifest = json.loads((backup / '.oria-backup.json').read_text())['files']
+        for subtree in subtrees:
+            self.assertEqual(os.readlink(self.home / subtree / 'external'), str(target))
+            self.assertFalse(os.path.lexists(backup / subtree / 'external'))
+        for transient in ('logs', 'cache'):
+            self.assertFalse((backup / 'profiles/scout' / transient).exists())
+        recovered = run(dict(self.options, restoreId=item['id']))['recoveredName']
+        for name in ('scout', 'scribe'):
+            relative = f'profiles/{name}/state.db'
+            self.assertEqual(manifest[relative], hashlib.sha256((backup / relative).read_bytes()).hexdigest())
+            for base in (backup, self.home, self.root / recovered):
+                with closing(sqlite3.connect(base / relative)) as db:
+                    self.assertEqual(db.execute('SELECT id FROM sessions').fetchall(), [(name,)])
+                    self.assertEqual(db.execute('SELECT content FROM messages').fetchall(), [(name,)])
+                    self.assertEqual(db.execute('PRAGMA integrity_check').fetchone(), ('ok',))
+                    expected_version = 31 if name == 'scout' and base != self.home else 32
+                    self.assertEqual(db.execute('SELECT version FROM schema_version').fetchone(), (expected_version,))
+        self.options['identity']['appVersion'] = 'beta.7'
+        with patch.dict(namespace, upgrade_size=unittest.mock.Mock(side_effect=AssertionError)):
+            self.assertEqual(len(run(self.options)['backups']), 1)
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX directory descriptors')
+    def test_profile_snapshot_stays_anchored_when_parent_is_replaced(self):
+        scout = self.make_profiles()
+        parked = self.root / 'parked'
+        # After acquiring the original directory, redirect its name to another valid DB.
+        with namespace['database_directory'](self.home, scout) as fd:
+            scout.rename(parked)
+            scout.symlink_to(self.home / 'profiles/scribe', target_is_directory=True)
+            snap = namespace['snapshot'](scout / 'state.db', self.root, dir_fd=fd)
+        with closing(sqlite3.connect(snap)) as db:
+            self.assertEqual(db.execute('SELECT id FROM sessions').fetchall(), [('scout',)])
+
+    def test_shell_only_validates_named_wal_without_tree_scan(self):
+        self.make_profiles()
+        first = run(self.options)
+        self.options['identity']['appVersion'] = 'beta.7'
+        path = self.home / 'profiles/scout/state.db'
+        with closing(sqlite3.connect(path)) as conn:
+            conn.execute('PRAGMA journal_mode=WAL')
+            conn.execute("UPDATE sessions SET title='committed in WAL'")
+            conn.commit()
+            self.assertGreater(path.with_name('state.db-wal').stat().st_size, 0)
+            with patch.dict(namespace, upgrade_size=unittest.mock.Mock(side_effect=AssertionError)):
+                self.assertEqual(run(self.options)['backups'], first['backups'])
+                conn.execute('UPDATE schema_version SET version=999')
+                conn.commit()
+                with self.assertRaises(HistoryImportError) as error:
+                    run(self.options)
+                self.assertEqual(error.exception.code, 'DOWNGRADE_BLOCKED')
+
+    def test_newer_named_schema_prevents_all_writes(self):
+        scout = self.make_profiles()
+        with closing(sqlite3.connect(scout / 'state.db')) as db:
+            db.execute('UPDATE schema_version SET version=999')
+            db.commit()
+        before = {p:p.read_bytes() for p in self.home.rglob('state.db')}
+        with self.assertRaises(HistoryImportError) as ctx:
+            run(self.options)
+        self.assertEqual(ctx.exception.code, 'DOWNGRADE_BLOCKED')
+        self.assertEqual(before, {p:p.read_bytes() for p in before})
+        self.assertFalse(Path(self.options['backupDir']).exists())
 
     def test_compatibility_only_never_upgrades_candidate_or_creates_journal(self):
         # Byte-dict equality is the refusal-path guarantee: checkOnly never runs
@@ -148,6 +242,26 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(len(run(self.options)['backups']), 1)
         self.assertNotIn('SECRET', json.dumps(report))
 
+    def test_shell_update_promotes_legacy_markers_without_scanning_or_copying(self):
+        report = run(self.options)
+        compatibility = self.home / '.oria-compatibility.json'
+        legacy = self.home / '.newcc-compatibility.json'
+        compatibility.rename(legacy)
+        initialization = b'{"formatVersion":1,"mode":"fresh"}\n'
+        (self.home / '.newcc-initialized.json').write_bytes(initialization)
+        original = (self.home / 'state.db').read_bytes()
+        self.options['identity']['appVersion'] = '2'
+        def no_scan(*args, **kwargs):
+            self.fail('A desktop version change must reuse the existing snapshot listing')
+        with patch.dict(namespace, upgrade_size=no_scan, upgrade_copy=no_scan,
+                        upgrade_available=no_scan):
+            self.assertEqual(run(self.options)['backups'], report['backups'])
+        self.assertEqual(json.loads(compatibility.read_bytes())['appVersion'], '2')
+        self.assertFalse(legacy.exists())
+        self.assertEqual((self.home / '.oria-initialized.json').read_bytes(), initialization)
+        self.assertFalse((self.home / '.newcc-initialized.json').exists())
+        self.assertEqual((self.home / 'state.db').read_bytes(), original)
+
     def test_known_old_schema_migrates_private_candidate(self):
         with sqlite3.connect(self.home / 'state.db') as conn:
             conn.execute('ALTER TABLE sessions DROP COLUMN compression_failure_error')
@@ -166,7 +280,7 @@ class UpgradeTests(unittest.TestCase):
         self.options['identity']['commit'] = 'pinned'
         report = run(self.options)
         pinned = report['backups'][0]['id']
-        metadata = self.root / 'oria-core-backups' / ('upgrade-' + pinned) / '.newcc-backup.json'
+        metadata = self.root / 'oria-core-backups' / ('upgrade-' + pinned) / '.oria-backup.json'
         data = json.loads(metadata.read_text())
         data['pinned'] = True
         metadata.write_text(json.dumps(data))
@@ -183,7 +297,7 @@ class UpgradeTests(unittest.TestCase):
             with self.assertRaisesRegex(Exception, '空间不足'):
                 run(self.options)
         self.assertEqual(before, (self.home / 'state.db').read_bytes())
-        self.assertFalse((self.home / '.newcc-compatibility.json').exists())
+        self.assertFalse((self.home / '.oria-compatibility.json').exists())
 
     def test_downgrade_refused_before_migration(self):
         with sqlite3.connect(self.home / 'state.db') as conn:
@@ -198,7 +312,7 @@ class UpgradeTests(unittest.TestCase):
             conn.execute('CREATE TABLE future_capability (id TEXT)')
         with self.assertRaisesRegex(Exception, 'Unsupported Hermes schema'):
             run(self.options)
-        self.assertFalse((self.home / '.newcc-compatibility.json').exists())
+        self.assertFalse((self.home / '.oria-compatibility.json').exists())
 
     def test_wal_snapshot(self):
         conn = sqlite3.connect(self.home / 'state.db')
@@ -225,6 +339,64 @@ class UpgradeTests(unittest.TestCase):
         with sqlite3.connect(recovered / 'state.db') as conn:
             self.assertEqual(conn.execute('SELECT version FROM schema_version').fetchone()[0], 32)
 
+    def test_legacy_backup_can_be_listed_pinned_restored_and_deleted(self):
+        backup_id = run(self.options)['backups'][0]['id']
+        backups = Path(self.options['backupDir'])
+        snapshot = backups / ('upgrade-' + backup_id)
+        canonical = snapshot / '.oria-backup.json'
+        legacy = snapshot / '.newcc-backup.json'
+        canonical.rename(legacy)
+        manifest = json.loads(legacy.read_bytes())['files']
+        self.assertEqual(run({**self.options, 'listOnly': True})['backups'][0]['id'], backup_id)
+        def remove():
+            info = snapshot.stat()
+            identity = (info.st_dev, info.st_ino)
+            if os.name == 'nt':
+                return namespace['windows_delete_backup'](backups, backup_id, identity)
+            with backup_root(backups) as (fd, root_identity):
+                return delete_backup(fd, root_identity, backup_id, identity)
+        def pin(value):
+            report = run({**self.options, 'pin': {'id': backup_id, 'pinned': value}})
+            self.assertIs(report['backups'][0]['pinned'], value)
+            self.assertIs(json.loads(legacy.read_bytes())['pinned'], value)
+            self.assertFalse(canonical.exists())
+        pin(True)
+        control = Path(self.options['controlDir'])
+        cache = json.loads((control / 'upgrade-summary.json').read_bytes())
+        cached_backups = namespace['upgrade_cached_backups']
+        self.assertTrue(cached_backups(control, backups, cache['identity'])[0]['pinned'])
+        self.assertFalse(remove())
+        restored = run({**self.options, 'restoreId': backup_id})
+        recovered = self.root / restored['recoveredName']
+        self.assertEqual((recovered / 'config.yaml').read_text(), 'model: preserved')
+        self.assertFalse((recovered / legacy.name).exists())
+        self.assertFalse((recovered / canonical.name).exists())
+        self.assertEqual(json.loads((recovered / '.oria-recovery.json').read_text())['backupId'], backup_id)
+        pin(False)
+        self.assertEqual(json.loads(legacy.read_bytes())['files'], manifest)
+        self.assertTrue(remove())
+        self.assertFalse(snapshot.exists())
+
+    def test_backup_lookup_prefers_canonical_and_rejects_unsafe_primary(self):
+        backup_id = run(self.options)['backups'][0]['id']
+        snapshot = Path(self.options['backupDir']) / ('upgrade-' + backup_id)
+        canonical = snapshot / '.oria-backup.json'
+        legacy = snapshot / '.newcc-backup.json'
+        canonical.rename(legacy)
+        run({**self.options, 'listOnly': True})
+        control = Path(self.options['controlDir'])
+        identity = json.loads((control / 'upgrade-summary.json').read_bytes())['identity']
+        canonical.write_bytes(legacy.read_bytes())
+        self.assertIsNone(namespace['upgrade_cached_backups'](control, snapshot.parent, identity))
+        run({**self.options, 'pin': {'id': backup_id, 'pinned': True}})
+        self.assertTrue(run({**self.options, 'listOnly': True})['backups'][0]['pinned'])
+        self.assertFalse(json.loads(legacy.read_bytes())['pinned'])
+        canonical.unlink()
+        os.link(legacy, canonical)
+        with self.assertRaises(HistoryImportError) as error:
+            run({**self.options, 'listOnly': True})
+        self.assertEqual(error.exception.code, 'UNSAFE_PATH')
+
     def test_corrupt_config_backup_refused(self):
         report = run(self.options)
         backup = self.root / 'oria-core-backups' / ('upgrade-' + report['backups'][0]['id'])
@@ -236,7 +408,7 @@ class UpgradeTests(unittest.TestCase):
 
     def test_future_fts_record_refused_without_rewriting(self):
         run(self.options)
-        record = self.home / '.newcc-compatibility.json'
+        record = self.home / '.oria-compatibility.json'
         data = json.loads(record.read_text())
         data['ftsStorageVersion'] = 999
         record.write_text(json.dumps(data))
@@ -311,27 +483,27 @@ class UpgradeTests(unittest.TestCase):
                 run(self.options)
         self.assertEqual(before, (self.home / 'state.db').read_bytes())
         run(self.options)
-        self.assertTrue((self.home / '.newcc-compatibility.json').exists())
+        self.assertTrue((self.home / '.oria-compatibility.json').exists())
 
     def test_backup_metadata_scoped_to_backups_dir(self):
         report = run(self.options)
         backup = self.root / 'oria-core-backups' / ('upgrade-' + report['backups'][0]['id'])
         # The active home only ever carries the compatibility record.
-        self.assertNotIn('.newcc-backup.json', [p.name for p in self.home.iterdir()])
-        self.assertTrue((backup / '.newcc-backup.json').exists())
-        metadata = json.loads((backup / '.newcc-backup.json').read_text())
+        self.assertNotIn('.oria-backup.json', [p.name for p in self.home.iterdir()])
+        self.assertTrue((backup / '.oria-backup.json').exists())
+        metadata = json.loads((backup / '.oria-backup.json').read_text())
         self.assertEqual(metadata['id'], report['backups'][0]['id'])
-        self.assertNotIn('.newcc-backup.json', metadata['files'])
+        self.assertNotIn('.oria-backup.json', metadata['files'])
         # A stale home residual self-heals on the next real upgrade.
-        (self.home / '.newcc-backup.json').write_text(json.dumps({'pinned': False, 'id': 'stale'}))
+        (self.home / '.oria-backup.json').write_text(json.dumps({'pinned': False, 'id': 'stale'}))
         self.options['identity']['commit'] = 'next'
         run(self.options)
-        self.assertNotIn('.newcc-backup.json', [p.name for p in self.home.iterdir()])
+        self.assertNotIn('.oria-backup.json', [p.name for p in self.home.iterdir()])
         # Recovery carries the snapshot contents and the recovery marker, never backup metadata.
         result = run({**self.options, 'restoreId': report['backups'][0]['id']})
         recovered = self.root / result['recoveredName']
-        self.assertNotIn('.newcc-backup.json', [p.name for p in recovered.iterdir()])
-        self.assertTrue((recovered / '.newcc-recovery.json').exists())
+        self.assertNotIn('.oria-backup.json', [p.name for p in recovered.iterdir()])
+        self.assertTrue((recovered / '.oria-recovery.json').exists())
 
     def test_real_upgrade_keeps_home_content_unchanged(self):
         # Real-upgrade invariant: content unchanged, not bytes — state.db SQLite
@@ -375,7 +547,7 @@ class UpgradeTests(unittest.TestCase):
                     or (rel.startswith('logs/') and rel != 'logs/runtime-forensics.jsonl')
                     or rel in ('gateway.pid', 'gateway.lock', 'gateway_state.json',
                                'state.db-wal', 'state.db-shm', 'state.db-journal',
-                               '.newcc-backup.json'))
+                               '.oria-backup.json'))
         for rel in ('cache/schema_columns.json', 'logs/x.log', 'gateway_state.json'):
             self.assertIn(rel, before)
             self.assertNotIn(rel, after)
@@ -386,11 +558,11 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual((self.home / 'logs' / 'runtime-forensics.jsonl').stat().st_mode & 0o777, 0o600)
         self.assertEqual(set(after), {rel for rel in before if not excluded(rel)})
         for rel, data in before.items():
-            if rel in ('state.db', '.newcc-compatibility.json') or excluded(rel):
+            if rel in ('state.db', '.oria-compatibility.json') or excluded(rel):
                 continue
             self.assertEqual(after[rel], data)
         self.assertEqual(
-            json.loads((self.home / '.newcc-compatibility.json').read_text())['commit'],
+            json.loads((self.home / '.oria-compatibility.json').read_text())['commit'],
             'content-invariant')
         # state.db is content-only: byte inequality (SQLite header fields) is
         # legal and must not fail this test — byte equality is deliberately not
@@ -444,7 +616,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -484,7 +656,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -519,7 +691,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -567,7 +739,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -606,7 +778,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -659,7 +831,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -704,7 +876,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)
@@ -761,7 +933,7 @@ class UpgradeTests(unittest.TestCase):
         hid = 'abcdef01-2345-4abc-8def-1234567890ab'
         target = backups / ('upgrade-' + hid)
         target.mkdir()
-        (target / '.newcc-backup.json').write_text(json.dumps({
+        (target / '.oria-backup.json').write_text(json.dumps({
             'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32,
             'pinned': False, 'files': {}}))
         (target / 'payload').write_text('x' * 100)

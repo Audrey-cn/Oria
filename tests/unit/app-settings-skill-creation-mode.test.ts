@@ -20,10 +20,7 @@ describe('skill creation mode persistence', () => {
     'keeps native automatic skill creation as the default with existing settings: %s',
     async (existing) => {
       if (existing)
-        storage.set(
-          'new-cc-settings',
-          JSON.stringify({ runMode: 'standard', userName: 'Existing' })
-        );
+        storage.set('oria-settings', JSON.stringify({ runMode: 'standard', userName: 'Existing' }));
       const { useAppStore } = await import('../../src/stores/useAppStore');
       expect(useAppStore.getState().settings.skillCreationMode).toBe('auto');
       if (existing) expect(useAppStore.getState().settings.userName).toBe('Existing');
@@ -33,17 +30,17 @@ describe('skill creation mode persistence', () => {
   it('persists curated mode and restores it after reloading the store', async () => {
     const { useAppStore } = await import('../../src/stores/useAppStore');
     useAppStore.getState().updateSettings({ skillCreationMode: 'curated' });
-    expect(JSON.parse(storage.get('new-cc-settings')!).skillCreationMode).toBe('curated');
+    expect(JSON.parse(storage.get('oria-settings')!).skillCreationMode).toBe('curated');
     vi.resetModules();
     const reloaded = await import('../../src/stores/useAppStore');
     expect(reloaded.useAppStore.getState().settings.skillCreationMode).toBe('curated');
     reloaded.useAppStore.getState().updateSettings({ skillCreationMode: 'auto' });
-    expect(JSON.parse(storage.get('new-cc-settings')!).skillCreationMode).toBe('auto');
+    expect(JSON.parse(storage.get('oria-settings')!).skillCreationMode).toBe('auto');
   });
 
   it('normalizes unsupported stored modes without discarding unrelated preferences', async () => {
     storage.set(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({ skillCreationMode: 'unknown', userName: 'Keep' })
     );
     const { useAppStore } = await import('../../src/stores/useAppStore');
@@ -55,10 +52,7 @@ describe('skill creation mode persistence', () => {
     'defaults context hygiene reminders and empty review timestamps with existing settings: %s',
     async (existing) => {
       if (existing)
-        storage.set(
-          'new-cc-settings',
-          JSON.stringify({ runMode: 'standard', userName: 'Existing' })
-        );
+        storage.set('oria-settings', JSON.stringify({ runMode: 'standard', userName: 'Existing' }));
       const { useAppStore } = await import('../../src/stores/useAppStore');
       expect(useAppStore.getState().settings).toMatchObject({
         contextHygieneReminderEnabled: true,
@@ -76,7 +70,7 @@ describe('skill creation mode persistence', () => {
       contextHygieneSnoozedUntil: 1795900000000,
       contextHygieneLastReviewedAt: 0,
     });
-    expect(JSON.parse(storage.get('new-cc-settings')!)).toMatchObject({
+    expect(JSON.parse(storage.get('oria-settings')!)).toMatchObject({
       contextHygieneReminderEnabled: false,
       contextHygieneSnoozedUntil: 1795900000000,
       contextHygieneLastReviewedAt: 0,
@@ -93,7 +87,7 @@ describe('skill creation mode persistence', () => {
       contextHygieneSnoozedUntil: null,
       contextHygieneLastReviewedAt: null,
     });
-    expect(JSON.parse(storage.get('new-cc-settings')!)).toMatchObject({
+    expect(JSON.parse(storage.get('oria-settings')!)).toMatchObject({
       contextHygieneReminderEnabled: true,
       contextHygieneSnoozedUntil: null,
       contextHygieneLastReviewedAt: null,
@@ -104,7 +98,7 @@ describe('skill creation mode persistence', () => {
     'defaults malformed persisted reminder preference %j without losing other settings',
     async (invalid) => {
       storage.set(
-        'new-cc-settings',
+        'oria-settings',
         JSON.stringify({
           runMode: 'standard',
           userName: 'Keep',
@@ -126,7 +120,7 @@ describe('skill creation mode persistence', () => {
     'clears malformed persisted timestamps %s without losing other settings',
     async (invalidJson) => {
       storage.set(
-        'new-cc-settings',
+        'oria-settings',
         `{"runMode":"standard","userName":"Keep","contextHygieneReminderEnabled":false,"contextHygieneSnoozedUntil":${invalidJson},"contextHygieneLastReviewedAt":${invalidJson}}`
       );
       const { useAppStore } = await import('../../src/stores/useAppStore');
@@ -159,7 +153,7 @@ describe('skill creation mode persistence', () => {
         contextHygieneSnoozedUntil: null,
         contextHygieneLastReviewedAt: null,
       });
-      expect(JSON.parse(storage.get('new-cc-settings')!)).toMatchObject({
+      expect(JSON.parse(storage.get('oria-settings')!)).toMatchObject({
         contextHygieneSnoozedUntil: null,
         contextHygieneLastReviewedAt: null,
       });

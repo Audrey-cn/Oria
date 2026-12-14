@@ -2279,9 +2279,9 @@ describe('settings maintenance service', () => {
       `${testUserDataPath}/store.json`,
       JSON.stringify({ sessions: [{ id: 's1', title: 'Chat', messages: [] }] }, null, 2)
     );
-    fs.writeFileSync(`${testUserDataPath}/new-cc.db`, 'sqlite snapshot');
+    fs.writeFileSync(`${testUserDataPath}/oria.db`, 'sqlite snapshot');
     fs.writeFileSync(
-      `${testUserDataPath}/new-cc-store.json`,
+      `${testUserDataPath}/oria-store.json`,
       JSON.stringify({ sessions: [{ id: 'fallback-session', title: 'Fallback' }] }, null, 2)
     );
     fs.writeFileSync(
@@ -2346,12 +2346,45 @@ describe('settings maintenance service', () => {
       files?: Array<{ name: string; encoding: string; content: string }>;
     };
 
-    expect(exported.files?.some((file) => file.name === 'new-cc.db')).toBe(true);
-    expect(exported.files?.some((file) => file.name === 'new-cc-store.json')).toBe(true);
+    expect(exported.files?.some((file) => file.name === 'oria.db')).toBe(true);
+    expect(exported.files?.some((file) => file.name === 'oria-store.json')).toBe(true);
     expect(exported.files?.some((file) => file.name === 'proposal-ledger.json')).toBe(true);
-    expect(exported.files?.find((file) => file.name === 'new-cc.db')?.content).toBe(
+    expect(exported.files?.find((file) => file.name === 'oria.db')?.content).toBe(
       Buffer.from('sqlite snapshot').toString('base64')
     );
+  });
+
+  it.each([
+    ['oria.db', 'oria-store.json'],
+    ['new-cc.db', 'new-cc-store.json'],
+  ])('restores a bundle containing %s and its matching sidecars', async (database, store) => {
+    const { exportLocalData, importData } =
+      await import('../../electron/modules/settings-maintenance/service');
+    const fs = await import('fs');
+    if (database !== 'oria.db') {
+      fs.renameSync(join(testUserDataPath, 'oria.db'), join(testUserDataPath, database));
+      fs.renameSync(join(testUserDataPath, 'oria-store.json'), join(testUserDataPath, store));
+    } else {
+      fs.writeFileSync(join(testUserDataPath, 'new-cc.db-wal'), 'stale legacy WAL');
+    }
+    fs.writeFileSync(join(testUserDataPath, database + '-wal'), 'committed WAL bytes');
+    fs.writeFileSync(join(testUserDataPath, database + '-shm'), 'matching SHM bytes');
+    const exported = await exportLocalData();
+    expect(exported.ok).toBe(true);
+    const bundle = JSON.parse(fs.readFileSync(exported.filePath, 'utf8'));
+    expect(bundle.files.map((file: { name: string }) => file.name).sort()).toEqual(
+      [database, database + '-wal', database + '-shm', store, 'proposal-ledger.json'].sort()
+    );
+    const destination = join(testUserDataPath, 'restored');
+
+    expect(importData(exported.filePath, destination)).toEqual({ ok: true });
+    expect(fs.readFileSync(join(destination, 'oria.db'), 'utf8')).toBe('sqlite snapshot');
+    expect(fs.readFileSync(join(destination, 'oria.db-wal'), 'utf8')).toBe('committed WAL bytes');
+    expect(fs.readFileSync(join(destination, 'oria.db-shm'), 'utf8')).toBe('matching SHM bytes');
+    expect(JSON.parse(fs.readFileSync(join(destination, 'oria-store.json'), 'utf8'))).toEqual({
+      sessions: [{ id: 'fallback-session', title: 'Fallback' }],
+    });
+    expect(importData(exported.filePath, destination)).toMatchObject({ ok: false });
   });
 
   it('returns a cancelled result without writing an export file', async () => {

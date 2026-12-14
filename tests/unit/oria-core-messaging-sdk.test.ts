@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { OriaCoreMessagingSdkManager } from '../../electron/modules/oria-engine/messaging-sdk';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { resolveHostRuntimePython } from './helpers/oria-core-host-python';
 
 const { hostPythonExecutable, hostRuntimeAvailable } = resolveHostRuntimePython();
@@ -16,7 +16,7 @@ afterEach(async () => {
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), 'oria-core-messaging-'));
   roots.push(root);
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: root });
+  const instance = resolveOriaCoreInstance({ userDataPath: root });
   const paths = {
     sourceRoot: path.resolve('runtime/oria-engine'),
     pythonExecutable: hostPythonExecutable!,
@@ -39,7 +39,7 @@ describe.skipIf(!hostRuntimeAvailable)('Hermes messaging SDK manager', () => {
   it('detects SDKs in the explicitly configured managed home', async () => {
     const { root, paths } = await fixture();
     const environment = { HOME: root, ORIA_ENGINE_HOME: path.join(root, 'chosen-home') };
-    const instance = resolveNewCCOriaCoreInstance({
+    const instance = resolveOriaCoreInstance({
       userDataPath: path.join(root, 'desktop'),
       environment,
     });

@@ -1,3 +1,4 @@
+import { isOriaCoreCompatibilityFailure } from '../../../../electron/shared/oria-initialization';
 import { isTransientBridgeFailure } from '../../../shared/lib/bridgeRead';
 import {
   GATEWAY_STARTUP_MS,
@@ -236,6 +237,12 @@ export function AppBootSplash({
     const acceptStatus = (status: RuntimeStatus) => {
       if (!active || finished) return;
       transientFailures = 0;
+      if (status.state === 'invalid' && isOriaCoreCompatibilityFailure(status.failure?.code)) {
+        finished = true;
+        clearWaiting();
+        setDismissed(true);
+        return;
+      }
       const failed = ['crashed', 'invalid', 'stopped', 'stopping'].includes(status.state);
       // Starting maintenance first echoes the old terminal status. That echo
       // is not a failure of this new attempt; its result/deadline still is.

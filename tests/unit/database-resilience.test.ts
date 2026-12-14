@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   existsSync,
@@ -6,6 +7,8 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -29,8 +32,8 @@ let jsonPath: string;
 
 beforeEach(() => {
   electron.userData = mkdtempSync(join(tmpdir(), 'oria-database-'));
-  dbPath = join(electron.userData, 'new-cc.db');
-  jsonPath = join(electron.userData, 'new-cc-store.json');
+  dbPath = join(electron.userData, 'oria.db');
+  jsonPath = join(electron.userData, 'oria-store.json');
   service = new DatabaseService();
   electron.showErrorBox.mockClear();
 });
@@ -42,6 +45,119 @@ afterEach(() => {
 });
 
 describe('SQLite history resilience', () => {
+  it('migrates the main database and committed rows left in a hot legacy WAL', async () => {
+    const legacy = join(electron.userData, 'new-cc.db');
+    const driver = createRequire(import.meta.url).resolve('better-sqlite3');
+    execFileSync(process.execPath, [
+      '-e',
+      `const Database = require(process.argv[1]);
+       const db = new Database(process.argv[2]);
+       db.pragma('journal_mode = WAL');
+       db.pragma('wal_autocheckpoint = 0');
+       db.exec('CREATE TABLE history (n INTEGER); INSERT INTO history VALUES (1)');
+       db.pragma('wal_checkpoint(TRUNCATE)');
+       db.exec('INSERT INTO history VALUES (2)');
+       process.exit(0);`,
+      driver,
+      legacy,
+    ]);
+    expect(statSync(legacy + '-wal').size).toBeGreaterThan(0);
+    // A copy without sidecars sees only the checkpointed row.
+    const mainFile = join(electron.userData, 'main-file-copy.db');
+    writeFileSync(mainFile, readFileSync(legacy));
+    const main = new Database(mainFile);
+    try {
+      expect(main.prepare('SELECT n FROM history').all()).toEqual([{ n: 1 }]);
+    } finally {
+      main.close();
+    }
+
+    await service.ready();
+    expect(service.sqlite().prepare('SELECT n FROM history ORDER BY n').all()).toEqual([
+      { n: 1 },
+      { n: 2 },
+    ]);
+    expect(existsSync(dbPath)).toBe(true);
+    for (const suffix of ['', '-wal', '-shm']) {
+      expect(existsSync(legacy + suffix)).toBe(false);
+    }
+  });
+
+  it('removes empty legacy sidecars and keeps a symlinked sidecar intact', async () => {
+    const legacy = join(electron.userData, 'new-cc.db');
+    new Database(legacy).close();
+    const target = join(electron.userData, 'target');
+    writeFileSync(target, '');
+    symlinkSync(target, legacy + '-wal');
+    writeFileSync(legacy + '-shm', '');
+
+    await service.ready();
+
+    expect(existsSync(dbPath)).toBe(true);
+    expect(existsSync(legacy + '-shm')).toBe(false);
+    expect(existsSync(legacy + '-wal')).toBe(true);
+  });
+
+  it('prefers the existing canonical database and leaves legacy bytes intact', async () => {
+    const current = new Database(dbPath);
+    current.exec('CREATE TABLE history (n INTEGER); INSERT INTO history VALUES (1)');
+    current.close();
+    const legacy = join(electron.userData, 'new-cc.db');
+    writeFileSync(legacy, 'legacy history');
+
+    await service.ready();
+
+    expect(service.sqlite().prepare('SELECT n FROM history').all()).toEqual([{ n: 1 }]);
+    expect(readFileSync(legacy, 'utf8')).toBe('legacy history');
+  });
+
+  it('ignores a symlinked legacy database without opening or moving its target', async () => {
+    const target = join(electron.userData, 'other.db');
+    writeFileSync(target, 'unrelated file');
+    const legacy = join(electron.userData, 'new-cc.db');
+    symlinkSync(target, legacy);
+
+    await service.ready();
+
+    expect(existsSync(dbPath)).toBe(true);
+    expect(existsSync(legacy)).toBe(true);
+    expect(readFileSync(target, 'utf8')).toBe('unrelated file');
+  });
+
+  it('keeps using the legacy database when a peer prevents leaving WAL mode', async () => {
+    const legacy = join(electron.userData, 'new-cc.db');
+    const peer = new Database(legacy);
+    try {
+      peer.pragma('journal_mode = WAL');
+      peer.exec('CREATE TABLE history (n INTEGER); INSERT INTO history VALUES (1)');
+      await service.ready();
+      expect(service.sqlite().prepare('SELECT n FROM history').all()).toEqual([{ n: 1 }]);
+      expect(existsSync(dbPath)).toBe(false);
+      expect(existsSync(legacy)).toBe(true);
+    } finally {
+      peer.close();
+    }
+  });
+
+  it('reports corrupt legacy history at its original path', async () => {
+    const legacy = join(electron.userData, 'new-cc.db');
+    writeFileSync(legacy, 'damaged history'.repeat(100));
+    await expect(service.ready()).rejects.toMatchObject({ code: 'SQLITE_NOTADB' });
+    expect(service.openFailure).toMatchObject({ kind: 'corrupt', dbPath: legacy });
+    expect(existsSync(dbPath)).toBe(false);
+  });
+
+  it('adopts the legacy JSON store and reads the existing sessions', () => {
+    const legacy = join(electron.userData, 'new-cc-store.json');
+    writeFileSync(legacy, JSON.stringify({ sessions: [{ id: 'legacy', title: 'History' }] }));
+
+    service.fileBackend.init();
+
+    expect(service.fileBackend.sessions.get('legacy')?.title).toBe('History');
+    expect(existsSync(jsonPath)).toBe(true);
+    expect(existsSync(legacy)).toBe(false);
+  });
+
   it('waits for the first legacy request and initializes once for concurrent reads', async () => {
     const { app } = await import('electron');
     await app.whenReady();
@@ -84,7 +200,7 @@ describe('SQLite history resilience', () => {
     await expect(new DatabaseService().ready()).rejects.toMatchObject({ code: 'SQLITE_NOTADB' });
     expect(readFileSync(backup)).toEqual(bytes);
     expect(readFileSync(dbPath)).toEqual(secondContents);
-    expect(readdirSync(electron.userData).sort()).toEqual(['new-cc.db', 'new-cc.db.corrupt.bak']);
+    expect(readdirSync(electron.userData).sort()).toEqual(['oria.db', 'oria.db.corrupt.bak']);
   });
 
   it('rejects a non-ok integrity result on an otherwise readable SQLite database', async () => {
@@ -132,7 +248,7 @@ describe('SQLite history resilience', () => {
       await expect(service.ready()).rejects.toThrow();
       expect(service.openFailure).toMatchObject({
         kind: 'open-failed',
-        dbPath: join(dbPath, 'new-cc.db'),
+        dbPath: join(dbPath, 'oria.db'),
       });
       expect(electron.showErrorBox).toHaveBeenCalledOnce();
       expect(existsSync(jsonPath)).toBe(false);

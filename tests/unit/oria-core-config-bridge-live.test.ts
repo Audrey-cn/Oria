@@ -1,4 +1,4 @@
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,7 +35,7 @@ describe.skipIf(!existsSync(livePython))('Hermes config bridge live e2e', () => 
       workingDirectory: path.join(repoRoot, 'runtime/oria-engine'),
     };
     sidecar = new OriaCoreRestSidecar({
-      instance: resolveNewCCOriaCoreInstance({ userDataPath: tmpHome! }),
+      instance: resolveOriaCoreInstance({ userDataPath: tmpHome! }),
       paths,
       environment: { ...process.env, ORIA_CORE_HOME: tmpHome },
       readinessTimeoutMs: 90_000,

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -529,20 +529,20 @@ describe.skipIf(!hostRuntimeAvailable)('Wave 4A cold boot fast path', () => {
         "os.environ['ORIA_CORE_HOME'] = request['sourceHome']",
         'first = upgrade_run(request)',
         'assert len(first["backups"]) == 1',
-        'original_walk, original_bytes, original_read = os.walk, tree_bytes, Path.read_text',
+        'original_walk, original_bytes, original_read = _upgrade_tree, tree_bytes, _read_marker',
         'def reject_scan(*args, **kwargs):',
         '    raise AssertionError("Fast startup scanned a tree")',
-        'def reject_manifest_read(self, *args, **kwargs):',
-        '    if self.name == ".newcc-backup.json": raise AssertionError("Fast startup read a file manifest")',
-        '    return original_read(self, *args, **kwargs)',
-        'os.walk, tree_bytes, Path.read_text = reject_scan, reject_scan, reject_manifest_read',
+        'def reject_manifest_read(directory, names, dir_fd):',
+        '    if BACKUP_MARKER in names or LEGACY_BACKUP_MARKER in names: raise AssertionError("Fast startup read a file manifest")',
+        '    return original_read(directory, names, dir_fd)',
+        '_upgrade_tree, tree_bytes, _read_marker = reject_scan, reject_scan, reject_manifest_read',
         'fast = upgrade_run(request)',
         'assert fast["backups"] == first["backups"], (first, fast)',
-        'os.walk, tree_bytes, Path.read_text = original_walk, original_bytes, original_read',
+        '_upgrade_tree, tree_bytes, _read_marker = original_walk, original_bytes, original_read',
         '(Path(request["controlDir"]) / "upgrade-summary.json").unlink()',
         'rebuilt = upgrade_run(request)',
         'assert rebuilt["backups"] == first["backups"]',
-        'os.walk, tree_bytes, Path.read_text = reject_scan, reject_scan, reject_manifest_read',
+        '_upgrade_tree, tree_bytes, _read_marker = reject_scan, reject_scan, reject_manifest_read',
         'assert upgrade_run(request)["backups"] == first["backups"]',
         'print(json.dumps({"ok": True}))',
       ].join('\n'),
@@ -574,7 +574,12 @@ describe.skipIf(!hostRuntimeAvailable)('Wave 4A cold boot fast path', () => {
     };
     await writeFile(
       path.join(home, '.newcc-compatibility.json'),
-      JSON.stringify({ ...identity, schema: 32, ftsStorageVersion: 3 })
+      JSON.stringify({
+        ...identity,
+        appVersion: 'previous-shell',
+        schema: 32,
+        ftsStorageVersion: 3,
+      })
     );
     const result = runUpgradePython(
       [
@@ -602,7 +607,6 @@ describe.skipIf(!hostRuntimeAvailable)('Wave 4A cold boot fast path', () => {
   it.each([
     { name: 'version', marker: { version: 'older' } },
     { name: 'commit', marker: { commit: 'older' } },
-    { name: 'appVersion', marker: { appVersion: 'older' } },
     { name: 'schema', marker: { schema: 31 } },
     { name: 'FTS storage', marker: { ftsStorageVersion: 2 } },
     { name: 'restore request', options: { restoreId: '00000000-0000-4000-8000-000000000001' } },
@@ -637,7 +641,7 @@ describe.skipIf(!hostRuntimeAvailable)('Wave 4A cold boot fast path', () => {
         "os.environ['ORIA_CORE_HOME'] = request['sourceHome']",
         'def detect_walk(*args, **kwargs):',
         "    raise HistoryImportError('WAVE4A_FULL_SCAN', 'Full scan preserved')",
-        'os.walk = detect_walk',
+        'upgrade_size = detect_walk',
         'sys.stdin = __import__("io").StringIO(json.dumps(request))',
         'upgrade_main()',
       ].join('\n'),
@@ -655,46 +659,61 @@ describe.skipIf(!hostRuntimeAvailable)('Wave 4A cold boot fast path', () => {
     expect(JSON.parse(result.stdout.trim())).toMatchObject({ ok: false, code: 'WAVE4A_FULL_SCAN' });
   });
 
-  it('never walks the Hermes home when the exact compatibility marker is current', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'newcc-wave4a-fast-'));
-    roots.push(root);
-    const home = path.join(root, 'oria-core');
-    const controlDir = path.join(root, 'control');
-    const backupDir = path.join(root, 'backups');
-    await mkdir(home);
-    await mkdir(controlDir);
-    const identity = {
-      protocol: 1,
-      version: 'wave4a',
-      commit: 'exact-commit',
-      appVersion: '1.0.0',
-    };
-    await writeFile(
-      path.join(home, '.newcc-compatibility.json'),
-      JSON.stringify({ ...identity, schema: 32, ftsStorageVersion: 3 })
-    );
-    const result = runUpgradePython(
-      [
-        'request = json.load(sys.stdin)',
-        "sys.path.insert(0, request['sourceRoot'])",
-        "os.environ['ORIA_CORE_HOME'] = request['sourceHome']",
-        'def reject_walk(*args, **kwargs):',
-        '    raise RuntimeError("WAVE4A_WALKED_HISTORY")',
-        'os.walk = reject_walk',
-        'sys.stdin = __import__("io").StringIO(json.dumps(request))',
-        'upgrade_main()',
-      ].join('\n'),
-      {
-        sourceHome: home,
-        controlDir,
-        backupDir,
-        identity,
-        sourceRoot: path.resolve('runtime/oria-engine'),
+  it.each(['1.0.0', '0.9.9'])(
+    'adopts legacy markers without scanning or checking full-tree disk capacity (shell %s)',
+    async (appVersion) => {
+      const root = await mkdtemp(path.join(tmpdir(), 'newcc-wave4a-fast-'));
+      roots.push(root);
+      const home = path.join(root, 'oria-core');
+      const controlDir = path.join(root, 'control');
+      const backupDir = path.join(root, 'backups');
+      await mkdir(home);
+      await mkdir(controlDir);
+      const identity = {
+        protocol: 1,
+        version: 'wave4a',
+        commit: 'exact-commit',
+        appVersion: '1.0.0',
+      };
+      await writeFile(
+        path.join(home, '.newcc-compatibility.json'),
+        JSON.stringify({ ...identity, appVersion, schema: 32, ftsStorageVersion: 3 })
+      );
+      await writeFile(path.join(home, '.newcc-initialized.json'), '{"fixture":true}');
+      const result = runUpgradePython(
+        [
+          'request = json.load(sys.stdin)',
+          "sys.path.insert(0, request['sourceRoot'])",
+          "os.environ['ORIA_CORE_HOME'] = request['sourceHome']",
+          'def reject_walk(*args, **kwargs):',
+          '    raise RuntimeError("WAVE4A_WALKED_HISTORY")',
+          'os.walk = upgrade_size = shutil.disk_usage = reject_walk',
+          'sys.stdin = __import__("io").StringIO(json.dumps(request))',
+          'upgrade_main()',
+        ].join('\n'),
+        {
+          sourceHome: home,
+          controlDir,
+          backupDir,
+          identity,
+          sourceRoot: path.resolve('runtime/oria-engine'),
+        }
+      );
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(
+        JSON.parse(await readFile(path.join(home, '.oria-compatibility.json'), 'utf8')).appVersion
+      ).toBe(identity.appVersion);
+      expect(JSON.parse(await readFile(path.join(home, '.oria-initialized.json'), 'utf8'))).toEqual(
+        { fixture: true }
+      );
+      for (const marker of ['initialized', 'compatibility']) {
+        await expect(readFile(path.join(home, `.newcc-${marker}.json`))).rejects.toMatchObject({
+          code: 'ENOENT',
+        });
       }
-    );
-    expect(result.stderr).toBe('');
-    expect(result.status).toBe(0);
-    const response = JSON.parse(result.stdout.trim());
-    expect(response).toMatchObject({ ok: true, report: { formatVersion: 1, backups: [] } });
-  });
+      const response = JSON.parse(result.stdout.trim());
+      expect(response).toMatchObject({ ok: true, report: { formatVersion: 1, backups: [] } });
+    }
+  );
 });

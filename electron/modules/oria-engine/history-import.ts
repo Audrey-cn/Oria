@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import pythonSource from './history-import.py?raw';
 import upgradeSource from './instance-upgrade.py?raw';
-import { resolveNewCCOriaCoreInstance } from './instance';
+import { resolveOriaCoreInstance } from './instance';
 import { sanitizeOriaCorePythonEnvironment } from './python-env';
 import type { OriaCoreRuntimePaths } from './types';
 
@@ -173,7 +173,7 @@ export async function importHistory(
     // Never trust inherited TMPDIR (it can point at the native source).
     await mkdir(path.dirname(instanceHome), { recursive: true, mode: 0o700 });
     launchHome = await mkdtemp(path.join(path.dirname(instanceHome), '.history-launch-'));
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: launchHome, environment: {} });
+    const instance = resolveOriaCoreInstance({ userDataPath: launchHome, environment: {} });
     const environment = sanitizeOriaCorePythonEnvironment(
       options.environment ?? process.env,
       instance

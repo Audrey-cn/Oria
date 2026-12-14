@@ -3,7 +3,7 @@ import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { sanitizeOriaCorePythonEnvironment } from '../../electron/modules/oria-engine/python-env';
 import * as worktreeDefaults from '../../electron/modules/worktree/default';
 import * as durableFs from '../../electron/shared/durable-fs';
@@ -114,7 +114,7 @@ describe('default worktree root', () => {
 it('forces UTF-8 in the embedded Python environment', async () => {
   const userDataPath = await mkdtemp(path.join(tmpdir(), 'oria-python-env-'));
   try {
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath, environment: {} });
+    const instance = resolveOriaCoreInstance({ userDataPath, environment: {} });
     const source = { PYTHONUTF8: '0', PYTHONIOENCODING: 'cp936', pythonioencoding: 'cp936' };
 
     const env = sanitizeOriaCorePythonEnvironment(source, instance);

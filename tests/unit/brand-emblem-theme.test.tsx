@@ -133,7 +133,7 @@ describe('first-run appearance', () => {
     expect(document.documentElement.dataset.mode).toBe('auto');
     expect(setNativeTheme).toHaveBeenLastCalledWith('system');
     expect(syncPreferences).toHaveBeenLastCalledWith({ theme: 'auto' }, false);
-    expect(JSON.parse(localStorage.getItem('new-cc-settings')!).theme).toBe('auto');
+    expect(JSON.parse(localStorage.getItem('oria-settings')!).theme).toBe('auto');
   });
 
   it('uses the system preference on first use and restores it on preview dismissal', async () => {
@@ -148,7 +148,7 @@ describe('first-run appearance', () => {
     useAppStore.setState({ settings: { ...settings, language: 'en' } });
     useAppStore.getState().adoptExternalTheme(settings.theme);
     setTitleBarTheme.mockClear();
-    const before = localStorage.getItem('new-cc-settings');
+    const before = localStorage.getItem('oria-settings');
     await act(async () => render(<Replay />));
     expect(screen.getByRole('button', { name: 'System', pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
@@ -161,7 +161,7 @@ describe('first-run appearance', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.documentElement.dataset.mode).toBe('auto');
     expect(useAppStore.getState().settings.theme).toBe('auto');
-    expect(localStorage.getItem('new-cc-settings')).toBe(before);
+    expect(localStorage.getItem('oria-settings')).toBe(before);
     expect(setNativeTheme).not.toHaveBeenCalled();
     expect(syncPreferences).not.toHaveBeenCalled();
   });

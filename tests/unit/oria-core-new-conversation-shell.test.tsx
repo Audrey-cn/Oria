@@ -1762,6 +1762,13 @@ describe('Hermes renderer-only new conversation shell', () => {
   it('supersedes a pending runtime activation when returning from Bot inspection', async () => {
     shellMocks.useRealChat.current = true;
     const api = installRealOriaCoreApi();
+    // On a current bridge, background previews and foreground history are distinct IPCs.
+    const page = { messages: [], previousCursor: null };
+    const getHistoryWindow = vi.fn(async () => page);
+    Object.assign(window.electronAPI.oriaCore, {
+      getHistoryWindow,
+      prefetchHistoryWindow: vi.fn(async () => page),
+    });
     api.listSessions.mockResolvedValue([
       { ...realExistingSession, sessionId: inspectedSessionId, profile: 'alpha', source: 'bot' },
     ]);
@@ -1777,6 +1784,7 @@ describe('Hermes renderer-only new conversation shell', () => {
     await switchMode('bots');
     await act(async () => pending.resolve(undefined));
     await switchMode('workbench');
+    expect(getHistoryWindow).not.toHaveBeenCalledWith({ sessionId: inspectedSessionId });
     expect(api.getHistory).not.toHaveBeenCalledWith(inspectedSessionId);
     expect(shellMocks.headerLayerProps.current?.onReturnToBot).toBeUndefined();
     expect(renderer!.root.findAllByProps({ 'data-workbench-welcome': true })).toHaveLength(1);
@@ -2771,6 +2779,38 @@ describe('Hermes renderer-only new conversation shell', () => {
       initialReads
     );
   });
+
+  it.each(['invalid', 'crashed'])(
+    'gives the repair screen control on a Bots launch when %s',
+    async (state) => {
+      const electronAPI = window.electronAPI;
+      vi.stubGlobal('window', browserWindow);
+      Object.defineProperty(window, 'electronAPI', { configurable: true, value: electronAPI });
+      useAppStore.getState().updateSettings({ defaultLandingMode: 'bots', language: 'en' });
+      shellMocks.projection.status = {
+        state,
+        version: '0.20.0',
+        commit: 'fixture',
+        failure: { code: 'RECOVERY_REQUIRED', message: 'repair required' },
+      } as unknown as (typeof shellMocks.projection)['status'];
+
+      const view = render(<OriaCoreChatShell />);
+      const openSettings = await screen.findByRole('button', { name: 'Open runtime settings' });
+      expect(openSettings.closest('[data-oria-core-runtime-repair]')).toBeTruthy();
+      expect(openSettings.closest('[inert], [aria-hidden="true"]')).toBeNull();
+      await act(() => vi.dynamicImportSettled());
+      expect(
+        view.container.querySelector('[data-shell-surface="bots"]')?.hasAttribute('inert')
+      ).toBe(true);
+      expect(screen.queryByRole('region', { name: 'Bots' })).toBeNull();
+      await act(async () => {
+        fireEvent.click(openSettings);
+      });
+      const overlay = view.container.querySelector('[data-chat-shell-settings-overlay-stub]');
+      expect(overlay?.getAttribute('data-settings-open')).toBe('true');
+      expect(overlay?.getAttribute('data-settings-section')).toBe('terminal-execution');
+    }
+  );
 
   it('preserves the composer draft while runtime transitions disable and restore actual input and submit controls', async () => {
     const electronAPI = window.electronAPI;

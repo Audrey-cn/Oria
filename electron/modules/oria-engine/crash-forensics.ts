@@ -1,4 +1,4 @@
-import { type NewCCOriaCoreInstance } from './instance';
+import { type OriaCoreInstance } from './instance';
 /**
  * Structured crash forensics for the bundled Oria Core gateway.
  *
@@ -151,7 +151,7 @@ function formatStamp(date: Date): string {
   );
 }
 
-export function resolveCrashForensicsPath(input: { instance: NewCCOriaCoreInstance }): string {
+export function resolveCrashForensicsPath(input: { instance: OriaCoreInstance }): string {
   return join(input.instance.logDir, FORENSICS_FILENAME);
 }
 

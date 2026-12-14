@@ -1,4 +1,4 @@
-import { type NewCCOriaCoreInstance } from './instance';
+import { type OriaCoreInstance } from './instance';
 import { randomBytes } from 'node:crypto';
 import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
@@ -66,7 +66,7 @@ export class OriaCoreRestSidecar {
   constructor(
     private readonly input: {
       paths: OriaCoreRuntimePaths;
-      instance: NewCCOriaCoreInstance;
+      instance: OriaCoreInstance;
       processFactory?: OriaCoreProcessFactory;
       gatewayEndpoint?: (
         profile: string | null | undefined,

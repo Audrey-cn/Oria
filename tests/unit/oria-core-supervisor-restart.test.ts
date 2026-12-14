@@ -1,4 +1,4 @@
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -93,7 +93,7 @@ async function makeSupervisor(
   const homeDirectory = await mkdtemp(join(tmpdir(), 'oria-core-supervisor-restart-'));
   const { processFactory, children } = scriptedFactory(behaviors);
   const supervisor = new OriaCoreRuntimeSupervisor({
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: homeDirectory }),
+    instance: resolveOriaCoreInstance({ userDataPath: homeDirectory }),
     paths,
     identity,
     processFactory,
@@ -145,7 +145,7 @@ async function makeFakeSupervisor(
   const homeDirectory = await mkdtemp(join(tmpdir(), 'oria-core-supervisor-fake-clock-'));
   const { processFactory, children } = manualFactory();
   const supervisor = new OriaCoreRuntimeSupervisor({
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: homeDirectory }),
+    instance: resolveOriaCoreInstance({ userDataPath: homeDirectory }),
     paths,
     identity,
     processFactory,

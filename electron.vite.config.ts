@@ -10,7 +10,7 @@ function sanitizeEmitName(name: string): string {
 
 function katexWoff2OnlyPlugin() {
   return {
-    name: 'newcc-katex-woff2-only',
+    name: 'oria-katex-woff2-only',
     enforce: 'pre' as const,
     transform(source: string, id: string) {
       if (!id.replace(/\\/g, '/').endsWith('/katex/dist/katex.min.css')) return null;
@@ -26,7 +26,7 @@ function mermaidElkStubPlugin() {
   const stubPath = resolve('tools/mermaid-elk-stub.mjs');
 
   return {
-    name: 'newcc-mermaid-elk-stub',
+    name: 'oria-mermaid-elk-stub',
     enforce: 'pre' as const,
     resolveId(source: string) {
       const importId = source.split('?')[0];

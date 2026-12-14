@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OriaCoreShutdownError } from '../../electron/modules/oria-engine/shutdown-error';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import {
   OriaCoreRuntimeSupervisor,
   type OriaCoreProcessFactory,
@@ -95,7 +95,7 @@ async function makeSupervisor(options: { maxRestarts?: number; backoffMs?: numbe
       workingDirectory: '/runtime/oria-engine',
     },
     identity: { version: '1.0.0', commit: 'readiness-fixture' },
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: homeDirectory }),
+    instance: resolveOriaCoreInstance({ userDataPath: homeDirectory }),
     environment: {},
     processFactory,
     restartPolicy: {

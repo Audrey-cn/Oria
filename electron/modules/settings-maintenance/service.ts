@@ -1,5 +1,15 @@
 import { app, dialog, session, webContents, type Session } from 'electron';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'fs';
 import { basename, dirname, join } from 'path';
 import { redactSecretsDeep } from '../../shared/secret-redaction';
 import { getVaultConfig, listVaultNotes } from '../memory/vault';
@@ -39,12 +49,18 @@ const SAFE_CACHE_PATHS = [
 ];
 
 const EXPORT_DATA_FILES = [
+  'oria.db',
+  'oria.db-wal',
+  'oria.db-shm',
+  'oria-store.json',
+  'proposal-ledger.json',
+] as const;
+const LEGACY_DATA_FILES = [
   'new-cc.db',
   'new-cc.db-wal',
   'new-cc.db-shm',
   'new-cc-store.json',
-  'proposal-ledger.json',
-];
+] as const;
 
 function userDataPath(): string {
   return app.getPath('userData');
@@ -137,10 +153,22 @@ async function readMemoryVault(root: string) {
 
 function readBundledDataFiles(root: string): BundledDataFile[] {
   const files: BundledDataFile[] = [];
+  const getFile = (name: string) => lstatSync(join(root, name), { throwIfNoEntry: false });
+  const canonicalDb = getFile('oria.db');
+  const databaseFiles = canonicalDb?.isFile()
+    ? EXPORT_DATA_FILES.slice(0, 3)
+    : !canonicalDb && getFile('new-cc.db')?.isFile()
+      ? LEGACY_DATA_FILES.slice(0, 3)
+      : [];
+  const names: readonly string[] = [
+    ...databaseFiles,
+    getFile('oria-store.json') ? 'oria-store.json' : 'new-cc-store.json',
+    'proposal-ledger.json',
+  ];
 
-  for (const name of EXPORT_DATA_FILES) {
+  for (const name of names) {
     const filePath = join(root, name);
-    if (!existsSync(filePath)) continue;
+    if (!getFile(name)?.isFile()) continue;
 
     const raw = readFileSync(filePath);
     let content = raw;
@@ -165,6 +193,71 @@ function readBundledDataFiles(root: string): BundledDataFile[] {
   }
 
   return files;
+}
+
+/** Restore bundled data files to a new, offline userData directory. */
+export function importData(bundlePath: string, destination: string): SettingsMaintenanceResult {
+  let staging: string | undefined;
+  try {
+    const bundle = JSON.parse(readFileSync(bundlePath, 'utf8'));
+    if (bundle?.schemaVersion !== 1 || !Array.isArray(bundle.files)) {
+      throw new Error('Unsupported Oria data bundle.');
+    }
+    const allowed: readonly string[] = [...EXPORT_DATA_FILES, ...LEGACY_DATA_FILES];
+    const files = new Map<string, Buffer>();
+    for (const file of bundle.files) {
+      if (
+        !file ||
+        !allowed.includes(file.name) ||
+        file.encoding !== 'base64' ||
+        typeof file.content !== 'string' ||
+        files.has(file.name)
+      ) {
+        throw new Error('Invalid or duplicate bundled data file.');
+      }
+      const bytes = Buffer.from(file.content, 'base64');
+      if (bytes.toString('base64') !== file.content)
+        throw new Error('Invalid bundled file content.');
+      files.set(file.name, bytes);
+    }
+    for (const database of ['oria.db', 'new-cc.db']) {
+      if (!files.has(database) && (files.has(database + '-wal') || files.has(database + '-shm'))) {
+        throw new Error('Bundled SQLite sidecars require the matching database.');
+      }
+    }
+
+    if (lstatSync(destination, { throwIfNoEntry: false })) {
+      throw new Error('Import requires a new user data directory.');
+    }
+    ensureParentDir(destination);
+    staging = mkdtempSync(join(dirname(destination), '.oria-import-'));
+    const database = files.has('oria.db') ? 'oria.db' : 'new-cc.db';
+    const names = [
+      ['oria.db', database],
+      ['oria.db-wal', database + '-wal'],
+      ['oria.db-shm', database + '-shm'],
+      ['oria-store.json', files.has('oria-store.json') ? 'oria-store.json' : 'new-cc-store.json'],
+      ['proposal-ledger.json', 'proposal-ledger.json'],
+    ];
+    for (const [canonical, source] of names) {
+      const content = files.get(source);
+      if (content) writeFileSync(join(staging, canonical), content, { mode: 0o600 });
+    }
+    renameSync(staging, destination);
+    return { ok: true };
+  } catch (error) {
+    if (staging) {
+      try {
+        rmSync(staging, { recursive: true, force: true });
+      } catch (cleanupError) {
+        console.warn(
+          '[SettingsMaintenance] Could not remove the failed import stage:',
+          cleanupError
+        );
+      }
+    }
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 export async function exportLocalData(): Promise<ExportLocalDataResult> {

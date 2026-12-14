@@ -15,7 +15,7 @@ import { ja } from '../../src/shared/i18n/locales/ja';
 const storage = new Map<string, string>();
 
 function seedSettings(settings: Record<string, unknown>) {
-  storage.set('new-cc-settings', JSON.stringify(settings));
+  storage.set('oria-settings', JSON.stringify(settings));
 }
 
 function stubEnvironment(browserLanguages: string[]) {

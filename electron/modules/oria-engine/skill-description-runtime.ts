@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { resolveNewCCOriaCoreInstance } from './instance';
+import { resolveOriaCoreInstance } from './instance';
 import { loadOriaCoreInstanceSelection } from './instance-selection';
 import { resolveOriaCoreRuntimePaths } from './paths';
 import { sanitizeOriaCorePythonEnvironment } from './python-env';
@@ -14,7 +14,7 @@ export async function translateSkillDescriptionsWithOriaCoreModel(
 ): Promise<string | null> {
   const { app } = await import('electron');
   const instance = await loadOriaCoreInstanceSelection(
-    resolveNewCCOriaCoreInstance({ userDataPath: app.getPath('userData') })
+    resolveOriaCoreInstance({ userDataPath: app.getPath('userData') })
   );
   try {
     await access(join(instance.home, 'config.yaml'));

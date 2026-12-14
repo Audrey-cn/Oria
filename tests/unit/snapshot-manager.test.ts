@@ -93,7 +93,7 @@ function snapshotIndex(relativePath: string): string {
 
 describe('snapshot-manager constants', () => {
   it('exports SNAPSHOT_DIR', () => {
-    expect(SNAPSHOT_DIR).toBe('.newcc-snapshots');
+    expect(SNAPSHOT_DIR).toBe('.oria-snapshots');
   });
 
   it('exports MAX_SNAPSHOT_FILES', () => {
@@ -358,6 +358,7 @@ describe('restoreSnapshotFile', () => {
 
   it('reads a legacy repository-local snapshot as a read-only fallback', async () => {
     mockReaddir
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         { name: 'snap-1000', isDirectory: () => true, isFile: () => false },

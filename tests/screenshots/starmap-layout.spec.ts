@@ -6,7 +6,7 @@ async function openMap(page: Page, language: 'zh' | 'en', withNote = false) {
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.addInitScript((language) => {
     localStorage.setItem(
-      'new-cc-settings',
+      'oria-settings',
       JSON.stringify({ language, defaultLandingMode: 'workbench', reduceMotion: true })
     );
     localStorage.setItem('new-cc-language-default-migrated-v1', '1');

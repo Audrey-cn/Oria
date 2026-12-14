@@ -13,13 +13,15 @@ import {
  * Used when git is unavailable or as a fallback mechanism.
  */
 
-const SNAPSHOT_DIR = '.newcc-snapshots';
+const SNAPSHOT_DIR = '.oria-snapshots';
+const LEGACY_SNAPSHOT_DIR = '.newcc-snapshots';
 const MAX_SNAPSHOT_FILES = 800;
 const MAX_FILE_BYTES = 512 * 1024;
 
 const IGNORED_DIRS = new Set([
   '.git',
   SNAPSHOT_DIR,
+  LEGACY_SNAPSHOT_DIR,
   'node_modules',
   'dist',
   'build',
@@ -30,7 +32,7 @@ const IGNORED_DIRS = new Set([
   'coverage',
 ]);
 
-export { SNAPSHOT_DIR, MAX_SNAPSHOT_FILES, MAX_FILE_BYTES, IGNORED_DIRS };
+export { SNAPSHOT_DIR, LEGACY_SNAPSHOT_DIR, MAX_SNAPSHOT_FILES, MAX_FILE_BYTES, IGNORED_DIRS };
 
 // ── capture ────────────────────────────────────────────────────────
 
@@ -207,8 +209,10 @@ async function listSnapshotDirectories(rootPath: string): Promise<SnapshotDirect
     assertWorkspaceMetadataBoundary(rootPath, primaryRoot);
     roots.push({ root: primaryRoot, priority: 0 });
   }
-  const legacyRoot = resolveInsideWorkspace(rootPath, SNAPSHOT_DIR);
-  if (legacyRoot) roots.push({ root: legacyRoot, priority: 1 });
+  for (const [index, name] of [SNAPSHOT_DIR, LEGACY_SNAPSHOT_DIR].entries()) {
+    const root = resolveInsideWorkspace(rootPath, name);
+    if (root) roots.push({ root, priority: index + 1 });
+  }
 
   const snapshots: SnapshotDirectory[] = [];
   for (const location of roots) {

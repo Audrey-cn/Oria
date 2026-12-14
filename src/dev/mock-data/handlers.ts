@@ -316,7 +316,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
       id,
       repoRoot,
       gitCommonDir: [root, '.git'].join(separator),
-      worktreeRoot: [root, '.newcc-worktrees', id].join(separator),
+      worktreeRoot: [root, '.oria-worktrees', id].join(separator),
       branch,
       baseRef,
       baseHead: '0'.repeat(40),
@@ -1677,7 +1677,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
       onProfilesChanged: (callback) => makeUnsubscribe(profilesChangedListeners, callback),
     },
     getAppVersion: async () => '1.0.0-browser-test',
-    openDataDirectory: async () => ({ ok: true, path: 'browser://new-cc/mock-data' }),
+    openDataDirectory: async () => ({ ok: true, path: 'browser://oria/mock-data' }),
     openThreadWindow: async (sessionId) => {
       const targetUrl = new URL(window.location.href);
       targetUrl.searchParams.set('sessionId', sessionId);
@@ -3723,7 +3723,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
     },
     logger: {
       getRecentLogs: async () => '',
-      getLogDir: async () => 'browser://new-cc/mock-logs',
+      getLogDir: async () => 'browser://oria/mock-logs',
       openLogFile: async () => {},
       writeLog: async () => {},
     },
@@ -3732,8 +3732,8 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
         isRepository: true,
         branch: 'mock-branch',
         defaultBranch: 'main',
-        originUrl: 'https://github.com/example/new-cc.git',
-        compareUrl: 'https://github.com/example/new-cc/compare/main...mock-branch',
+        originUrl: 'https://github.com/example/oria.git',
+        compareUrl: 'https://github.com/example/oria/compare/main...mock-branch',
         fileCount: 2,
         stagedFileCount: 0,
         additions: 0,
@@ -3793,7 +3793,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
           ? {
               ghReady: true,
               pr: {
-                url: 'https://github.com/preview/new-cc/pull/42',
+                url: 'https://github.com/preview/oria/pull/42',
                 state: 'OPEN',
                 number: 42,
                 checks: [
@@ -3801,12 +3801,12 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
                     name: 'build',
                     workflow: 'CI',
                     status: 'success' as const,
-                    detailsUrl: 'https://github.com/preview/new-cc/actions/runs/1',
+                    detailsUrl: 'https://github.com/preview/oria/actions/runs/1',
                   },
                   {
                     name: 'lint',
                     status: 'failure' as const,
-                    detailsUrl: 'https://github.com/preview/new-cc/actions/runs/2',
+                    detailsUrl: 'https://github.com/preview/oria/actions/runs/2',
                   },
                   { name: 'deploy', status: 'pending' as const },
                 ],
@@ -3832,12 +3832,12 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
               {
                 number: page,
                 title: 'Mock pull request awaiting review',
-                url: 'https://github.com/example/new-cc/pull/1',
+                url: 'https://github.com/example/oria/pull/1',
                 state: 'OPEN' as const,
                 isDraft: false,
                 isCrossRepository: false,
                 author: { login: 'octocat', avatarUrl: null },
-                repository: { owner: 'example', name: 'new-cc' },
+                repository: { owner: 'example', name: 'oria' },
                 headRefName: 'feat/mock',
                 updatedAt: new Date().toISOString(),
                 additions: 12,
@@ -3857,7 +3857,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
       },
       createPr: async () =>
         mockGitReady()
-          ? { ok: true, url: 'https://github.com/example/new-cc/pull/1' }
+          ? { ok: true, url: 'https://github.com/example/oria/pull/1' }
           : { ok: false, error: 'gh CLI not available in browser preview.' },
     },
     voiceInput: {

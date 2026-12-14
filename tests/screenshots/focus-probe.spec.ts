@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function openSettings(page: Page) {
   await page.addInitScript(() => {
-    localStorage.setItem('new-cc-settings', JSON.stringify({ language: 'zh', reduceMotion: true }));
+    localStorage.setItem('oria-settings', JSON.stringify({ language: 'zh', reduceMotion: true }));
     localStorage.setItem('new-cc-language-default-migrated-v1', '1');
   });
   await page.goto('/?mockOriaCore=1');

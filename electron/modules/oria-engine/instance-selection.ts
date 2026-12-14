@@ -2,9 +2,15 @@ import { lstat, open, readdir, readFile, rename, unlink } from 'node:fs/promises
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { HistoryImportOptions } from './history-import';
-import type { NewCCOriaCoreInstance } from './instance';
-import { coreLayout, instanceDirectory, previousLayout, recoveredId } from './instance-layout';
-import { OriaCoreInstanceImport } from './instance-import';
+import type { OriaCoreInstance } from './instance';
+import {
+  coreLayout,
+  existingMarker,
+  instanceDirectory,
+  previousLayout,
+  recoveredId,
+} from './instance-layout';
+import { OriaCoreInstanceImport, safeRead } from './instance-import';
 
 // Stable public identity for the original home, never a renderer-supplied path.
 const ORIGINAL = '00000000-0000-4000-8000-000000000000';
@@ -14,9 +20,9 @@ export interface OriaCoreInstanceChoice {
   original: boolean;
   active: boolean;
 }
-const selectionPath = (instance: NewCCOriaCoreInstance) =>
+const selectionPath = (instance: OriaCoreInstance) =>
   path.join(instance.controlDir, 'active-instance.json');
-function candidate(instance: NewCCOriaCoreInstance, id: string): NewCCOriaCoreInstance {
+function candidate(instance: OriaCoreInstance, id: string): OriaCoreInstance {
   if (!UUID.test(id)) throw new Error('Invalid instance ID');
   const home =
     id === ORIGINAL
@@ -32,17 +38,15 @@ function candidate(instance: NewCCOriaCoreInstance, id: string): NewCCOriaCoreIn
     scratchDir: path.join(home, 'cache', 'scratch'),
   };
 }
-async function verifyDirectory(instance: NewCCOriaCoreInstance) {
+async function verifyDirectory(instance: OriaCoreInstance) {
   const info = await lstat(instance.home);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe instance directory');
 }
-async function verifyRecovery(instance: NewCCOriaCoreInstance) {
+async function verifyRecovery(instance: OriaCoreInstance) {
   await verifyDirectory(instance);
-  const file = path.join(instance.home, '.newcc-recovery.json');
-  const info = await lstat(file);
-  if (!info.isFile() || info.isSymbolicLink() || info.size > 4096)
-    throw new Error('Incomplete recovery');
-  const record = JSON.parse(await readFile(file, 'utf8'));
+  const file = await existingMarker(instance.home, 'recovery');
+  if (!file) throw new Error('Incomplete recovery');
+  const record = JSON.parse((await safeRead(file, 4096)).toString('utf8'));
   if (
     !UUID.test(record.backupId) ||
     !Number.isFinite(record.createdAt) ||
@@ -52,7 +56,7 @@ async function verifyRecovery(instance: NewCCOriaCoreInstance) {
     throw new Error('Incomplete recovery');
 }
 async function activeChoice(
-  instance: NewCCOriaCoreInstance
+  instance: OriaCoreInstance
 ): Promise<{ id: string; directory?: string }> {
   const file = selectionPath(instance);
   try {
@@ -71,8 +75,8 @@ async function activeChoice(
   }
 }
 export async function loadOriaCoreInstanceSelection(
-  instance: NewCCOriaCoreInstance
-): Promise<NewCCOriaCoreInstance> {
+  instance: OriaCoreInstance
+): Promise<OriaCoreInstance> {
   const { id, directory } = await activeChoice(instance);
   if (id === ORIGINAL) return instance;
   const selected = candidate(instance, id);
@@ -113,7 +117,7 @@ export async function loadOriaCoreInstanceSelection(
   return selected;
 }
 export async function listOriaCoreInstances(
-  instance: NewCCOriaCoreInstance
+  instance: OriaCoreInstance
 ): Promise<OriaCoreInstanceChoice[]> {
   const { id: active } = await activeChoice(instance);
   const ids = [ORIGINAL];
@@ -136,9 +140,9 @@ export async function listOriaCoreInstances(
 }
 /** Caller has blocked new runtime calls and awaited all managed writers stopping. */
 export async function selectOriaCoreInstance(
-  instance: NewCCOriaCoreInstance,
+  instance: OriaCoreInstance,
   id: string,
-  validate: (target: NewCCOriaCoreInstance) => Promise<unknown>,
+  validate: (target: OriaCoreInstance) => Promise<unknown>,
   options: HistoryImportOptions
 ): Promise<void> {
   const target = candidate(instance, id);

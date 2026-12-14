@@ -8,7 +8,7 @@ import { createOriaCoreRuntimeApi } from '../../electron/preload-api/oria-engine
 import { useWorkspaceBootReady } from '../../src/modules/oria-shell/model/workspaceBoot';
 import { GATEWAY_STARTUP_MS, STARTUP_RECOVERY_MS } from '../../electron/shared/startup-budgets';
 
-type Status = { state: string };
+type Status = { state: string; failure?: { code: string } };
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((settle) => {
@@ -182,6 +182,21 @@ describe('AppBootSplash readiness barrier', () => {
     await act(() => vi.advanceTimersByTimeAsync(850));
     expect(screen.getByText('workspace')).toBeTruthy();
   });
+
+  it.each(['DOWNGRADE_BLOCKED', 'UNSUPPORTED_SCHEMA', 'RECOVERY_REQUIRED', 'INSUFFICIENT_SPACE'])(
+    'opens the workspace repair screen immediately on %s',
+    async (code) => {
+      const { api, unsubscribe } = bridge();
+      api.getStatus.mockResolvedValue({ state: 'invalid', failure: { code } } as Status);
+      mount();
+      await flush();
+      expect(screen.getByText('workspace')).toBeTruthy();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(api.restart).not.toHaveBeenCalled();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
 
   it.each(['crashed', 'invalid', 'stopped'])(
     'offers recovery for %s without exposing raw failures',

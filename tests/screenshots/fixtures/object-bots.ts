@@ -51,7 +51,7 @@ const transcripts = {
 
 if (Reflect.get(window, 'electronAPI')) throw new Error('此试用页仅支持独立浏览器预览。');
 
-const settingsKey = 'new-cc-settings';
+const settingsKey = 'oria-settings';
 const reviewSidebar = new URLSearchParams(location.search).get('review') === 'sidebar';
 if (!localStorage.getItem(settingsKey)) {
   localStorage.setItem(

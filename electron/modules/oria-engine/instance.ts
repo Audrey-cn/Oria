@@ -11,7 +11,7 @@ import {
 import { readOriaEnv } from '../../shared/oria-env';
 
 /** Mutable instance identity. Never derive it from inherited Oria Core variables. */
-export interface NewCCOriaCoreInstance {
+export interface OriaCoreInstance {
   userDataPath: string;
   home: string;
   /** Saved on recovered instances so switching back respects the original override. */
@@ -26,14 +26,14 @@ export interface NewCCOriaCoreInstance {
   importStatePath: string;
 }
 
-export function resolveNewCCOriaCoreInstance(
+export function resolveOriaCoreInstance(
   input: {
     userDataPath?: string;
     platform?: NodeJS.Platform;
     homeDirectory?: string;
     environment?: NodeJS.ProcessEnv;
   } = {}
-): NewCCOriaCoreInstance {
+): OriaCoreInstance {
   const platform = input.platform ?? process.platform;
   const p = platform === 'win32' ? path.win32 : path.posix;
   const home = input.homeDirectory ?? homedir();

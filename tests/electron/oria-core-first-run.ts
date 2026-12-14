@@ -11,7 +11,7 @@ export interface CompleteOriaCoreFirstRunOptions {
 /**
  * 走真实首启 IPC 完成 Oria Core 首次启动（fresh 模式）。
  *
- * 全新 userData 的 Oria Core 实例缺少 .newcc-initialized.json 标记时：
+ * 全新 userData 的 Oria Core 实例缺少 .oria-initialized.json 标记时：
  * 渲染端 OriaCoreInitializationGate 用首启 UI 替换整个应用壳，主进程 Oria Core
  * 服务的非被动调用一律抛 ORIA_CORE_INITIALIZATION_REQUIRED。
  * initialize({ mode: 'fresh' }) 走完导入事务后会自行拉起 gateway

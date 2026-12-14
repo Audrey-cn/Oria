@@ -24,6 +24,7 @@ const SKIP_DIRS = new Set([
   'tmp',
   'test-results',
   'output',
+  '.oria-snapshots',
   '.newcc-snapshots',
   '.reasonix',
   '.vscode',

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-const BROWSER_RUNTIME_STORAGE_KEY = 'new-cc-browser-runtime-mock-v1';
+const BROWSER_RUNTIME_STORAGE_KEY = 'oria-browser-runtime-mock-v1';
 
 type SidebarVisualState =
   'default' | 'recovered' | 'activity' | 'loading' | 'error' | 'empty' | 'expanded';

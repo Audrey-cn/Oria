@@ -1,4 +1,5 @@
 import { closeSync, constants, lstatSync, openSync, readlinkSync, readSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathsReferToSameLocation } from '../../shared/path-identity';
 
@@ -17,6 +18,38 @@ export const coreLayout = {
   recovered: 'oria-core-recovered-',
   importStage: '.oria-core-import-',
 };
+export const coreMarkers = {
+  compatibility: '.oria-compatibility.json',
+  initialized: '.oria-initialized.json',
+  backup: '.oria-backup.json',
+  recovery: '.oria-recovery.json',
+} as const;
+export const previousMarkers = {
+  compatibility: '.newcc-compatibility.json',
+  initialized: '.newcc-initialized.json',
+  backup: '.newcc-backup.json',
+  recovery: '.newcc-recovery.json',
+} as const;
+
+export function markerCandidates(kind: keyof typeof coreMarkers): readonly [string, string] {
+  return [coreMarkers[kind], previousMarkers[kind]];
+}
+
+export async function existingMarker(home: string, kind: keyof typeof coreMarkers) {
+  for (const name of markerCandidates(kind)) {
+    const file = path.join(home, name);
+    try {
+      const info = await lstat(file);
+      if (!info.isFile() || info.nlink !== 1)
+        throw Object.assign(new Error('Unsafe instance marker'), { code: 'UNSAFE_PATH' });
+      return file;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return undefined;
+}
+
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function recoveredId(name: unknown): string | undefined {
   if (typeof name !== 'string') return undefined;

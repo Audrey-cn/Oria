@@ -1,4 +1,5 @@
 import type { ModelPreferences, ProviderModelCapabilities } from '../types/app-settings';
+import { readStoredProviderConfig, readStoredProviderIds } from '../lib/providerStorageKeys';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -221,14 +222,8 @@ export function resolveProviderSelection({
 function loadFetchedModels(providerId: string): ProviderModelItem[] {
   if (typeof window === 'undefined') return [];
 
-  try {
-    const stored = localStorage.getItem(`new-cc-provider-${providerId}`);
-    if (!stored) return [];
-    const parsed = JSON.parse(stored) as { models?: ProviderModelItem[] };
-    return parsed.models ?? [];
-  } catch {
-    return [];
-  }
+  const parsed = readStoredProviderConfig<{ models?: ProviderModelItem[] }>(providerId);
+  return parsed?.models ?? [];
 }
 
 export async function loadProviderModels(providerId: string): Promise<ProviderModelItem[]> {
@@ -257,11 +252,11 @@ export async function loadProviderCards(currentProvider: string): Promise<Provid
   }
 
   try {
-    const storedIds = JSON.parse(localStorage.getItem('new-cc-provider-ids') || '[]') as string[];
+    const storedIds = readStoredProviderIds();
     const cards = storedIds
       .map((providerId) => {
-        const stored = localStorage.getItem(`new-cc-provider-${providerId}`);
-        return stored ? ({ ...JSON.parse(stored), providerId } as ProviderCardItem) : null;
+        const stored = readStoredProviderConfig(providerId);
+        return stored ? ({ ...stored, providerId } as ProviderCardItem) : null;
       })
       .filter((card): card is ProviderCardItem => Boolean(card));
     if (cards.length > 0) {

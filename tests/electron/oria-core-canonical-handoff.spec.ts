@@ -112,7 +112,7 @@ test('hands off a real desktop conversation to a served profile', async () => {
     model_catalog: { enabled: false },
   };
   await writeFile(
-    path.join(home, '.newcc-initialized.json'),
+    path.join(home, '.oria-initialized.json'),
     JSON.stringify({
       formatVersion: 1,
       transactionId: randomUUID(),

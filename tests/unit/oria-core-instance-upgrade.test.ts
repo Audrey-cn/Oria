@@ -16,7 +16,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prepareOriaCoreUpgrade } from '../../electron/modules/oria-engine/instance-upgrade';
 import { OriaCoreInstanceImport } from '../../electron/modules/oria-engine/instance-import';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { hostPythonExecutable, hostRuntimeAvailable } from './helpers/oria-core-host-python';
 const paths = {
   pythonExecutable: hostPythonExecutable!,
@@ -30,7 +30,7 @@ afterEach(async () => {
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'newcc-upgrade-'));
   roots.push(root);
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
+  const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'userData') });
   await mkdir(instance.home, { recursive: true });
   const environment = { ...process.env, HOME: root, HERMES_HOME: path.join(root, '.hermes') };
   const options = { paths, environment };
@@ -45,7 +45,7 @@ describe('offline upgrade bridge', () => {
       const first = await prepareOriaCoreUpgrade(instance, options, identity);
       expect(first.backups).toHaveLength(1);
       const marker = JSON.parse(
-        await readFile(path.join(instance.home, '.newcc-compatibility.json'), 'utf8')
+        await readFile(path.join(instance.home, '.oria-compatibility.json'), 'utf8')
       );
       expect(marker).toMatchObject({ ...identity, schema: 32, protocol: 1 });
       await writeFile(path.join(instance.home, 'after-upgrade'), 'latest');
@@ -201,7 +201,7 @@ async function fakeSnapshot(
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'payload'), Buffer.alloc(payloadBytes, 1));
   await writeFile(
-    path.join(dir, '.newcc-backup.json'),
+    path.join(dir, '.oria-backup.json'),
     JSON.stringify({
       formatVersion: 1,
       id,
@@ -222,8 +222,8 @@ async function listBackupIds(backupDir: string): Promise<string[]> {
 function metadataBound(names: string[]): number {
   return 256 + JSON.stringify(null).length + names.reduce((sum, n) => sum + 12 * n.length + 80, 0);
 }
-/** The fixture home holds only config.yaml; the bound always budgets state.db. */
-const homeManifestNames = ['state.db', 'config.yaml'];
+/** Only config.yaml will appear in the fixture snapshot manifest. */
+const homeManifestNames = ['config.yaml'];
 
 describe.skipIf(!hostRuntimeAvailable)(
   'backup cap: pure planner and guarded executor (Python level)',
@@ -324,7 +324,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           '    def make(name, backup_id, pinned=False):',
           '        d = backups / name',
           '        d.mkdir()',
-          "        (d / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': backup_id, 'createdAt': 1.0, 'schema': 32, 'pinned': pinned, 'files': {}}))",
+          "        (d / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': backup_id, 'createdAt': 1.0, 'schema': 32, 'pinned': pinned, 'files': {}}))",
           "        (d / 'payload').write_text('x' * 100)",
           '        return d',
           '    def ident(name):',
@@ -361,7 +361,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           "    pin_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff'",
           "    make('upgrade-' + pin_id, pin_id)",
           "    pin_ident = ident('upgrade-' + pin_id)",
-          "    (backups / ('upgrade-' + pin_id) / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pin_id, 'createdAt': 1.0, 'schema': 32, 'pinned': True, 'files': {}}))",
+          "    (backups / ('upgrade-' + pin_id) / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': pin_id, 'createdAt': 1.0, 'schema': 32, 'pinned': True, 'files': {}}))",
           "    results['pinned_flip'] = delete_backup(root_fd, root_identity, pin_id, pin_ident)",
           "    results['pinned_flip_intact'] = (backups / ('upgrade-' + pin_id)).exists()",
           '    # Parent swap: park backups and replace the path with a symlink to outside.',
@@ -437,7 +437,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           "    hid = 'abcdef01-2345-4abc-8def-1234567890ab'",
           "    target = backups / ('upgrade-' + hid)",
           '    target.mkdir()',
-          "    (target / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+          "    (target / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
           "    (target / 'payload').write_text('x' * 100)",
           "    (target / 'sub').mkdir()",
           "    (target / 'sub' / 'deep.txt').write_text('deep')",
@@ -447,15 +447,15 @@ describe.skipIf(!hostRuntimeAvailable)(
           "    st = os.lstat('upgrade-' + hid, dir_fd=root_fd)",
           '    hid_ident = (st.st_dev, st.st_ino)',
           '    real_loads = _j.loads',
-          '    def hooked(payload):',
-          '        parsed = real_loads(payload)',
+          '    def hooked(payload, **kwargs):',
+          '        parsed = real_loads(payload, **kwargs)',
           '        # Inject at the real handoff: right after the metadata check,',
           '        # park the validated snapshot and plant a pinned replacement',
           '        # (different inode) at the same name.',
           "        os.rename(target, backups / 'parked-original')",
           "        repl = backups / ('upgrade-' + hid)",
           '        repl.mkdir()',
-          "        (repl / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32, 'pinned': True, 'files': {}}))",
+          "        (repl / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32, 'pinned': True, 'files': {}}))",
           "        (repl / 'sentinel.txt').write_text('sentinel')",
           '        return parsed',
           '    _j.loads = hooked',
@@ -463,7 +463,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           '    _j.loads = real_loads',
           "    repl = backups / ('upgrade-' + hid)",
           "    results['replacement_intact'] = (repl / 'sentinel.txt').read_text() == 'sentinel'",
-          "    results['replacement_pinned'] = _j.loads((repl / '.newcc-backup.json').read_text())['pinned'] is True",
+          "    results['replacement_pinned'] = _j.loads((repl / '.oria-backup.json').read_text())['pinned'] is True",
           "    results['outside_intact'] = open(os.path.join(outside, 'keep.txt')).read() == 'keep'",
           "    results['validated_contents_gone'] = not (backups / 'parked-original' / 'payload').exists() and not (backups / 'parked-original' / 'sub' / 'deep.txt').exists() and not (backups / 'parked-original' / 'escape').exists()",
           "    results['parked_kept'] = (backups / 'parked-original').exists()",
@@ -499,7 +499,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           "    hid = 'abcdef01-2345-4abc-8def-1234567890ab'",
           "    target = backups / ('upgrade-' + hid)",
           '    target.mkdir()',
-          "    (target / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+          "    (target / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': hid, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
           "    (target / 'payload').write_text('x' * 100)",
           '    cm = backup_root(backups)',
           '    root_fd, root_identity = cm.__enter__()',
@@ -557,7 +557,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           '    def make(name, backup_id):',
           '        d = backups / name',
           '        d.mkdir()',
-          "        (d / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': backup_id, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+          "        (d / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': backup_id, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
           "        (d / 'payload').write_text('x' * 100)",
           '        return d',
           "    hid = 'abcdef01-2345-4abc-8def-1234567890ab'",
@@ -642,7 +642,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           '    def make(name, backup_id):',
           '        d = backups / name',
           '        d.mkdir()',
-          "        (d / '.newcc-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': backup_id, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
+          "        (d / '.oria-backup.json').write_text(_j.dumps({'formatVersion': 1, 'id': backup_id, 'createdAt': 1.0, 'schema': 32, 'pinned': False, 'files': {}}))",
           "        (d / 'payload').write_text('x' * 100)",
           '        return d',
           "    hid = 'abcdef01-2345-4abc-8def-1234567890ab'",
@@ -715,7 +715,7 @@ describe.skipIf(!hostRuntimeAvailable)(
       }
     );
 
-    it('metadata_bytes_bound provably covers the generated .newcc-backup.json', () => {
+    it('metadata_bytes_bound provably covers the generated .oria-backup.json', () => {
       const body = [
         "names = ['config.yaml', 'state.db', 'dir/' + 'x' * 30 + '.txt', 'emoji-\\U0001F600.bin', 'quote-\"q\".txt']",
         "rec = {'protocol': 1, 'commit': 'c' * 40, 'version': '1.2.3', 'appVersion': '1.0.0', 'schema': 32, 'ftsStorageVersion': 3}",
@@ -1012,7 +1012,7 @@ describe('backup cap: end-to-end through the Python runtime', () => {
         if (process.platform === 'win32') {
           expect(remaining).toContain('upgrade-' + ids.s2);
           expect((await lstat(path.join(s2, 'escape'))).isSymbolicLink()).toBe(true);
-          expect(await readFile(path.join(s2, '.newcc-backup.json'), 'utf8')).toContain(ids.s2);
+          expect(await readFile(path.join(s2, '.oria-backup.json'), 'utf8')).toContain(ids.s2);
         } else {
           expect(remaining).not.toContain('upgrade-' + ids.s2);
         }
@@ -1110,7 +1110,7 @@ describe('backup cap: end-to-end through the Python runtime', () => {
       const { instance, options } = await fixture();
       await writeFile(path.join(instance.home, 'config.yaml'), 'model: test');
       await prepareOriaCoreUpgrade(instance, options, identity); // writes the record
-      const recordPath = path.join(instance.home, '.newcc-compatibility.json');
+      const recordPath = path.join(instance.home, '.oria-compatibility.json');
       const before = await readFile(recordPath);
       const dry = await prepareOriaCoreUpgrade(
         instance,
@@ -1163,7 +1163,7 @@ describe('backup cap: end-to-end through the Python runtime', () => {
 // ---- backup metadata scope (Mac follow-up) ---------------------------------
 
 describe.skipIf(!hostRuntimeAvailable)(
-  'backup metadata scope: .newcc-backup.json lives only under oria-core-backups',
+  'backup metadata scope: .oria-backup.json lives only under oria-core-backups',
   () => {
     it('writes only the compatibility record into the active home; a stale residual heals on the next real upgrade', async () => {
       const { instance, options } = await fixture();
@@ -1171,10 +1171,10 @@ describe.skipIf(!hostRuntimeAvailable)(
       const first = await prepareOriaCoreUpgrade(instance, options, identity);
       expect(first.backups).toHaveLength(1);
       const homeNames = await readdir(instance.home);
-      expect(homeNames).not.toContain('.newcc-backup.json');
-      expect(homeNames).toContain('.newcc-compatibility.json');
+      expect(homeNames).not.toContain('.oria-backup.json');
+      expect(homeNames).toContain('.oria-compatibility.json');
       expect(
-        JSON.parse(await readFile(path.join(instance.home, '.newcc-compatibility.json'), 'utf8'))
+        JSON.parse(await readFile(path.join(instance.home, '.oria-compatibility.json'), 'utf8'))
       ).toMatchObject({ ...identity, schema: 32, protocol: 1 });
       // A residual left behind by an older version is ignored and kept by no-op runs...
       await writeFile(
@@ -1191,30 +1191,31 @@ describe.skipIf(!hostRuntimeAvailable)(
       });
       expect(second.backups).toHaveLength(2);
       const healed = await readdir(instance.home);
+      expect(healed).not.toContain('.oria-backup.json');
       expect(healed).not.toContain('.newcc-backup.json');
-      expect(healed).toContain('.newcc-compatibility.json');
+      expect(healed).toContain('.oria-compatibility.json');
       expect(
-        JSON.parse(await readFile(path.join(instance.home, '.newcc-compatibility.json'), 'utf8'))
+        JSON.parse(await readFile(path.join(instance.home, '.oria-compatibility.json'), 'utf8'))
       ).toMatchObject({ version: 'next', commit: 'next', appVersion: 'next' });
     }, 60_000);
 
-    it('keeps the generated .newcc-backup.json inside the snapshot only, with a manifest that excludes itself', async () => {
+    it('keeps the generated .oria-backup.json inside the snapshot only, with a manifest that excludes itself', async () => {
       const { instance, options } = await fixture();
       await writeFile(path.join(instance.home, 'config.yaml'), 'model: test');
       // A stale home residual must not survive into the snapshot's metadata.
       await writeFile(
-        path.join(instance.home, '.newcc-backup.json'),
+        path.join(instance.home, '.oria-backup.json'),
         JSON.stringify({ pinned: false, id: 'stale' })
       );
       const report = await prepareOriaCoreUpgrade(instance, options, identity);
       const backup = path.join(instance.backupDir, 'upgrade-' + report.backups[0].id);
-      expect(await readdir(backup)).toContain('.newcc-backup.json');
-      const metadata = JSON.parse(await readFile(path.join(backup, '.newcc-backup.json'), 'utf8'));
+      expect(await readdir(backup)).toContain('.oria-backup.json');
+      const metadata = JSON.parse(await readFile(path.join(backup, '.oria-backup.json'), 'utf8'));
       expect(metadata.id).toBe(report.backups[0].id);
-      expect(Object.keys(metadata.files)).not.toContain('.newcc-backup.json');
+      expect(Object.keys(metadata.files)).not.toContain('.oria-backup.json');
     }, 30_000);
 
-    it('restores an independent home carrying .newcc-recovery.json but never backup metadata', async () => {
+    it('restores an independent home carrying .oria-recovery.json but never backup metadata', async () => {
       const { instance, options } = await fixture();
       await writeFile(path.join(instance.home, 'config.yaml'), 'model: test');
       const report = await prepareOriaCoreUpgrade(instance, options, identity);
@@ -1227,10 +1228,10 @@ describe.skipIf(!hostRuntimeAvailable)(
       expect(restored.recoveredName).toMatch(/^oria-core-recovered-/);
       const recovered = path.join(instance.userDataPath, restored.recoveredName!);
       const names = await readdir(recovered);
-      expect(names).not.toContain('.newcc-backup.json');
-      expect(names).toContain('.newcc-recovery.json');
+      expect(names).not.toContain('.oria-backup.json');
+      expect(names).toContain('.oria-recovery.json');
       expect(
-        JSON.parse(await readFile(path.join(recovered, '.newcc-recovery.json'), 'utf8'))
+        JSON.parse(await readFile(path.join(recovered, '.oria-recovery.json'), 'utf8'))
       ).toMatchObject({ backupId: report.backups[0].id });
     }, 60_000);
   }
@@ -1277,7 +1278,7 @@ function logicalDbDump(dbPath: string): string {
  * unchanged" (docs/oria-core/oria-core-instance-upgrade.md): state.db SQLite header
  * counters may change and the `upgrade_copy` exclusions are deleted, while
  * ordinary files — including logs/runtime-forensics.jsonl — must stay
- * byte-identical and .newcc-compatibility.json moves to the new identity.
+ * byte-identical and .oria-compatibility.json moves to the new identity.
  * Refusal/no-op paths keep the stronger byte guarantee — the byte assertions
  * in the cases above cover those, not this one.
  */
@@ -1350,7 +1351,7 @@ describe.skipIf(!hostRuntimeAvailable)(
           'state.db-wal',
           'state.db-shm',
           'state.db-journal',
-          '.newcc-backup.json',
+          '.oria-backup.json',
         ].includes(rel);
       const before = new Map<string, Buffer>(
         await Promise.all(
@@ -1399,10 +1400,10 @@ describe.skipIf(!hostRuntimeAvailable)(
       // are the compatibility record (by design, moves to the new identity),
       // state.db (see below) and the deleted exclusions.
       for (const [rel, bytes] of before) {
-        if (rel === 'state.db' || rel === '.newcc-compatibility.json' || excluded(rel)) continue;
+        if (rel === 'state.db' || rel === '.oria-compatibility.json' || excluded(rel)) continue;
         expect(after.get(rel)).toEqual(bytes);
       }
-      expect(JSON.parse(after.get('.newcc-compatibility.json')!.toString('utf8'))).toMatchObject(
+      expect(JSON.parse(after.get('.oria-compatibility.json')!.toString('utf8'))).toMatchObject(
         nextIdentity
       );
       // state.db is content-only: the staged copy goes through SessionDB +

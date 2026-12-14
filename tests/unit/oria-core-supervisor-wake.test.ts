@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { powerMonitor } from 'electron';
 
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { OriaCoreRuntimeSupervisor } from '../../electron/modules/oria-engine/supervisor';
 
 vi.mock('electron', async () => ({
@@ -66,7 +66,7 @@ async function fixture() {
   const home = await mkdtemp(join(tmpdir(), 'oria-core-wake-'));
   const children: GatewayBridge[] = [];
   const supervisor = new OriaCoreRuntimeSupervisor({
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: home }),
+    instance: resolveOriaCoreInstance({ userDataPath: home }),
     paths: {
       manifestPath: '/runtime/engine-manifest.json',
       sourceRoot: '/runtime/oria-engine',

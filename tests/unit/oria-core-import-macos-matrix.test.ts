@@ -28,7 +28,7 @@ import {
   type InstanceImportSelection,
 } from '../../electron/modules/oria-engine/instance-import';
 import type { OriaCoreImportDiagnostic } from '../../electron/shared/oria-initialization';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import { hostPythonExecutable, hostRuntimeAvailable } from './helpers/oria-core-host-python';
 
 /**
@@ -269,7 +269,7 @@ async function runRow(
         const source = path.join(root, '.hermes');
         await mkdir(source);
         await build(source);
-        const instance = resolveNewCCOriaCoreInstance({ userDataPath: path.join(root, 'app') });
+        const instance = resolveOriaCoreInstance({ userDataPath: path.join(root, 'app') });
         const api = new OriaCoreInstanceImport(instance, {
           paths,
           environment: { HOME: root },
@@ -936,7 +936,7 @@ it.skipIf(!hostRuntimeAvailable)(
 
       const started = Date.now();
       const viaAlias = new OriaCoreInstanceImport(
-        resolveNewCCOriaCoreInstance({ userDataPath: path.join(real, 'app1') }),
+        resolveOriaCoreInstance({ userDataPath: path.join(real, 'app1') }),
         { paths, environment: { HOME: alias } }
       );
       const failure = await viaAlias.initialize('import', FIRST_RUN).then(
@@ -956,7 +956,7 @@ it.skipIf(!hostRuntimeAvailable)(
 
       const startedUserData = Date.now();
       const viaReal = new OriaCoreInstanceImport(
-        resolveNewCCOriaCoreInstance({ userDataPath: path.join(alias, 'app') }),
+        resolveOriaCoreInstance({ userDataPath: path.join(alias, 'app') }),
         { paths, environment: { HOME: real } }
       );
       const userDataFailure = await viaReal.initialize('import', FIRST_RUN).then(
@@ -977,7 +977,7 @@ it.skipIf(!hostRuntimeAvailable)(
       const sourceAlias = path.join(real, 'hermes-alias');
       await symlink(source, sourceAlias);
       const viaSymlinkedSource = new OriaCoreInstanceImport(
-        resolveNewCCOriaCoreInstance({ userDataPath: path.join(real, 'app2') }),
+        resolveOriaCoreInstance({ userDataPath: path.join(real, 'app2') }),
         {
           paths,
           environment: { HOME: real },

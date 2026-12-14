@@ -4,14 +4,14 @@
  * diffing/single-file revert; this adds **named** checkpoints with a manifest and a
  * whole-workspace ROLLBACK — the agent's safety net ("roll back files to a named
  * checkpoint"). Built on top of `captureFilesystem` and the same base64url file
- * encoding. New data lives in the app userData workspace bucket; the historical
- * `.newcc-snapshots/checkpoints/<id>/` location is read-only compatibility.
+ * encoding. New data lives in the app userData workspace bucket. Repository-local
+ * checkpoints under `.oria-snapshots` and `.newcc-snapshots` are read-only.
  */
 
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises';
 import path from 'path';
 import { randomBytes } from 'crypto';
-import { captureFilesystem, SNAPSHOT_DIR } from './snapshot-manager';
+import { captureFilesystem, LEGACY_SNAPSHOT_DIR, SNAPSHOT_DIR } from './snapshot-manager';
 import {
   assertWorkspaceMetadataBoundary,
   requireWorkspaceMetadataDir,
@@ -200,9 +200,7 @@ export async function restoreCheckpoint(
 
   const current = await captureFilesystem(rootPath);
   const checkpointed = new Set(manifest.files);
-  const addedSince = [...current.keys()].filter(
-    (rel) => !checkpointed.has(rel) && !rel.startsWith(`${SNAPSHOT_DIR}/`)
-  );
+  const addedSince = [...current.keys()].filter((rel) => !checkpointed.has(rel));
 
   const deleted: string[] = [];
   if (options.deleteAdded) {
@@ -249,8 +247,10 @@ function checkpointRoots(rootPath: string): string[] {
     assertWorkspaceMetadataBoundary(rootPath, primaryRoot);
     roots.push(primaryRoot);
   }
-  const legacyRoot = resolveInsideWorkspace(rootPath, path.join(SNAPSHOT_DIR, CHECKPOINTS_DIR));
-  if (legacyRoot) roots.push(legacyRoot);
+  for (const name of [SNAPSHOT_DIR, LEGACY_SNAPSHOT_DIR]) {
+    const root = resolveInsideWorkspace(rootPath, path.join(name, CHECKPOINTS_DIR));
+    if (root) roots.push(root);
+  }
   return roots;
 }
 

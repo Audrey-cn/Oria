@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import pythonSource from './import-copy.py?raw';
-import { resolveNewCCOriaCoreInstance } from './instance';
+import { resolveOriaCoreInstance } from './instance';
 import { sanitizeOriaCorePythonEnvironment } from './python-env';
 import type { OriaCoreRuntimePaths } from './types';
 import type {
@@ -180,7 +180,7 @@ export async function runImportCopy(
     // a private launch home that is removed afterwards (history-import parity).
     await mkdir(path.dirname(request.stage), { recursive: true, mode: 0o700 });
     launchHome = await mkdtemp(path.join(path.dirname(request.stage), '.import-copy-launch-'));
-    const instance = resolveNewCCOriaCoreInstance({ userDataPath: launchHome, environment: {} });
+    const instance = resolveOriaCoreInstance({ userDataPath: launchHome, environment: {} });
     const environment = sanitizeOriaCorePythonEnvironment(
       options.environment ?? process.env,
       instance

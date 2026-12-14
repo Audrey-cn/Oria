@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import {
   ORIA_CORE_RPC_TIMEOUT_MS,
   OriaCoreRuntimeSupervisor,
@@ -85,7 +85,7 @@ async function gateway(requestTimeoutMs?: number) {
       workingDirectory: '/runtime/source',
     },
     identity: { version: 'test', commit: 'test' },
-    instance: resolveNewCCOriaCoreInstance({ userDataPath: home }),
+    instance: resolveOriaCoreInstance({ userDataPath: home }),
     environment: {},
     requestTimeoutMs,
     restartPolicy: { backoffMs: [20, 40], maxRestarts: 2 },

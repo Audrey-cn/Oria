@@ -22,7 +22,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     },
   };
 });
-import { resolveNewCCOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
+import { resolveOriaCoreInstance } from '../../electron/modules/oria-engine/instance';
 import {
   listOriaCoreInstances,
   loadOriaCoreInstanceSelection,
@@ -39,12 +39,16 @@ async function fixture(originalDir = 'oria-core') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'newcc-selection-'));
   roots.push(root);
   await mkdir(path.join(root, originalDir));
-  const instance = resolveNewCCOriaCoreInstance({ userDataPath: root });
+  const instance = resolveOriaCoreInstance({ userDataPath: root });
   await writeFile(path.join(instance.home, 'latest'), 'preserved');
   const id = randomUUID();
   await mkdir(path.join(root, `oria-core-recovered-${id}`));
   await writeFile(
-    path.join(root, `oria-core-recovered-${id}`, '.newcc-recovery.json'),
+    path.join(
+      root,
+      `oria-core-recovered-${id}`,
+      originalDir === 'hermes' ? '.newcc-recovery.json' : '.oria-recovery.json'
+    ),
     JSON.stringify({ backupId: randomUUID(), createdAt: 1, schema: 32 })
   );
   return { root, instance, id };
@@ -115,7 +119,7 @@ it('permits the selected recovered home rename gap only when maintenance recover
 
 it('rejects an unfinished restored directory without its completion record', async () => {
   const { root, instance, id } = await fixture();
-  await rm(path.join(root, `oria-core-recovered-${id}`, '.newcc-recovery.json'));
+  await rm(path.join(root, `oria-core-recovered-${id}`, '.oria-recovery.json'));
   expect((await listOriaCoreInstances(instance)).some((i) => i.id === id)).toBe(false);
   await expect(selectOriaCoreInstance(instance, id, async () => {}, options)).rejects.toThrow();
 });

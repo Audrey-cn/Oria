@@ -3,20 +3,21 @@
 ## Responsibility
 
 - Export local application data (model settings, store, automations, plugins, MCP servers, agent kernels) to a JSON file chosen by the user via a save dialog.
-- Bundle binary data files (`new-cc.db`, WAL/SHM, store JSON, proposal ledger) as base64 inside the export payload.
+- Bundle data files (`oria.db`, WAL/SHM, `oria-store.json`, proposal ledger) as base64 inside the export payload. Legacy files are included when the corresponding canonical store is absent.
+- Restore bundled data files to a new offline user data directory. Legacy database, sidecar and store entries are restored under their Oria filenames.
 - Redact secrets (API keys, tokens, passwords) from all exported data before writing to disk.
 - Clear runtime cache directories (Chromium Cache, GPU Cache, Shader Cache, blob_storage, logs, Crashpad) from the user data folder.
 
 ## Non-Goals
 
-- Does not import or restore exported data; export is one-way.
+- Settings values in the export's `data` object are outside the bundled-file restore.
 - Does not manage application settings values; `model-settings` and `store` own those.
 - Does not clear user data files (databases, config JSONs); only cache directories are removed.
 
 ## Public Entry
 
 - `index.ts`: exports `registerSettingsMaintenanceIpc`, `clearRuntimeCache`, `exportLocalData`.
-- `service.ts`: `exportLocalData()` and `clearRuntimeCache()` implementations.
+- `service.ts` implements `exportLocalData()`, `importData(bundlePath, destination)` and `clearRuntimeCache()`. Restore is a service API for offline use.
 - `ipc.ts`: `registerSettingsMaintenanceIpc()` — registers IPC handlers.
 
 ## IPC / Events
@@ -39,5 +40,4 @@
 
 ## Known Gaps
 
-- No import/restore counterpart; recovering from an export requires manual file placement.
 - Database files (`.db`, `-wal`, `-shm`) are exported as raw base64 blobs without schema validation.

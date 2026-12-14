@@ -245,9 +245,9 @@ class HistoryTests(unittest.TestCase):
         fixture(self.source)
         original = history.file_digest
         writes = 0
-        def moving_file(path, destination=None):
+        def moving_file(path, destination=None, **kwargs):
             nonlocal writes
-            result = original(path, destination)
+            result = original(path, destination, **kwargs)
             if path == self.source / 'state.db':
                 writes += 1
                 with connection(path) as conn:

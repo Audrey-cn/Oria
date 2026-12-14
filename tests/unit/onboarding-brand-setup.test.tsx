@@ -197,7 +197,7 @@ describe('3-step brand guided setup', () => {
     await screen.findByText('导入已有 Oria Core 数据');
     fireEvent.click(document.querySelector('[data-landing-mode="bots"]')!);
     await waitFor(() => expect(useAppStore.getState().settings.defaultLandingMode).toBe('bots'));
-    expect(JSON.parse(localStorage.getItem('new-cc-settings')!).defaultLandingMode).toBe('bots');
+    expect(JSON.parse(localStorage.getItem('oria-settings')!).defaultLandingMode).toBe('bots');
     expect(document.querySelector('[data-onboarding-ready]')?.textContent).toContain('Bots');
     expect(document.querySelector('[data-landing-mode="bots"]')?.getAttribute('aria-checked')).toBe(
       'true'
@@ -206,9 +206,7 @@ describe('3-step brand guided setup', () => {
     await waitFor(() =>
       expect(useAppStore.getState().settings.defaultLandingMode).toBe('workbench')
     );
-    expect(JSON.parse(localStorage.getItem('new-cc-settings')!).defaultLandingMode).toBe(
-      'workbench'
-    );
+    expect(JSON.parse(localStorage.getItem('oria-settings')!).defaultLandingMode).toBe('workbench');
   });
 
   it('keeps the one-click fresh contract and arms the coachmark on completion', async () => {
@@ -295,7 +293,7 @@ describe('useBotShellMode landing initialization', () => {
     await waitFor(() =>
       expect(useAppStore.getState().settings.onboardingCoachmarkDismissed).toBe(true)
     );
-    expect(JSON.parse(localStorage.getItem('new-cc-settings')!).onboardingCoachmarkDismissed).toBe(
+    expect(JSON.parse(localStorage.getItem('oria-settings')!).onboardingCoachmarkDismissed).toBe(
       true
     );
   });
@@ -320,7 +318,7 @@ describe('OnboardingCoachmark', () => {
       expect(useAppStore.getState().settings.onboardingCoachmarkDismissed).toBe(true)
     );
     expect(document.querySelector('[data-onboarding-coachmark]')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('new-cc-settings')!).onboardingCoachmarkDismissed).toBe(
+    expect(JSON.parse(localStorage.getItem('oria-settings')!).onboardingCoachmarkDismissed).toBe(
       true
     );
   });

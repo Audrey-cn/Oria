@@ -85,6 +85,15 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
     sink: OriaCoreBotTaskExecutorSink,
     model?: { provider: string; model: string }
   ): Promise<BotTaskExecutionHandle> {
+    return this.execute(task, sink, model, false);
+  }
+
+  private async execute(
+    task: BotTaskRecord,
+    sink: OriaCoreBotTaskExecutorSink,
+    model: { provider: string; model: string } | undefined,
+    isResume: boolean
+  ): Promise<BotTaskExecutionHandle> {
     const service = this.options.service;
     const ownerId = this.options.ownerId ?? allocateBotOwnerId();
     let releaseOwner: (() => void) | undefined;
@@ -94,6 +103,7 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
     let settled = false;
     let backendSettled = false;
     let promptSubmitted = false;
+    const preSubmitSteers: string[] = [];
     let resolveBackendEnded!: () => void;
     const backendEnded = new Promise<void>((resolve) => {
       resolveBackendEnded = resolve;
@@ -448,12 +458,17 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
         });
       }
       if (cancelled || settled) return;
-      const isInitialAttempt = !task.checkpoint && task.retryCount === 0;
+      const isInitialAttempt =
+        !isResume && !task.checkpoint && task.retryCount === 0 && !task.resumeReason;
       const attachmentIds = isInitialAttempt ? taskAttachmentIds(task) : [];
+      const basePrompt = botTaskPrompt(task);
+      const effectivePrompt = preSubmitSteers.length
+        ? `${basePrompt}\n\nAdditional user guidance:\n${preSubmitSteers.join('\n')}`
+        : basePrompt;
       promptSubmitted = true;
       const receipt = await service.submitPrompt(ownerId, {
         sessionId,
-        text: botTaskPrompt(task),
+        text: effectivePrompt,
         ...(attachmentIds.length ? { attachmentIds } : {}),
       });
       if (
@@ -501,20 +516,34 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
     const steer = async (guidance: string): Promise<boolean> => {
       const trimmed = guidance.trim();
       if (!trimmed || cancelled || settled || !service.steer) return false;
-      await launch;
-      if (cancelled || settled || !sessionId) return false;
+      // Never block IPC on `await launch` (gateway cold-boot/waitForReady can take minutes).
+      // Queue pre-submit guidance in-memory so it travels with the imminent submitPrompt,
+      // while returning immediately with deliveredLive=false (durable resumeHint is already saved).
+      if (!sessionId || !promptSubmitted) {
+        if (preSubmitSteers.length < 32) preSubmitSteers.push(trimmed);
+        return false;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const receipt = await service.steer(ownerId, { sessionId, text: trimmed });
+        const receipt = await Promise.race([
+          service.steer(ownerId, { sessionId, text: trimmed }),
+          new Promise<{ accepted: false }>((resolve) => {
+            timer = setTimeout(() => resolve({ accepted: false }), 5_000);
+            timer.unref?.();
+          }),
+        ]);
         return receipt.accepted;
       } catch {
         return false;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     };
     return { cancel, pause: cancel, steer };
   }
 
   resume(task: BotTaskRecord, sink: BotTaskExecutorSink): Promise<BotTaskExecutionHandle> {
-    return this.start(task, sink);
+    return this.execute(task, sink, undefined, true);
   }
 
   private waitForReady(signal: AbortSignal, maxDurationMs: number): Promise<void> {

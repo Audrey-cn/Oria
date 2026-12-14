@@ -625,6 +625,8 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
                         `${baseDir}/tests/unit/auth-refresh.test.ts`,
                       ]
                     : [],
+                pendingApprovals: [],
+                durationMs: Math.max(1000, finishedAt - (current.startedAt ?? current.createdAt)),
                 tokenUsage: { input: 1240, output: 860, total: 2100 },
                 deliveredAt: finishedAt,
                 acknowledgedAt: null,
@@ -632,7 +634,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
                   ? {
                       oracleCheck: {
                         state: 'checked' as const,
-                        checkedAt: finishedAt,
+                        attempts: 1,
                       },
                       oracleReceipt: {
                         operationId: 'op-auth-verify',

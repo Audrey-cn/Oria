@@ -144,9 +144,13 @@ const MESSAGE_RULES: readonly [RegExp, BotTaskErrorReason, boolean][] = [
     false,
   ],
   [/\b(rate.?limit(ed)?|too many requests|overloaded)\b/i, 'rate_limited', true],
-  [/\b(timed? ?out|timeout|deadline exceeded)\b/i, 'timeout', true],
   [
-    /\b(network (error|is unreachable)|socket hang up|connection (reset|refused|closed|lost)|fetch failed|disconnected|offline)\b/i,
+    /\b(timed? ?out|timeout|deadline exceeded|etimedout|esockettimedout|und_err_headers_timeout)\b/i,
+    'timeout',
+    true,
+  ],
+  [
+    /\b(network (error|is unreachable)|socket hang up|connection (reset|refused|closed|lost)|fetch failed|disconnected|offline|econnreset|econnrefused|econnaborted|enotfound|eai_again|enetunreach|ehostunreach|epipe)\b/i,
     'network',
     true,
   ],

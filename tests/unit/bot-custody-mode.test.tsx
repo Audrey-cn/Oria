@@ -219,11 +219,16 @@ afterEach(() => {
 describe('Calibrated Custody Mode semantic intent detector', () => {
   it.each([
     ['我睡觉去了，你帮我把登录模块的测试全部修完', 'overnight', 'away-delegation'],
+    ['我睡觉去了，你帮我排查一下为什么登录报错并把单测全部修完', 'overnight', 'away-delegation'],
     ['我去吃饭了，你盯着把这份周报整理完', 'long-running', 'away-delegation'],
+    ['我去健身了，回来前把这批 PR 评论处理完', 'long-running', 'away-delegation'],
     ['开启托管模式，帮我排查并修复全仓类型错误', 'long-running', 'explicit-custody'],
+    ['进入托管模式：排查为什么内存持续上涨并给出修复', 'long-running', 'explicit-custody'],
     ['自动帮我开启数据清洗长线任务', 'long-running', 'explicit-custody'],
     ['一直修到所有单元测试全绿为止', 'long-running', 'iterative-goal'],
+    ['挂机跑到完成，把这套回归脚本修稳', 'long-running', 'iterative-goal'],
     ['今晚挂一晚帮我把依赖升级做完', 'overnight', 'overnight'],
+    ['今晚后台跑完全量安全扫描，确认一下是否还有漏报', 'overnight', 'overnight'],
     ['/goal 修复鉴权刷新竞态并验证通过', 'long-running', 'explicit-custody'],
     [
       'I am going to sleep, please finish refactoring the auth module',
@@ -241,6 +246,8 @@ describe('Calibrated Custody Mode semantic intent detector', () => {
     '我睡觉去了，晚安',
     '我去吃饭了，一会儿回来',
     '我去开会了',
+    '今天不回家过夜了',
+    '帮我看看这个酒店过夜账单金额对不对',
     '托管模式是什么？',
     '怎么开启自动模式？',
     '不要开启托管模式，直接告诉我思路',
@@ -248,9 +255,22 @@ describe('Calibrated Custody Mode semantic intent detector', () => {
     '帮我写一个导出 CSV 的脚本',
     '帮我查一下为什么登录报错',
     '文档里提到的「过夜托管」怎么翻译比较好',
+    '用户反馈说他说了‘开启托管模式’但卡片没弹，帮我查下原因',
+    '昨晚挂一晚跑的构建失败了，帮我看下报错原因',
+    'Yesterday the overnight job crashed with OOM, explain the stack trace',
+    '帮我写一段关于长线任务断电恢复的架构说明文档',
+    '给这个异步执行函数补两条单元测试',
+    '下面是我复制的报错日志：\n[ERROR] background task failed after 8 retries\n帮我解释这行日志的意思',
     '```ts\n// run overnight\n```',
-  ])('stays silent for casual, negated, questioning, quoted or short prompt: %j', (text) => {
+  ])('stays silent for casual, negated, questioning, quoted, past or short prompt: %j', (text) => {
     expect(detectBotCustodyIntent(text)).toBeNull();
+  });
+
+  it('remains linear-time (no ReDoS) on 50KB pathological unclosed quotes', () => {
+    const pathological = '「'.repeat(10_000) + '"'.repeat(10_000) + 'a'.repeat(30_000);
+    const start = performance.now();
+    expect(detectBotCustodyIntent(pathological)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(100);
   });
 });
 

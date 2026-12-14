@@ -306,6 +306,43 @@ export class BotTaskLedgerService {
     const at = this.now();
     const tier = resolveBotTaskTier(input, this.config);
     const title = input.title?.trim() || input.prompt.trim().split('\n')[0].slice(0, 80);
+    const defaultBudget = this.config.budgets[tier];
+    const override = input.budget;
+    const sanitizeRetries = (value: unknown, fallback: number): number =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0
+        ? Math.min(20, Math.floor(value))
+        : fallback;
+    const sanitizePositiveBound = (
+      value: unknown,
+      fallback: number,
+      min: number,
+      max: number
+    ): number =>
+      typeof value === 'number' && Number.isFinite(value) && value > 0
+        ? Math.min(max, Math.max(min, Math.floor(value)))
+        : fallback;
+    const budget: BotTaskBudget = {
+      maxDurationMs: sanitizePositiveBound(
+        override?.maxDurationMs,
+        defaultBudget.maxDurationMs,
+        10,
+        72 * HOUR
+      ),
+      maxRetries: sanitizeRetries(override?.maxRetries, defaultBudget.maxRetries),
+      checkpointIntervalMs: sanitizePositiveBound(
+        override?.checkpointIntervalMs,
+        defaultBudget.checkpointIntervalMs,
+        10,
+        24 * HOUR
+      ),
+      ...(typeof override?.maxTokens === 'number' &&
+      Number.isFinite(override.maxTokens) &&
+      override.maxTokens > 0
+        ? { maxTokens: Math.floor(override.maxTokens) }
+        : defaultBudget.maxTokens !== undefined
+          ? { maxTokens: defaultBudget.maxTokens }
+          : {}),
+    };
     const record: BotTaskRecord = {
       id: this.createId(),
       botId: input.botId,
@@ -317,7 +354,7 @@ export class BotTaskLedgerService {
       tier,
       backend: input.backend,
       status: 'queued',
-      budget: { ...this.config.budgets[tier], ...input.budget },
+      budget,
       createdAt: at,
       updatedAt: at,
       retryCount: 0,

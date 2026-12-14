@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { classifyRetryableError } from '../../electron/modules/bot-task-ledger/overnight-guard';
 import { BotTaskLedgerService } from '../../electron/modules/bot-task-ledger/service';
 import { BotTaskRunnerService } from '../../electron/modules/bot-task-runner/service';
 import { OriaCoreBotTaskExecutor } from '../../electron/modules/bot-task-runner/oria-core-adapter';
@@ -249,5 +250,82 @@ describe('Bot custody backend alignment (shared session, native attachments, liv
     } finally {
       await runner.shutdownForRestart();
     }
+  });
+
+  it('never hangs steerTask when Oria Engine is still warming up and forwards queued guidance at submit', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const statusListeners = new Set<(status: { state: string }) => void>();
+    let ready = false;
+    const base = createMockOriaCoreService();
+    const coldService = {
+      ...base,
+      getStatus: vi.fn(() => ({ state: ready ? 'ready' : 'starting' })),
+      onStatus: vi.fn((cb: (status: { state: string }) => void) => {
+        statusListeners.add(cb);
+        return () => statusListeners.delete(cb);
+      }),
+    };
+    const executor = new OriaCoreBotTaskExecutor({ service: coldService as never });
+    const runner = new BotTaskRunnerService(ledger, { oriaCore: executor });
+
+    try {
+      const task = await runner.submitAndRun({
+        botId: 'engineer',
+        backend: 'oriaCore',
+        sessionId: 'cold-boot-session',
+        prompt: '排查冷启动连接问题',
+        tier: 'overnight',
+        metadata: { profileId: 'engineer', custodyMode: true },
+      });
+
+      // Steer while engine is still starting — must return immediately without deadlocking on waitForReady!
+      const t0 = Date.now();
+      const steered = await runner.steerTask(task.id, '优先检查环境变量注入');
+      expect(Date.now() - t0).toBeLessThan(1_000);
+      expect(steered.deliveredLive).toBe(false);
+      expect(steered.task.resumeHint).toContain('优先检查环境变量注入');
+
+      // Once engine becomes ready, submitPrompt carries the queued pre-submit guidance.
+      ready = true;
+      for (const cb of statusListeners) cb({ state: 'ready' });
+      await vi.waitFor(() => expect(coldService.submitPrompt).toHaveBeenCalledTimes(1));
+      expect(coldService.submitPrompt.mock.calls[0]?.[1]?.text).toContain('优先检查环境变量注入');
+
+      base.emitComplete('完成');
+      await vi.waitFor(async () =>
+        expect((await ledger.getTask(task.id))?.status).toBe('completed')
+      );
+    } finally {
+      await runner.shutdownForRestart();
+    }
+  });
+
+  it('clamps abusive budget overrides and classifies stringified POSIX network/timeout codes as retryable', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const high = await ledger.createTask({
+      botId: 'engineer',
+      backend: 'oriaCore',
+      prompt: 'High retries test',
+      tier: 'long-running',
+      budget: { maxRetries: 999_999 },
+    });
+    const neg = await ledger.createTask({
+      botId: 'engineer',
+      backend: 'oriaCore',
+      prompt: 'Negative retries test',
+      tier: 'long-running',
+      budget: { maxRetries: -5 },
+    });
+    expect(high.budget.maxRetries).toBe(20);
+    expect(neg.budget.maxRetries).toBe(5);
+
+    expect(classifyRetryableError(new Error('ETIMEDOUT transient network failure'))).toMatchObject({
+      retryable: true,
+      reason: 'timeout',
+    });
+    expect(classifyRetryableError(new Error('read ECONNRESET from gateway'))).toMatchObject({
+      retryable: true,
+      reason: 'network',
+    });
   });
 });

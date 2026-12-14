@@ -8,6 +8,7 @@ const EVENT_LABELS: Record<BotTaskEventType, string> = {
   'task.session_bound': '绑定会话',
   'task.transitioned': '状态变更',
   'task.checkpoint': '检查点',
+  'task.steered': '软纠偏',
   'task.usage': '用量更新',
   'task.approval_requested': '请求审批',
   'task.approval_resolved': '审批结果',

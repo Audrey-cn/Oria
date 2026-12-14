@@ -1,10 +1,22 @@
 export type BotPromptTier = 'short' | 'long-running' | 'overnight';
 
 /**
- * What the user explicitly picked in the composer. Keywords only suggest; they
- * never move a prompt out of the conversation on their own.
+ * Explicit dispatch mode override (used programmatically or via Custody launch card).
+ * Default user sends always start in chat and trigger Custody confirmation via intent detection.
  */
 export type BotComposerDispatchMode = Exclude<BotPromptTier, 'short'> | 'chat';
+
+export type BotCustodyCategory =
+  'away-delegation' | 'explicit-custody' | 'iterative-goal' | 'overnight';
+
+export interface BotCustodyIntent {
+  recommendedTier: 'long-running' | 'overnight';
+  category: BotCustodyCategory;
+  reason: string;
+  /** Stripped task prompt when user invokes `/goal <task>`, otherwise trimmed text. */
+  goalPrompt: string;
+  explicitCommand?: boolean;
+}
 
 export interface BotPromptClassification {
   tier: BotPromptTier;
@@ -15,7 +27,20 @@ export interface BotPromptClassification {
 export interface BotPromptSuggestion {
   tier: Exclude<BotPromptTier, 'short'>;
   reason?: string;
+  category?: BotCustodyCategory;
 }
+
+const fencedCodeBlocks = /```[\s\S]*?```/g;
+const inlineCodeSpans = /`[^`]*`/g;
+const quotedSpans: RegExp[] = [/「[^」]*」/g, /“[^”]*”/g, /"[^"]*"/g, /'[^']*'/g];
+
+function stripQuotedAndCode(value: string): string {
+  let plain = value.replace(fencedCodeBlocks, ' ').replace(inlineCodeSpans, ' ');
+  plain = quotedSpans.reduce((text, pattern) => text.replace(pattern, ' '), plain);
+  return plain.trim();
+}
+
+const explicitGoalCommand = /^\/goal(?:\s+([\s\S]+))?$/i;
 
 const overnightPatterns: RegExp[] = [
   /过夜/,
@@ -23,14 +48,18 @@ const overnightPatterns: RegExp[] = [
   /挂机跑/,
   /今晚后台/,
   /晚上跑/,
-  /明天早上收/,
+  /明天早上(收|看)/,
+  /明早(收|看)/,
   /跨夜/,
-  /一直跑到完成/,
   /\bovernight\b/i,
   /\bwhile\s+i\s+sleep\b/i,
 ];
 
-const longRunningPatterns: RegExp[] = [
+const explicitCustodyPatterns: RegExp[] = [
+  /(开启|进入|启动|切到|切换成|打开)(一下)?(托管|专注|自动|长线|自主)(模式|执行|任务|工作)/,
+  /自动(帮我|给我)?(开启|启动|运行|执行).{1,30}(任务|流程|工作|扫描|审计|修复|重构|测试)/,
+  /托管给你/,
+  /全权交给你/,
   /长线任务/,
   /后台跑/,
   /后台执行/,
@@ -40,10 +69,138 @@ const longRunningPatterns: RegExp[] = [
   /全仓重构/,
   /批量迁移/,
   /深度审计整个/,
+  /\b(start|enter|enable)\s+(custody|autonomous|goal)\s+mode\b/i,
   /\blong[-\s]?running\b/i,
   /\bbackground\s+task\b/i,
   /\brun\s+in\s+(the\s+)?background\b/i,
+  /\brun\s+unattended\b/i,
 ];
+
+const iterativeGoalPatterns: RegExp[] = [
+  /一直(修|跑|调|改|查|做)到.{1,20}(通过|全绿|完成|没报错|成功|为止)/,
+  /挂机跑到完成/,
+  /彻底(排查|修复|重构|清理|梳理).{1,24}(直到|并验证|并全部通过|并汇报)/,
+  /跑完整个.{1,16}(并验证|并汇报|直到)/,
+  /\bkeep\s+(iterating|running|fixing)\s+until\b/i,
+  /\buntil\s+all\s+tests?\s+pass\b/i,
+];
+
+const awayDeparturePatterns: RegExp[] = [
+  /(我)?(先|要)?去(睡觉|睡了|吃饭|午休|开会|出门|忙别的|健身|洗澡)/,
+  /(我)?(先|要)?(睡觉|吃饭|午休|开会|出门|健身|洗澡)去了/,
+  /我(要|先)?(睡了|下线|离开|不在电脑前|忙去了)/,
+  /\b(i'm|i\s+am)\s+(going\s+to\s+(sleep|bed|eat|lunch|dinner)|heading\s+out|stepping\s+away|away\s+from\s+my\s+desk)\b/i,
+  /\bwhile\s+i('m|\s+am)?\s*(away|out|eating|in\s+a\s+meeting)\b/i,
+  /\bbefore\s+i\s+(get\s+back|wake\s+up|return)\b/i,
+];
+
+const awaySleepPatterns: RegExp[] = [
+  /睡觉|睡了|明早|明天早上|今晚|挂一晚|过夜/,
+  /\b(sleep|bed|wake\s+up|overnight|tonight)\b/i,
+];
+
+const delegationActionPatterns: RegExp[] = [
+  /(帮我|给我|请你|你(先|来|继续|直接|把|盯着|帮着)?).{0,24}(搞定|做完|修完|修好|跑完|整理完|写完|改完|排查完|重构完|查完|完成|处理完|推进|收尾|盯着)/,
+  /(交给你|托付给你|靠你|拜托你).{0,16}(搞定|做完|修|跑|处理|推进|看|盯|完)/,
+  /把.{1,28}(搞定|做完|修完|跑完|整理完|写完|改完|排查完|重构完|收尾)/,
+  /\b(finish|complete|handle|fix|resolve|ship|wrap\s+up|take\s+care\s+of|get\s+.+\s+done)\b/i,
+];
+
+const negationPatterns: RegExp[] = [
+  /(不要|别|不用|不必|无需|不需要|先别|不是)[^，。！？\n]{0,14}(托管|专注|后台|过夜|挂一晚|挂机|异步|跑一晚|自动模式|长线|自主)/,
+  /\b(do\s+not|don't|never|no|skip|without)\b[^.\n]{0,40}\b(custody|background|overnight|async|autonomous|goal\s+mode|unattended)\b/i,
+];
+
+const questionPatterns: RegExp[] = [
+  /[?？]\s*$/,
+  /(怎么|怎样|如何|为什么|为何|什么是|是什么意思|是否|能不能|可不可以|要不要|会不会|算不算|吗|呢)/,
+  /\b(how|what|what's|why|can\s+i|should\s+i|is\s+it|does\s+it)\b/i,
+];
+
+/**
+ * Calibrated Custody Mode semantic intent detector:
+ * - Four positive intent families (explicit `/goal`, away+delegation, explicit custody, iterative goal, overnight)
+ * - Five negative guards (negation, questions, quoted/code spans, pure casual sign-offs without tasks, normal short tasks)
+ * Never auto-starts silently; always enters a user-confirmed Launch Card first.
+ */
+export function detectBotCustodyIntent(text: string): BotCustodyIntent | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const commandMatch = explicitGoalCommand.exec(trimmed);
+  if (commandMatch) {
+    const body = (commandMatch[1] ?? '').trim();
+    if (!body) return null;
+    const isOvernight = overnightPatterns.some((pattern) => pattern.test(body));
+    return {
+      recommendedTier: isOvernight ? 'overnight' : 'long-running',
+      category: isOvernight ? 'overnight' : 'explicit-custody',
+      reason: '/goal',
+      goalPrompt: body,
+      explicitCommand: true,
+    };
+  }
+
+  const plain = stripQuotedAndCode(trimmed);
+  if (!plain) return null;
+  if (negationPatterns.some((pattern) => pattern.test(plain))) return null;
+  if (questionPatterns.some((pattern) => pattern.test(plain))) return null;
+
+  const overnightMatch = overnightPatterns.find((pattern) => pattern.test(plain));
+  if (overnightMatch) {
+    // Guard bare "过夜" / "明天早上看" without an actionable request if too short & casual.
+    const awayOnly =
+      awayDeparturePatterns.some((pattern) => pattern.test(plain)) &&
+      !delegationActionPatterns.some((pattern) => pattern.test(plain)) &&
+      !explicitCustodyPatterns.some((pattern) => pattern.test(plain)) &&
+      !iterativeGoalPatterns.some((pattern) => pattern.test(plain));
+    if (awayOnly) return null;
+    return {
+      recommendedTier: 'overnight',
+      category: 'overnight',
+      reason: overnightMatch.source,
+      goalPrompt: trimmed,
+    };
+  }
+
+  const awayMatch = awayDeparturePatterns.find((pattern) => pattern.test(plain));
+  if (awayMatch) {
+    const hasDelegation =
+      delegationActionPatterns.some((pattern) => pattern.test(plain)) ||
+      explicitCustodyPatterns.some((pattern) => pattern.test(plain)) ||
+      iterativeGoalPatterns.some((pattern) => pattern.test(plain));
+    if (!hasDelegation) return null;
+    const isSleep = awaySleepPatterns.some((pattern) => pattern.test(plain));
+    return {
+      recommendedTier: isSleep ? 'overnight' : 'long-running',
+      category: 'away-delegation',
+      reason: awayMatch.source,
+      goalPrompt: trimmed,
+    };
+  }
+
+  const iterativeMatch = iterativeGoalPatterns.find((pattern) => pattern.test(plain));
+  if (iterativeMatch) {
+    return {
+      recommendedTier: 'long-running',
+      category: 'iterative-goal',
+      reason: iterativeMatch.source,
+      goalPrompt: trimmed,
+    };
+  }
+
+  const custodyMatch = explicitCustodyPatterns.find((pattern) => pattern.test(plain));
+  if (custodyMatch) {
+    return {
+      recommendedTier: 'long-running',
+      category: 'explicit-custody',
+      reason: custodyMatch.source,
+      goalPrompt: trimmed,
+    };
+  }
+
+  return null;
+}
 
 /** Raw keyword match. Display/telemetry only; dispatch never follows this alone. */
 export function classifyBotPromptTier(text: string): BotPromptClassification {
@@ -51,41 +208,25 @@ export function classifyBotPromptTier(text: string): BotPromptClassification {
   if (!value) return { tier: 'short' };
   const overnight = overnightPatterns.find((pattern) => pattern.test(value));
   if (overnight) return { tier: 'overnight', reason: overnight.source };
-  const long = longRunningPatterns.find((pattern) => pattern.test(value));
+  const long =
+    explicitCustodyPatterns.find((pattern) => pattern.test(value)) ??
+    iterativeGoalPatterns.find((pattern) => pattern.test(value));
   if (long) return { tier: 'long-running', reason: long.source };
   return { tier: 'short' };
 }
 
-const quotedSpans: RegExp[] = [/「[^」]*」/g, /“[^”]*”/g, /"[^"]*"/g, /'[^']*'/g];
-
-function unquote(value: string): string {
-  return quotedSpans.reduce((text, pattern) => text.replace(pattern, ' '), value);
-}
-
-const negationPatterns: RegExp[] = [
-  /(不要|别|不用|不必|无需|不是)[^，。！？\n]{0,10}(后台|过夜|挂机|异步|跑一晚)/,
-  /\b(do\s+not|don't|never|no)\b[^.\n]{0,40}\b(background|overnight|async)\b/i,
-];
-
-const questionPatterns: RegExp[] = [
-  /[?？]\s*$/,
-  /(怎么|怎样|如何|为什么|为何|什么是|是什么意思|是否|能不能|可不可以|要不要|会不会|吗|呢)/,
-  /\b(how|what|why|can\s+i|should\s+i|is\s+it|does\s+it)\b/i,
-];
-
 /**
- * Keyword suggestion for the composer. Negated, questioning and quoted text
- * never yields a suggestion, so "不要后台执行" or "「过夜托管」是什么" cannot
- * be turned into a task by a chip either.
+ * Suggestion helper backed by the calibrated Custody Mode intent detector.
+ * Negated, questioning, quoted, and casual sign-off text never yields a suggestion.
  */
 export function suggestBotPromptTier(text: string): BotPromptSuggestion | null {
-  const value = text.trim();
-  if (!value) return null;
-  const plain = unquote(value);
-  if (negationPatterns.some((pattern) => pattern.test(plain))) return null;
-  if (questionPatterns.some((pattern) => pattern.test(plain))) return null;
-  const { tier, reason } = classifyBotPromptTier(plain);
-  return tier === 'short' ? null : { tier, reason };
+  const intent = detectBotCustodyIntent(text);
+  if (!intent) return null;
+  return {
+    tier: intent.recommendedTier,
+    reason: intent.reason,
+    category: intent.category,
+  };
 }
 
 export type BotPromptDispatchDecision =
@@ -94,8 +235,7 @@ export type BotPromptDispatchDecision =
       route: 'chat';
       prompt: string;
       mode: BotComposerDispatchMode;
-      /** True when the user picked a hosted mode but attachments keep it in chat. */
-      attachmentFallback?: true;
+      attachmentFallback?: false;
     }
   | {
       tier: Exclude<BotPromptTier, 'short'>;
@@ -106,17 +246,15 @@ export type BotPromptDispatchDecision =
     };
 
 /**
- * Routing shared by direct and queued sends. The composer mode is the only
- * thing that can send a prompt to the background; the default is always chat.
+ * Routing shared by direct and queued sends. Both chat and custody tasks natively
+ * carry attachments through the shared local attachment pipeline.
  */
 export function resolveBotPromptDispatch(
   text: string,
-  attachmentCount = 0,
+  _attachmentCount = 0,
   mode: BotComposerDispatchMode = 'chat'
 ): BotPromptDispatchDecision {
   const prompt = text.trim();
   if (mode === 'chat') return { tier: 'short', route: 'chat', prompt, mode };
-  if (attachmentCount > 0)
-    return { tier: mode, route: 'chat', prompt, mode, attachmentFallback: true };
   return { tier: mode, route: 'hosted-task', prompt, mode };
 }

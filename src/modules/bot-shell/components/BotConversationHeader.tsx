@@ -44,6 +44,7 @@ export interface BotConversationHeaderProps {
   inspectLabel: string;
   composerDisabled: boolean;
   responding: boolean;
+  custodyStatus?: 'active' | 'paused' | null;
 }
 
 export function BotConversationHeader({
@@ -69,6 +70,7 @@ export function BotConversationHeader({
   inspectLabel,
   composerDisabled,
   responding,
+  custodyStatus = null,
 }: BotConversationHeaderProps) {
   const t = botStrings(language);
   return (
@@ -121,6 +123,22 @@ export function BotConversationHeader({
                 <span className="bot-header-title" role="heading" aria-level={2}>
                   {bot.displayName}
                 </span>
+                {custodyStatus && (
+                  <span
+                    className={`bot-header-custody-badge${
+                      custodyStatus === 'paused' ? ' bot-header-custody-badge--paused' : ''
+                    }`}
+                    data-custody-header-badge={custodyStatus}
+                  >
+                    {custodyStatus === 'paused'
+                      ? language === 'zh'
+                        ? '已暂停'
+                        : 'Paused'
+                      : language === 'zh'
+                        ? '托管中'
+                        : 'In custody'}
+                  </span>
+                )}
                 {bot.kind === 'group' && <span className="bot-group-badge">{t.group}</span>}
               </span>
             </span>

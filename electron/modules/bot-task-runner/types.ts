@@ -17,6 +17,7 @@ export interface BotTaskExecutor {
 export interface BotTaskExecutionHandle {
   cancel(): Promise<void>;
   pause?(): Promise<void>;
+  steer?(text: string): Promise<boolean>;
 }
 
 export interface BotTaskExecutorSink {

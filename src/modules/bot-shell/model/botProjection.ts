@@ -112,7 +112,8 @@ export function projectBotCards({
       kind: isBotGroup(profile) ? 'group' : 'direct',
       profile: profile.profile,
       displayName:
-        profile.profile === 'default' && profile.name.trim().toLowerCase() === 'default'
+        (profile.profile === null || profile.profile === 'default') &&
+        (!profile.name.trim() || profile.name.trim().toLowerCase() === 'default')
           ? 'Oria'
           : profile.name,
       subtitle:

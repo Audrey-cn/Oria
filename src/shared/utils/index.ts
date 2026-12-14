@@ -1,7 +1,12 @@
 export { safeStringify } from './safeStringify';
 export { bytesToBase64 } from './bytesToBase64';
 export { displayText } from './displayText';
-export { extractUserMessageDisplay, userMessageDisplayText } from './userMessageDisplayText';
+export {
+  extractUserMessageDisplay,
+  parseMaterialHandoffMessage,
+  userMessageDisplayText,
+} from './userMessageDisplayText';
+export type { ParsedMaterialHandoff } from './userMessageDisplayText';
 export { assistantMessageDisplayText } from './assistantMessageDisplayText';
 export { cn } from './cn';
 export { shouldSubmitMultilineInput } from './textareaSubmit';

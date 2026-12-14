@@ -24,7 +24,7 @@ type OriaCoreTaskService = Pick<
   | 'initialize'
   | 'upsertProjectPath'
 > &
-  Partial<Pick<OriaCoreRuntimeService, 'setPermissionMode'>> & {
+  Partial<Pick<OriaCoreRuntimeService, 'setPermissionMode' | 'activateSession' | 'steer'>> & {
     closeSession?(ownerId: number, sessionId: string): Promise<unknown>;
   };
 
@@ -51,6 +51,24 @@ function backendError(payload: Record<string, unknown>, fallback: string): Error
   const details = object(payload.error);
   const message = text(details.message) || text(payload.error) || text(payload.message) || fallback;
   return Object.assign(new Error(message), payload, details, { message });
+}
+
+const ATTACHMENT_ID_PATTERN = /^sha256:[a-f0-9]{64}$/;
+
+function taskAttachmentIds(task: BotTaskRecord): string[] {
+  const raw = task.metadata?.attachmentIds;
+  if (!Array.isArray(raw)) return [];
+  return [
+    ...new Set(
+      raw.filter(
+        (value): value is string => typeof value === 'string' && ATTACHMENT_ID_PATTERN.test(value)
+      )
+    ),
+  ].slice(0, 16);
+}
+
+function isProfileMismatchError(error: unknown): boolean {
+  return error instanceof Error && /profile|mismatch|listed owner/i.test(error.message);
 }
 
 /** Owns native runtime sessions without tying their lifetime to a window. */
@@ -341,6 +359,7 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
       const profile = botTaskProfile(task);
       const requestedCwd =
         task.cwd ?? (typeof task.metadata?.cwd === 'string' ? task.metadata.cwd : undefined);
+      let resolvedCwd: string | null = null;
       let workspace: OriaCoreSessionCreateInput = { workspaceKind: 'projectless' };
       if (requestedCwd !== undefined) {
         if (!isAbsolute(requestedCwd))
@@ -349,40 +368,75 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
         if (!(await stat(cwd)).isDirectory())
           throw new Error('Oria session cwd must be an existing absolute directory');
         if (cancelled || settled) return;
-        const project = await service.upsertProjectPath(ownerId, {
-          path: cwd,
-          profile,
+        resolvedCwd = cwd;
+      }
+      const sharedSessionId =
+        typeof task.sessionId === 'string' &&
+        task.sessionId.trim() &&
+        task.metadata?.isolatedSession !== true
+          ? task.sessionId.trim()
+          : undefined;
+      let attachedSharedSession = false;
+      if (sharedSessionId && service.activateSession) {
+        try {
+          await service.activateSession(ownerId, sharedSessionId, { expectedProfile: profile });
+          if (cancelled || settled) return;
+          sessionId = sharedSessionId;
+          attachedSharedSession = true;
+          releaseOwner = registerBotRpeOwner(
+            ownerId,
+            task.id,
+            { sessionId: sharedSessionId, profile, cwd: resolvedCwd },
+            (scope) => {
+              if (cancelled || settled || rpeSession) return;
+              rpeSession = scope;
+              sink.rpeSession?.(structuredClone(scope));
+            },
+            task.prompt
+          );
+        } catch (error) {
+          if (isProfileMismatchError(error)) throw error;
+          // Session was deleted or cannot be resumed; fall through to a fresh session.
+        }
+      }
+      if (!attachedSharedSession) {
+        if (resolvedCwd !== null) {
+          const project = await service.upsertProjectPath(ownerId, {
+            path: resolvedCwd,
+            profile,
+          });
+          workspace = { workspaceKind: 'project', projectId: project.id, cwd: resolvedCwd };
+        }
+        if (cancelled || settled) return;
+        const session = await service.createSession(ownerId, {
+          ...workspace,
+          title: task.title,
+          ...model,
+          ...(profile ? { profile } : {}),
         });
-        workspace = { workspaceKind: 'project', projectId: project.id, cwd };
+        sessionId = session.sessionId;
+        if (cancelled || settled) return;
+        if (session.workspaceKind) {
+          if (
+            profile !== session.profile ||
+            session.workspaceKind !== workspace.workspaceKind ||
+            (workspace.workspaceKind === 'project' && session.cwd !== workspace.cwd)
+          )
+            throw new Error('Background session profile or workspace changed during creation.');
+          releaseOwner = registerBotRpeOwner(
+            ownerId,
+            task.id,
+            session,
+            (scope) => {
+              if (cancelled || settled || rpeSession) return;
+              rpeSession = scope;
+              sink.rpeSession?.(structuredClone(scope));
+            },
+            task.prompt
+          );
+        }
       }
-      if (cancelled || settled) return;
-      const session = await service.createSession(ownerId, {
-        ...workspace,
-        title: task.title,
-        ...model,
-        ...(profile ? { profile } : {}),
-      });
-      sessionId = session.sessionId;
-      if (cancelled || settled) return;
-      if (session.workspaceKind) {
-        if (
-          profile !== session.profile ||
-          session.workspaceKind !== workspace.workspaceKind ||
-          (workspace.workspaceKind === 'project' && session.cwd !== workspace.cwd)
-        )
-          throw new Error('Background session profile or workspace changed during creation.');
-        releaseOwner = registerBotRpeOwner(
-          ownerId,
-          task.id,
-          session,
-          (scope) => {
-            if (cancelled || settled || rpeSession) return;
-            rpeSession = scope;
-            sink.rpeSession?.(structuredClone(scope));
-          },
-          task.prompt
-        );
-      }
+      if (!sessionId) throw new Error('Oria did not bind a session for this task.');
       sink.session?.(sessionId);
       const posture = task.metadata?.botPermissionPosture;
       if (posture === 'supervised' || posture === 'autonomous') {
@@ -394,10 +448,13 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
         });
       }
       if (cancelled || settled) return;
+      const isInitialAttempt = !task.checkpoint && task.retryCount === 0;
+      const attachmentIds = isInitialAttempt ? taskAttachmentIds(task) : [];
       promptSubmitted = true;
       const receipt = await service.submitPrompt(ownerId, {
         sessionId,
         text: botTaskPrompt(task),
+        ...(attachmentIds.length ? { attachmentIds } : {}),
       });
       if (
         !cancelled &&
@@ -441,7 +498,19 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
       abort.abort();
       return (stopping ??= stop());
     };
-    return { cancel, pause: cancel };
+    const steer = async (guidance: string): Promise<boolean> => {
+      const trimmed = guidance.trim();
+      if (!trimmed || cancelled || settled || !service.steer) return false;
+      await launch;
+      if (cancelled || settled || !sessionId) return false;
+      try {
+        const receipt = await service.steer(ownerId, { sessionId, text: trimmed });
+        return receipt.accepted;
+      } catch {
+        return false;
+      }
+    };
+    return { cancel, pause: cancel, steer };
   }
 
   resume(task: BotTaskRecord, sink: BotTaskExecutorSink): Promise<BotTaskExecutionHandle> {

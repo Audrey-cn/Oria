@@ -6,12 +6,22 @@ import {
   type FormEvent,
   type MutableRefObject,
 } from 'react';
-import type { BotAttachment } from '../model/botAttachments';
+import { prepareBotPrompt, type BotAttachment } from '../model/botAttachments';
 import { readBotBackendConfig } from '../model/botBackendConfig';
+import {
+  buildCustodyTaskPrompt,
+  type CustodyLaunchDecision,
+  type PendingCustodyLaunch,
+} from '../model/botCustodyMode';
+import { resolveBotCustodyMaxRetries } from '../model/botCustodySettings';
 import { getBotPermissionPolicy } from '../model/botPermissionPolicy';
 import type { BotPendingPrompt } from '../model/botInteractiveCards';
-import { resolveBotPromptDispatch, type BotComposerDispatchMode } from '../model/botPromptRouter';
-import type { BotLanguage } from '../model/types';
+import {
+  detectBotCustodyIntent,
+  resolveBotPromptDispatch,
+  type BotComposerDispatchMode,
+} from '../model/botPromptRouter';
+import type { BotCardView, BotLanguage } from '../model/types';
 import {
   BOT_QUEUE_LIMIT,
   enqueueBotMessage,
@@ -134,6 +144,8 @@ export interface UseBotQueueAndSubmitOptions {
   voice: { listening: boolean; finishing: boolean; cancel: () => void };
   pendingPrompt: BotPendingPrompt | null;
   currentApprovalsCount: number;
+  hasActiveCustodyTask?: boolean;
+  onCustodyIntentDetected?: (launch: PendingCustodyLaunch) => void;
 }
 
 export function useBotQueueAndSubmit({
@@ -141,7 +153,7 @@ export function useBotQueueAndSubmit({
   taskLedger,
   language,
   modeKey,
-  notifyComposer,
+  notifyComposer: _notifyComposer,
   aliveRef,
   draft,
   setDraft,
@@ -156,23 +168,15 @@ export function useBotQueueAndSubmit({
   voice,
   pendingPrompt,
   currentApprovalsCount,
+  hasActiveCustodyTask = false,
+  onCustodyIntentDetected,
 }: UseBotQueueAndSubmitOptions) {
   // Bot identity remains stable when the first send creates its session.
   const queueKey = JSON.stringify(['bot', c.selectedBot?.id ?? c.activeSessionId]);
-  // Chat is the default; only these visible composer choices leave the conversation.
   const composerMode = useBotComposerMode(modeKey);
   const setMode = useCallback(
     (next: BotComposerDispatchMode) => writeBotComposerMode(modeKey, next),
     [modeKey]
-  );
-  const attachmentFallbackNotice = useCallback(
-    () =>
-      notifyComposer(
-        language === 'zh'
-          ? '后台与过夜任务暂不支持附件，这条会保留在聊天中发送。'
-          : 'Background and overnight tasks do not accept attachments, so this stays in chat.'
-      ),
-    [language, notifyComposer]
   );
   const [taskStates, setTaskStates] = useState<Record<string, TaskNotice | 'submitting'>>({});
   const taskState = taskStates[queueKey];
@@ -196,24 +200,85 @@ export function useBotQueueAndSubmit({
 
   const { createTask } = taskLedger;
   const submitHostedTask = useCallback(
-    async (tier: 'long-running' | 'overnight', prompt: string) => {
-      const bot = c.selectedBot;
-      if (!bot || submittingTask) return false;
+    async (
+      tier: 'long-running' | 'overnight',
+      prompt: string,
+      options: {
+        attachments?: readonly BotAttachment[];
+        custodyMode?: boolean;
+        acceptanceCriteria?: string;
+        targetBot?: BotCardView;
+      } = {}
+    ) => {
+      const originBot = c.selectedBot;
+      const targetBot = options.targetBot ?? originBot;
+      if (!targetBot || !originBot || submittingTask) return false;
       setTaskStates((previous) => ({ ...previous, [queueKey]: 'submitting' }));
-      const backend = readBotBackendConfig(bot.profile);
-      const { posture } = getBotPermissionPolicy(bot.id);
+      const delegated = targetBot.id !== originBot.id;
+      const backend = readBotBackendConfig(targetBot.profile);
+      const { posture } = getBotPermissionPolicy(targetBot.id);
+      const taskAttachments = options.attachments ?? [];
+      if (backend.engine !== 'oriaCore' && taskAttachments.length > 0) {
+        setTaskNotice({
+          kind: 'error',
+          text:
+            language === 'zh'
+              ? 'CLI Bot 暂不支持附件，请移除附件后重试。'
+              : 'Attachments are not supported for CLI Bots yet.',
+        });
+        return false;
+      }
+      const promptBody = options.acceptanceCriteria
+        ? buildCustodyTaskPrompt(prompt, options.acceptanceCriteria, language)
+        : prompt;
+      let preparedText = promptBody;
+      let attachmentIds: string[] = [];
+      if (taskAttachments.length > 0) {
+        try {
+          const prepared = await prepareBotPrompt(
+            promptBody,
+            taskAttachments,
+            language,
+            () => aliveRef.current
+          );
+          preparedText = prepared.text;
+          attachmentIds = prepared.attachmentIds;
+        } catch (cause) {
+          setTaskNotice({
+            kind: 'error',
+            text:
+              cause instanceof Error && cause.message
+                ? cause.message
+                : language === 'zh'
+                  ? '无法准备附件，请重试。'
+                  : 'Could not prepare attachments. Try again.',
+          });
+          return false;
+        }
+      }
+      const activeSessionId = delegated ? (targetBot.sessionId ?? '') : (c.activeSessionId ?? '');
+      const isCliSession = activeSessionId.startsWith('cli-bot:');
       const sessionId =
-        c.activeSessionId && !c.activeSessionId.startsWith('cli-bot:') ? c.activeSessionId : '';
+        backend.engine === 'oriaCore'
+          ? !isCliSession
+            ? activeSessionId
+            : ''
+          : isCliSession
+            ? activeSessionId
+            : '';
+      const customMaxRetries = resolveBotCustodyMaxRetries(targetBot.id);
       const fingerprint = await submissionFingerprint({
         cwd: backend.cwd,
         permissionMode: backend.permissionMode,
-        bot: bot.id,
-        profile: bot.profile ?? '',
+        bot: targetBot.id,
+        profile: targetBot.profile ?? '',
         session: sessionId,
         backend: backend.engine,
         posture,
         tier,
-        prompt,
+        ...(customMaxRetries !== undefined ? { maxRetries: customMaxRetries } : {}),
+        prompt: preparedText,
+        attachmentIds,
       }).catch(() => null);
       if (!fingerprint) {
         setTaskNotice({
@@ -234,26 +299,35 @@ export function useBotQueueAndSubmit({
           return tasks.find(
             (task) =>
               task.metadata?.submissionId === id &&
-              task.botId === (bot.profile ?? bot.id) &&
+              task.botId === (targetBot.profile ?? targetBot.id) &&
               task.backend === backend.engine &&
-              task.metadata?.profileId === bot.profile &&
-              task.prompt === prompt &&
+              task.metadata?.profileId === targetBot.profile &&
+              task.prompt === preparedText &&
               task.tier === tier &&
               !task.groupId
           );
         },
         create: (submissionId) =>
           createTask({
-            botId: bot.profile ?? bot.id,
+            botId: targetBot.profile ?? targetBot.id,
             backend: backend.engine,
-            prompt,
+            title: prompt.trim().split('\n')[0].slice(0, 80),
+            prompt: preparedText,
             tier,
             overnight: tier === 'overnight',
+            ...(customMaxRetries !== undefined ? { budget: { maxRetries: customMaxRetries } } : {}),
             ...(backend.cwd ? { cwd: backend.cwd } : {}),
             ...(sessionId ? { sessionId } : {}),
             metadata: {
-              profileId: bot.profile,
+              profileId: targetBot.profile,
               submissionId,
+              ...(options.custodyMode ? { custodyMode: true } : {}),
+              ...(options.acceptanceCriteria
+                ? { acceptanceCriteria: options.acceptanceCriteria }
+                : {}),
+              ...(attachmentIds.length ? { attachmentIds } : {}),
+              ...(delegated ? { delegatedFromBotId: originBot.id } : {}),
+              ...(isCliSession && activeSessionId ? { cliSessionKey: activeSessionId } : {}),
               ...(backend.permissionMode ? { permissionMode: backend.permissionMode } : {}),
               botPermissionPosture: posture,
             },
@@ -264,28 +338,31 @@ export function useBotQueueAndSubmit({
       if (outcome.task) {
         clearBotHostedSubmission(fingerprint, outcome.submissionId);
         const failed = ['failed', 'cancelled'].includes(outcome.task.status ?? '');
-        const owner = bot.displayName;
-        setTaskNotice({
-          kind: failed ? 'error' : 'ok',
-          openTasks: true,
-          text: failed
-            ? language === 'zh'
-              ? '原任务已停止，请打开任务列表查看或重试。'
-              : 'The original task stopped. Open Tasks to inspect or retry it.'
-            : outcome.recovered
-              ? language === 'zh'
-                ? '已找到原任务，没有重复派发。'
-                : 'Found the original task. Nothing was resubmitted.'
-              : language === 'zh'
-                ? '已交给' +
-                  owner +
-                  (tier === 'overnight' ? '过夜处理' : '在后台处理') +
-                  '，可在任务列表查看结果。'
-                : 'Handed to ' +
-                  owner +
-                  (tier === 'overnight' ? ' for an overnight run.' : ' to run in the background.') +
-                  ' See Tasks for results.',
-        });
+        const owner = targetBot.displayName;
+        setTaskNotice(
+          options.custodyMode && !failed && !outcome.recovered
+            ? null
+            : {
+                kind: failed ? 'error' : 'ok',
+                openTasks: true,
+                text: failed
+                  ? language === 'zh'
+                    ? '原任务已停止，请打开任务列表查看或重试。'
+                    : 'The original task stopped. Open Tasks to inspect or retry it.'
+                  : outcome.recovered
+                    ? language === 'zh'
+                      ? '已找到原任务，没有重复派发。'
+                      : 'Found the original task. Nothing was resubmitted.'
+                    : language === 'zh'
+                      ? '已交给' +
+                        owner +
+                        (tier === 'overnight' ? '过夜托管' : '进入托管执行') +
+                        '。'
+                      : 'Handed to ' +
+                        owner +
+                        (tier === 'overnight' ? ' for overnight custody.' : ' for custody mode.'),
+              }
+        );
         return true;
       }
       setTaskNotice({
@@ -308,6 +385,20 @@ export function useBotQueueAndSubmit({
       setTaskNotice,
       submittingTask,
     ]
+  );
+
+  const submitCustodyLaunch = useCallback(
+    async (launch: PendingCustodyLaunch, decision: CustodyLaunchDecision): Promise<boolean> => {
+      const targetBot =
+        c.allCards.find((card) => card.id === decision.targetBotId) ?? c.selectedBot ?? undefined;
+      return submitHostedTask(decision.tier, launch.goalPrompt, {
+        attachments: launch.attachments,
+        custodyMode: true,
+        acceptanceCriteria: decision.acceptanceCriteria,
+        targetBot,
+      });
+    },
+    [c.allCards, c.selectedBot, submitHostedTask]
   );
 
   useEffect(() => {
@@ -348,18 +439,17 @@ export function useBotQueueAndSubmit({
         [queueKey]: [message, ...(botComposerQueues.get(queueKey) ?? [])],
       });
     };
-    const { tier, route, prompt, attachmentFallback } = resolveBotPromptDispatch(
+    const { tier, route, prompt } = resolveBotPromptDispatch(
       message.text,
       message.attachments?.length ?? 0,
       message.mode ?? 'chat'
     );
-    if (attachmentFallback && aliveRef.current) attachmentFallbackNotice();
     const hosted = route === 'hosted-task';
     const dispatch = !hosted
       ? message.attachments?.length
         ? c.sendPrompt(message.text, message.attachments)
         : c.sendPrompt(message.text)
-      : submitHostedTask(tier, prompt);
+      : submitHostedTask(tier, prompt, { attachments: message.attachments });
     void dispatch.then((accepted) => {
       if (!accepted) {
         restore();
@@ -387,25 +477,19 @@ export function useBotQueueAndSubmit({
     currentApprovalsCount,
     queuedItems,
     aliveRef,
-    attachmentFallbackNotice,
   ]);
 
   const queueDraft = (text: string, mode: BotComposerDispatchMode = composerMode) => {
     const previous = readBotQueues();
     if (queueDispatching.has(queueKey) && (previous[queueKey]?.length ?? 0) >= BOT_QUEUE_LIMIT - 1)
       return;
-    const hasAttachments = attachmentsRef.current.length > 0;
-    // Attachments only travel with chat. If a hosted choice ever meets them,
-    // keep the queued message in chat and say so instead of dropping the files.
-    const routedMode = hasAttachments && mode !== 'chat' ? 'chat' : mode;
-    if (hasAttachments && mode !== 'chat') attachmentFallbackNotice();
     const next = enqueueBotMessage(previous, queueKey, {
       id: `queued:${Date.now()}:${nextQueueSequence()}`,
       text,
       createdAt: Date.now(),
       attachments: attachmentsRef.current,
       // Queue the choice the user made, not a re-read of the keyword later.
-      mode: routedMode,
+      mode,
     });
     if (next === previous) return;
     writeBotQueues(next);
@@ -449,21 +533,46 @@ export function useBotQueueAndSubmit({
       if (await c.clearContext()) setDraft((value) => (value === text ? '' : value));
       return;
     }
-    const { tier, route, attachmentFallback } = resolveBotPromptDispatch(
+    if (
+      !hasActiveCustodyTask &&
+      modeOverride === undefined &&
+      composerMode === 'chat' &&
+      onCustodyIntentDetected &&
+      c.selectedBot?.kind === 'direct'
+    ) {
+      const intent = detectBotCustodyIntent(trimmed);
+      if (intent) {
+        voice.cancel();
+        const capturedAttachments = [...attachmentsRef.current];
+        const prevDraft = text;
+        setDraft((value) => (value === prevDraft ? '' : value));
+        setAttachments([]);
+        onCustodyIntentDetected({
+          id: `custody:${Date.now()}:${nextQueueSequence()}`,
+          rawPrompt: trimmed,
+          goalPrompt: intent.goalPrompt,
+          attachments: capturedAttachments,
+          intent,
+          createdAt: Date.now(),
+        });
+        return;
+      }
+    }
+    const { tier, route } = resolveBotPromptDispatch(
       trimmed,
       attachments.length,
       modeOverride ?? composerMode
     );
-    if (attachmentFallback) attachmentFallbackNotice();
     if (route === 'hosted-task') {
       voice.cancel();
-      // Consume the explicit choice now. A failed submission keeps the draft
-      // for a retry, but the next draft must not inherit "background".
       setMode('chat');
+      const capturedAttachments = [...attachmentsRef.current];
       const prevDraft = text;
       setDraft((value) => (value === prevDraft ? '' : value));
-      if (!(await submitHostedTask(tier, trimmed))) {
+      setAttachments([]);
+      if (!(await submitHostedTask(tier, trimmed, { attachments: capturedAttachments }))) {
         setDraft((value) => (value ? value : prevDraft));
+        if (capturedAttachments.length) setAttachments(capturedAttachments);
       }
       return;
     }
@@ -485,5 +594,6 @@ export function useBotQueueAndSubmit({
     mode: composerMode,
     setMode,
     submit,
+    submitCustodyLaunch,
   };
 }

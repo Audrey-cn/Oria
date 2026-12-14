@@ -1644,7 +1644,11 @@ export interface OriaCoreRuntimeService extends OriaCoreGroupApi {
   ): Promise<OriaCoreManagedWorktreeOwner>;
   durableSessionExists(owner: OriaCoreManagedWorktreeOwner): Promise<boolean>;
   hasActiveSessionTree(owner: OriaCoreManagedWorktreeOwner): Promise<boolean>;
-  activateSession(ownerId: number, sessionId: string): Promise<void | { running: boolean }>;
+  activateSession(
+    ownerId: number,
+    sessionId: string,
+    options?: { expectedProfile?: string | null }
+  ): Promise<void | { running: boolean }>;
   getOwnedSessionCwd(ownerId: number, sessionId: string): string;
   getOwnedProjectSessionCwd(ownerId: number, sessionId: string): string;
   resolvePreviewTarget(

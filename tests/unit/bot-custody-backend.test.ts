@@ -1,0 +1,253 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BotTaskLedgerService } from '../../electron/modules/bot-task-ledger/service';
+import { BotTaskRunnerService } from '../../electron/modules/bot-task-runner/service';
+import { OriaCoreBotTaskExecutor } from '../../electron/modules/bot-task-runner/oria-core-adapter';
+import { CliBotTaskExecutor } from '../../electron/modules/bot-task-runner/cli-adapter';
+import type { OriaCoreHostEvent } from '../../electron/modules/oria-engine/service-types';
+
+const VALID_SHA = 'sha256:' + 'a'.repeat(64);
+const VALID_SHA_2 = 'sha256:' + 'b'.repeat(64);
+
+let rootDir: string;
+
+beforeEach(async () => {
+  rootDir = await mkdtemp(join(tmpdir(), 'bot-custody-backend-'));
+});
+
+afterEach(async () => {
+  await rm(rootDir, { recursive: true, force: true });
+});
+
+function createMockOriaCoreService() {
+  const listeners = new Set<(event: OriaCoreHostEvent) => void>();
+  let lastOwnerId = 0;
+  let lastSessionId = '';
+  const service = {
+    activateSession: vi.fn(async (ownerId: number, sessionId: string) => {
+      lastOwnerId = ownerId;
+      lastSessionId = sessionId;
+    }),
+    createSession: vi.fn(async (ownerId: number) => {
+      lastOwnerId = ownerId;
+      lastSessionId = 'created-session-1';
+      return {
+        sessionId: 'created-session-1',
+        profile: null,
+        workspaceKind: 'projectless' as const,
+        cwd: null,
+      };
+    }),
+    submitPrompt: vi.fn(async () => ({ accepted: true, admissionId: 'adm-1' })),
+    steer: vi.fn(async () => ({ accepted: true, status: 'queued' as const })),
+    interrupt: vi.fn(async (ownerId: number, sessionId: string) => {
+      for (const listener of listeners) {
+        listener({
+          ownerId,
+          session_id: sessionId,
+          type: 'turn.interrupted',
+          payload: {},
+        } as unknown as OriaCoreHostEvent);
+      }
+      return { accepted: true, status: 'interrupted' as const };
+    }),
+    respondApproval: vi.fn(async () => ({ ok: true })),
+    listApprovals: vi.fn(async () => []),
+    onEvent: vi.fn((cb: (event: OriaCoreHostEvent) => void) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    }),
+    onStatus: vi.fn(() => () => {}),
+    getStatus: vi.fn(() => ({ state: 'ready' as const })),
+    initialize: vi.fn(async () => ({ state: 'ready' as const })),
+    upsertProjectPath: vi.fn(async () => ({ id: 'proj-1' })),
+    closeSession: vi.fn(async () => {}),
+    emitComplete(text: string) {
+      for (const listener of listeners) {
+        listener({
+          ownerId: lastOwnerId,
+          session_id: lastSessionId,
+          type: 'message.complete',
+          payload: { text, status: 'complete' },
+        } as unknown as OriaCoreHostEvent);
+      }
+    },
+  };
+  return service;
+}
+
+describe('Bot custody backend alignment (shared session, native attachments, live steer)', () => {
+  it('attaches to an existing conversation session via activateSession, passes native attachmentIds once, and supports live steerTask', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const oriaService = createMockOriaCoreService();
+    const executor = new OriaCoreBotTaskExecutor({ service: oriaService as never });
+    const runner = new BotTaskRunnerService(ledger, { oriaCore: executor });
+
+    try {
+      const task = await runner.submitAndRun({
+        botId: 'engineer',
+        backend: 'oriaCore',
+        sessionId: 'existing-chat-session',
+        prompt: '修复鉴权刷新竞态并补全回归测试',
+        tier: 'long-running',
+        metadata: {
+          profileId: 'engineer',
+          custodyMode: true,
+          attachmentIds: [VALID_SHA, VALID_SHA_2, 'invalid-id'],
+        },
+      });
+
+      await vi.waitFor(() => expect(oriaService.submitPrompt).toHaveBeenCalledTimes(1));
+
+      // Shared session: must attach via activateSession instead of opening a blank session
+      expect(oriaService.createSession).not.toHaveBeenCalled();
+      expect(oriaService.activateSession).toHaveBeenCalledWith(
+        expect.any(Number),
+        'existing-chat-session',
+        { expectedProfile: 'engineer' }
+      );
+      expect(oriaService.submitPrompt).toHaveBeenCalledWith(
+        expect.any(Number),
+        expect.objectContaining({
+          sessionId: 'existing-chat-session',
+          attachmentIds: [VALID_SHA, VALID_SHA_2],
+        })
+      );
+
+      // Live steering injects directly without interrupting the active session
+      const steered = await runner.steerTask(task.id, '顺便检查一下离线降级路径');
+      expect(steered.deliveredLive).toBe(true);
+      expect(steered.task.resumeHint).toContain('顺便检查一下离线降级路径');
+      expect(oriaService.steer).toHaveBeenCalledWith(expect.any(Number), {
+        sessionId: 'existing-chat-session',
+        text: '顺便检查一下离线降级路径',
+      });
+
+      const events = await ledger.getTaskEvents(task.id);
+      expect(events.some((event) => event.type === 'task.steered')).toBe(true);
+
+      // Complete cleanly and ensure closeSession only releases the bot owner handle
+      oriaService.emitComplete('所有测试已修复并通过');
+      await vi.waitFor(async () =>
+        expect((await ledger.getTask(task.id))?.status).toBe('completed')
+      );
+      expect(oriaService.closeSession).toHaveBeenCalledWith(
+        expect.any(Number),
+        'existing-chat-session'
+      );
+    } finally {
+      await runner.shutdownForRestart();
+    }
+  });
+
+  it('fails closed when activateSession rejects a cross-profile session mismatch instead of silently creating an empty session', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const oriaService = createMockOriaCoreService();
+    oriaService.activateSession.mockRejectedValueOnce(
+      new Error('Oria session profile does not match expected owner profile')
+    );
+    const executor = new OriaCoreBotTaskExecutor({ service: oriaService as never });
+    const runner = new BotTaskRunnerService(ledger, { oriaCore: executor });
+
+    try {
+      const task = await runner.submitAndRun({
+        botId: 'engineer',
+        backend: 'oriaCore',
+        sessionId: 'chief-session',
+        prompt: '不应跨 profile 执行',
+        tier: 'long-running',
+        budget: { maxRetries: 0 },
+        metadata: { profileId: 'engineer', custodyMode: true },
+      });
+
+      await vi.waitFor(async () => expect((await ledger.getTask(task.id))?.status).toBe('failed'));
+      expect(oriaService.createSession).not.toHaveBeenCalled();
+      expect(oriaService.submitPrompt).not.toHaveBeenCalled();
+    } finally {
+      await runner.shutdownForRestart();
+    }
+  });
+
+  it('does not duplicate attachmentIds when resuming a paused custody task from checkpoint', async () => {
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const oriaService = createMockOriaCoreService();
+    const executor = new OriaCoreBotTaskExecutor({ service: oriaService as never });
+    const runner = new BotTaskRunnerService(ledger, { oriaCore: executor });
+
+    try {
+      const task = await runner.submitAndRun({
+        botId: 'engineer',
+        backend: 'oriaCore',
+        sessionId: 'shared-resume-session',
+        prompt: '检查附件日志并修复',
+        tier: 'long-running',
+        metadata: {
+          profileId: 'engineer',
+          custodyMode: true,
+          attachmentIds: [VALID_SHA],
+        },
+      });
+      await vi.waitFor(() => expect(oriaService.submitPrompt).toHaveBeenCalledTimes(1));
+      expect(oriaService.submitPrompt.mock.calls[0]?.[1]).toHaveProperty('attachmentIds', [
+        VALID_SHA,
+      ]);
+
+      await runner.pauseTask(task.id);
+      await runner.resumeTask(task.id);
+      await vi.waitFor(() => expect(oriaService.submitPrompt).toHaveBeenCalledTimes(2));
+      expect(oriaService.submitPrompt.mock.calls[1]?.[1]).not.toHaveProperty('attachmentIds');
+      oriaService.emitComplete('恢复后执行完毕');
+      await vi.waitFor(async () =>
+        expect((await ledger.getTask(task.id))?.status).toBe('completed')
+      );
+    } finally {
+      await runner.shutdownForRestart();
+    }
+  });
+
+  it('reuses the Bot CLI session key in CliBotTaskExecutor when provided', async () => {
+    let capturedSender: { send: (ch: string, value: unknown) => void } | undefined;
+    const cliRun = vi.fn(
+      async (_input: unknown, sender: { send: (ch: string, value: unknown) => void }) => {
+        capturedSender = sender;
+        return { ok: true as const, runId: 'cli-run-1' };
+      }
+    );
+    const cliCancel = vi.fn(async () => {
+      capturedSender?.send('cli-agent-bot:event', {
+        runId: 'cli-run-1',
+        sessionKey: 'cli-bot:codex',
+        engine: 'codex-cli',
+        type: 'done',
+      });
+      return { ok: true as const };
+    });
+    const executor = new CliBotTaskExecutor({
+      mode: 'codex-cli',
+      service: { run: cliRun, cancel: cliCancel },
+    });
+    const ledger = new BotTaskLedgerService({ rootDir });
+    const runner = new BotTaskRunnerService(ledger, { 'codex-cli': executor });
+
+    try {
+      await runner.submitAndRun({
+        botId: 'codex',
+        backend: 'codex-cli',
+        sessionId: 'cli-bot:codex',
+        prompt: '继续刚才的重构',
+        tier: 'long-running',
+        metadata: { profileId: 'codex', cliSessionKey: 'cli-bot:codex', custodyMode: true },
+      });
+
+      await vi.waitFor(() => expect(cliRun).toHaveBeenCalledTimes(1));
+      expect(cliRun.mock.calls[0]?.[0]).toMatchObject({
+        sessionKey: 'cli-bot:codex',
+        engine: 'codex-cli',
+      });
+    } finally {
+      await runner.shutdownForRestart();
+    }
+  });
+});

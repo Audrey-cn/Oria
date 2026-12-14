@@ -75,6 +75,7 @@ export const INVOKE_CHANNELS = {
   'bot-task:cancel': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task:pause': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task:resume': { type: 'invoke' as const, preloadParamCount: 1 },
+  'bot-task:steer': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task-runner:retry-task': { type: 'invoke' as const, preloadParamCount: 1 },
   'bot-task:resolve-approval': { type: 'invoke' as const, preloadParamCount: 4 },
   'bot-task:acknowledge': { type: 'invoke' as const, preloadParamCount: 1 },

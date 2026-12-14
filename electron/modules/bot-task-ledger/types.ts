@@ -247,6 +247,7 @@ export type BotTaskEventType =
   | 'task.session_bound'
   | 'task.transitioned'
   | 'task.checkpoint'
+  | 'task.steered'
   | 'task.usage'
   | 'task.approval_requested'
   | 'task.approval_resolved'

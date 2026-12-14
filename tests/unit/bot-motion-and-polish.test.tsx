@@ -219,7 +219,7 @@ describe('BotOrb states and object portraits', () => {
     ['executing', 'Executing tools', 'act'],
     ['awaiting-approval', 'Awaiting approval', 'hold'],
     ['collaborating', 'Collaborating', 'act'],
-    ['overnight', 'Running overnight', 'hold'],
+    ['overnight', 'In custody', 'hold'],
     ['delivered', 'Result ready', 'act'],
     ['error', 'Error', 'hold'],
   ] as const)('renders %s with its gesture and accessible status', (state, label, pose) => {
@@ -324,8 +324,15 @@ function controller(id: string, over: Partial<BotShellController> = {}): BotShel
 }
 const input = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
-const sendAs = (mode: 'chat' | 'long-running' | 'overnight') =>
-  fireEvent.click(document.querySelector(`[data-bot-dispatch-mode="${mode}"]`)!);
+const confirmCustody = async (tier?: 'long-running' | 'overnight') => {
+  await screen.findByText('Ready for Custody Mode');
+  if (tier === 'overnight') {
+    fireEvent.click(screen.getByRole('radio', { name: /Overnight/ }));
+  } else if (tier === 'long-running') {
+    fireEvent.click(screen.getByRole('radio', { name: /Standard/ }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Start custody' }));
+};
 
 describe('BotConversationPane natural-language task routing', () => {
   it('preserves the configured CLI workspace and permissions for hosted tasks', async () => {
@@ -336,20 +343,21 @@ describe('BotConversationPane natural-language task routing', () => {
     });
     render(<BotConversationPane language="en" controller={controller('alpha')} />);
     type('run in background');
-    sendAs('long-running');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await confirmCustody('long-running');
     await waitFor(() => expect(ledger.create).toHaveBeenCalledTimes(1));
     expect(ledger.create).toHaveBeenCalledWith(
       expect.objectContaining({
         botId: 'alpha',
         backend: 'codex-cli',
         cwd: '/tmp/bot-workspace',
-        metadata: {
+        metadata: expect.objectContaining({
           profileId: 'alpha',
           submissionId: expect.any(String),
+          custodyMode: true,
           permissionMode: 'workspace-write',
           botPermissionPosture: 'autonomous',
-        },
+        }),
       })
     );
   });
@@ -357,6 +365,7 @@ describe('BotConversationPane natural-language task routing', () => {
   it('has no manual task-mode capsule and keeps the normal send path for short prompts', async () => {
     const c = controller('alpha');
     render(<BotConversationPane language="en" controller={c} />);
+    expect(document.querySelector('[data-bot-dispatch-mode-group]')).toBeNull();
     expect(screen.queryByRole('radiogroup')).toBeNull();
     type('hello');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -369,27 +378,29 @@ describe('BotConversationPane natural-language task routing', () => {
     ['  请后台执行这次审计  ', '请后台执行这次审计', 'long-running', false],
     ['今晚后台跑一下全部测试', '今晚后台跑一下全部测试', 'overnight', true],
   ] as const)(
-    'dispatches %j to the task ledger only after the user picks that send method',
+    'dispatches %j to the task ledger only after confirming the Custody Launch Card',
     async (text, prompt, tier, overnight) => {
       const c = controller('alpha');
       render(<BotConversationPane language="en" controller={c} />);
       type(text);
-      // Keywords alone never create a task; the explicit send-method choice does.
-      sendAs(tier);
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(ledger.create).not.toHaveBeenCalled();
+      expect(c.sendPrompt).not.toHaveBeenCalled();
+      await confirmCustody();
       await waitFor(() => expect(ledger.create).toHaveBeenCalledTimes(1));
       expect(ledger.create).toHaveBeenCalledWith(
-        expect.objectContaining({ botId: 'alpha', backend: 'oriaCore', prompt, tier, overnight })
+        expect.objectContaining({
+          botId: 'alpha',
+          backend: 'oriaCore',
+          prompt,
+          tier,
+          overnight,
+          metadata: expect.objectContaining({ custodyMode: true }),
+        })
       );
       expect(c.sendPrompt).not.toHaveBeenCalled();
-      const notice = await screen.findByText(
-        overnight
-          ? /Handed to alpha for an overnight run/
-          : /Handed to alpha to run in the background/
-      );
+      await screen.findByText(/Custody started/);
       await waitFor(() => expect(input().value).toBe(''));
-      fireEvent.click(notice);
-      expect(c.setDrawerTab).toHaveBeenCalledWith('tasks');
     }
   );
 
@@ -405,7 +416,7 @@ describe('BotConversationPane natural-language task routing', () => {
     expect(ledger.create).not.toHaveBeenCalled();
   });
 
-  it('keeps a delayed hosted task and its receipt with the Bot that submitted it', async () => {
+  it('keeps a delayed custody task scoped to the Bot that submitted it', async () => {
     let finish!: (value: BotTaskRecord) => void;
     ledger.create.mockReturnValueOnce(
       new Promise<BotTaskRecord>((resolve) => {
@@ -415,40 +426,44 @@ describe('BotConversationPane natural-language task routing', () => {
     const alpha = controller('alpha');
     const view = render(<BotConversationPane language="en" controller={alpha} />);
     type('run in background');
-    sendAs('long-running');
     fireEvent.keyDown(input(), { key: 'Enter' });
+    await confirmCustody('long-running');
     await waitFor(() => expect(ledger.create).toHaveBeenCalledOnce());
     view.rerender(<BotConversationPane language="en" controller={controller('beta')} />);
     type('a separate message');
     expect(screen.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', false);
-    await act(async () => finish(task()));
-    expect(screen.queryByText(/Handed to /)).toBeNull();
-    view.rerender(<BotConversationPane language="en" controller={alpha} />);
-    expect(screen.getByText(/Handed to alpha/)).toBeTruthy();
+    await act(async () => finish(task({ metadata: { custodyMode: true } })));
+    expect(screen.queryByText(/Custody started/)).toBeNull();
   });
 
-  it('keeps the draft and reports an error when the ledger rejects the task', async () => {
+  it('keeps the launch card open and reports an error when the ledger rejects the task', async () => {
     ledger.create.mockResolvedValue(undefined);
     render(<BotConversationPane language="en" controller={controller('alpha')} />);
     type('run overnight please');
-    sendAs('overnight');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not confirm receipt');
-    expect(input().value).toBe('run overnight please');
+    await confirmCustody('overnight');
+    expect(
+      (await screen.findAllByRole('alert')).some((node) =>
+        node.textContent?.includes('Could not start custody')
+      )
+    ).toBe(true);
+    expect(screen.getByText('Ready for Custody Mode')).toBeTruthy();
   });
 
   it.each([false, true])(
-    'routes Enter to the task ledger or live follow-up queue while replying=%s',
+    'opens custody confirmation when idle or queues live follow-up while replying=%s',
     async (running) => {
       render(<BotConversationPane language="en" controller={controller('alpha', { running })} />);
       type('run in background');
-      sendAs('long-running');
       fireEvent.keyDown(input(), { key: 'Enter' });
       if (running) {
         await waitFor(() => expect(input().value).toBe(''));
         expect(screen.getByText('run in background')).toBeTruthy();
         expect(ledger.create).not.toHaveBeenCalled();
-      } else await waitFor(() => expect(ledger.create).toHaveBeenCalled());
+      } else {
+        await confirmCustody('long-running');
+        await waitFor(() => expect(ledger.create).toHaveBeenCalled());
+      }
     }
   );
 });

@@ -26,6 +26,7 @@ export function createBotTaskLedgerApi(ipcRenderer: IpcRenderer): BotTaskLedgerA
     cancel: (taskId, reason) => ipcRenderer.invoke(ch('bot-task:cancel'), taskId, reason),
     pause: (taskId, reason) => ipcRenderer.invoke(ch('bot-task:pause'), taskId, reason),
     resume: (taskId) => ipcRenderer.invoke(ch('bot-task:resume'), taskId),
+    steer: (taskId, text) => ipcRenderer.invoke(ch('bot-task:steer'), taskId, text),
     retryTask: (taskId) => ipcRenderer.invoke(ch('bot-task-runner:retry-task'), taskId),
     resolveApproval: (taskId, approvalId, decision, noteOrOptions) => {
       const options = typeof noteOrOptions === 'string' ? { note: noteOrOptions } : noteOrOptions;

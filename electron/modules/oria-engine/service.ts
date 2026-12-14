@@ -500,11 +500,14 @@ export function createOriaCoreRuntimeService(
         request.respond({ ok: false });
         return;
       }
+      const windowOwners = [...sessionOwners].filter((id) => id > 0);
       const ownerId =
         windowId === undefined
-          ? sessionOwners.size === 1
-            ? [...sessionOwners][0]
-            : undefined
+          ? windowOwners.length === 1
+            ? windowOwners[0]
+            : sessionOwners.size === 1
+              ? [...sessionOwners][0]
+              : undefined
           : [...sessionOwners].find(
               (id) => typeof windowId === 'string' && queueWindowIds.get(id) === windowId
             );
@@ -518,10 +521,13 @@ export function createOriaCoreRuntimeService(
           ? { engineeringStrictMode: true }
           : { workbenchContext: true }),
       });
+      const currentWindowOwners = [...(owners.get(sessionId) ?? [])].filter((id) => id > 0);
       if (
         owners.get(sessionId) !== sessionOwners ||
         (windowId === undefined
-          ? sessionOwners.size !== 1
+          ? ownerId > 0
+            ? currentWindowOwners.length !== 1 || currentWindowOwners[0] !== ownerId
+            : sessionOwners.size !== 1
           : queueWindowIds.get(ownerId) !== windowId) ||
         liveToPublicSessions.get(liveId)?.size !== 1 ||
         !hasOwner(sessionId, ownerId)

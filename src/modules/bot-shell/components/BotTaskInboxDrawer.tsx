@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { PanelRightClose, Settings } from 'lucide-react';
+import { ChevronDown, PanelRightClose, Settings } from 'lucide-react';
 import type { BotCardView, BotLanguage } from '../model/types';
 import type { BotTaskRecord } from '../../../../electron/modules/bot-task-ledger/types';
 import type { BotTasksController } from '../hooks/useBotTasks';
 import { hasPendingApproval, isInboxTask } from '../hooks/useBotTasks';
+import { botTaskReceiptCopy, botTaskVerification } from '../model/botTaskOutcome';
 import { BotTaskApprovalCard } from './BotTaskApprovalCard';
 import {
   BACKEND_LABELS,
@@ -37,6 +38,7 @@ export function BotTaskQueuePanel({
   onJumpToTask,
   quietWhenEmpty = false,
   compactApprovals = false,
+  compactSidebar = false,
   taskId,
   cards,
 }: {
@@ -44,6 +46,7 @@ export function BotTaskQueuePanel({
   language?: BotLanguage;
   quietWhenEmpty?: boolean;
   compactApprovals?: boolean;
+  compactSidebar?: boolean;
   taskId?: string;
   /** When set, task titles jump to the owning Bot (the host closes its surface). */
   onJumpToTask?: (task: BotTaskRecord) => void;
@@ -54,6 +57,7 @@ export function BotTaskQueuePanel({
    */
 }) {
   const [openApproval, setOpenApproval] = useState<string | null>(null);
+  const [inspectTaskId, setInspectTaskId] = useState<string | null>(null);
   const [tab, setTab] = useState<InboxTab>('all');
   const [dismissedBackup, setDismissedBackup] = useState<string | null>(null);
   const zh = language === 'zh';
@@ -125,7 +129,10 @@ export function BotTaskQueuePanel({
     );
   const renderBackendDetail = (entry: BotTaskRecord) => (
     <details className="bot-task-details">
-      <summary>{TECHNICAL_DETAIL_LABELS.summary[language]}</summary>
+      <summary>
+        <span>{TECHNICAL_DETAIL_LABELS.summary[language]}</span>
+        <ChevronDown size={12} className="bot-task-details-chevron" aria-hidden="true" />
+      </summary>
       <p className="bot-task-meta">
         <span>
           {TECHNICAL_DETAIL_LABELS.backend[language]}: {BACKEND_LABELS[entry.backend]}
@@ -178,6 +185,86 @@ export function BotTaskQueuePanel({
         />
       );
     });
+    if (compactSidebar) {
+      const verification = task.delivery ? botTaskVerification(task, language) : undefined;
+      const artifactCount = task.delivery?.artifacts?.length ?? 0;
+      const sidebarMeta = (() => {
+        if (task.delivery) {
+          const parts: string[] = [];
+          if (verification) parts.push(verification.label);
+          if (artifactCount > 0) {
+            parts.push(zh ? `${artifactCount} 个产物` : `${artifactCount} artifact(s)`);
+          }
+          if (parts.length > 0) return parts.join(' · ');
+          return task.delivery.summary.split('\n')[0]?.trim() || '';
+        }
+        if (task.status === 'paused') {
+          return task.resumeHint?.trim().split('\n')[0] || (zh ? '任务已暂停' : 'Paused');
+        }
+        return task.checkpoint?.summary?.trim() || TIER_LABELS[task.tier];
+      })();
+      const hasActions =
+        RUNNING.includes(task.status) ||
+        (task.status === 'paused' && !stageOwned) ||
+        task.status === 'awaiting_approval' ||
+        Boolean(task.delivery) ||
+        Boolean(retry && (task.status === 'failed' || task.status === 'cancelled'));
+
+      return (
+        <li
+          key={task.id}
+          className="bot-task-card bot-task-sidebar-row"
+          data-task-id={task.id}
+          data-compact-sidebar-task
+        >
+          <header className="bot-task-sidebar-head">
+            <h3 className="bot-task-sidebar-title" title={task.prompt}>
+              {renderTitle(task)}
+            </h3>
+            <BotTaskOutcomeBadges task={task} language={language} hideVerification />
+          </header>
+          {sidebarMeta && <p className="bot-task-sidebar-meta">{sidebarMeta}</p>}
+          {pendingActions}
+          {boardHref}
+          {hasActions && (
+            <footer className="bot-task-actions bot-task-sidebar-actions">
+              <BotTaskRetryAction task={task} language={language} onRetry={retry} />
+              {task.delivery && task.delivery.acknowledgedAt == null && (
+                <button
+                  type="button"
+                  title={botTaskReceiptCopy.title[language]}
+                  onClick={() => void controller.acknowledgeTask(task.id)}
+                >
+                  {botTaskReceiptCopy.label[language]}
+                </button>
+              )}
+              {task.delivery && (
+                <button type="button" onClick={() => setInspectTaskId(task.id)}>
+                  {zh ? '详情' : 'Details'}
+                </button>
+              )}
+              {RUNNING.includes(task.status) && (
+                <button type="button" onClick={() => void controller.pauseTask(task.id)}>
+                  {zh ? '暂停' : 'Pause'}
+                </button>
+              )}
+              {task.status === 'paused' && !stageOwned && (
+                <button type="button" onClick={() => void controller.resumeTask(task.id)}>
+                  {zh ? '恢复' : 'Resume'}
+                </button>
+              )}
+              {(RUNNING.includes(task.status) ||
+                task.status === 'paused' ||
+                task.status === 'awaiting_approval') && (
+                <button type="button" onClick={() => void controller.cancelTask(task.id)}>
+                  {zh ? '取消' : 'Cancel'}
+                </button>
+              )}
+            </footer>
+          )}
+        </li>
+      );
+    }
     if (task.delivery) {
       return (
         <li key={task.id}>
@@ -266,8 +353,11 @@ export function BotTaskQueuePanel({
               ? '已恢复可读取的任务，并保留原始记录的备份。'
               : 'Readable tasks were recovered, and a backup of the original records was saved.'}
           </p>
-          <details>
-            <summary>{zh ? '备份位置' : 'Backup location'}</summary>
+          <details className="bot-task-details">
+            <summary>
+              <span>{zh ? '备份位置' : 'Backup location'}</span>
+              <ChevronDown size={12} className="bot-task-details-chevron" aria-hidden="true" />
+            </summary>
             <code className="break-all" data-sensitive>
               {recoveryBackupPath}
             </code>
@@ -288,6 +378,32 @@ export function BotTaskQueuePanel({
           visible.map(renderTask)
         )}
       </ul>
+      {compactSidebar &&
+        inspectTaskId &&
+        (() => {
+          const inspected = tasks.find((entry) => entry.id === inspectTaskId);
+          if (!inspected) return null;
+          const stageOwned = Boolean(
+            inspected.groupId && inspected.metadata?.goalId && inspected.metadata?.stageId
+          );
+          const retry = stageOwned || retriedTaskIds.has(inspected.id) ? undefined : onRetry;
+          return (
+            <BotGlassModal
+              className="bot-task-inbox-modal"
+              title={inspected.title || (zh ? '任务详情' : 'Task details')}
+              onClose={() => setInspectTaskId(null)}
+            >
+              <BotTaskDeliveryCard
+                task={inspected}
+                language={language}
+                onAcknowledge={controller.acknowledgeTask}
+                loadEvents={controller.loadEvents}
+                onJump={onJumpToTask ? () => onJumpToTask(inspected) : undefined}
+                onRetry={retry}
+              />
+            </BotGlassModal>
+          );
+        })()}
     </div>
   );
 }

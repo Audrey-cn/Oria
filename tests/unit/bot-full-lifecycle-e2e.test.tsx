@@ -379,8 +379,12 @@ async function send(text: string) {
   });
 }
 async function sendAs(mode: 'long-running' | 'overnight', text: string) {
-  fireEvent.click(document.querySelector(`[data-bot-dispatch-mode="${mode}"]`)!);
   await send(text);
+  await screen.findByText('准备进入托管模式');
+  fireEvent.click(screen.getByText(mode === 'overnight' ? '过夜托管' : '标准托管'));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '开始托管' }));
+  });
 }
 async function runningTask(runtime: Runtime, index = 0) {
   await waitFor(() => expect(backend.executions.length).toBeGreaterThan(index));
@@ -582,6 +586,12 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
       },
     });
     await openTasks();
+    const sidebarRow = document.querySelector<HTMLElement>('[data-compact-sidebar-task]')!;
+    expect(sidebarRow).toBeTruthy();
+    expect(within(sidebarRow).getByText('执行完成')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(sidebarRow).getByRole('button', { name: '详情' }));
+    });
     const card = screen.getByRole('article', { name: /任务结果/ });
     expect(within(card).getByText('全仓重构与验证完成')).toBeTruthy();
     expect(within(card).getByText('执行完成')).toBeTruthy();
@@ -717,12 +727,22 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
       expect((await nextRuntime.ledger.getTask(initial.task.id))?.status).toBe('completed')
     );
     await openTasks();
-    expect(screen.getByText('跨重启深度审计完成')).toBeTruthy();
+    const sidebarRow = document.querySelector<HTMLElement>('[data-compact-sidebar-task]')!;
+    expect(sidebarRow).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(sidebarRow).getByRole('button', { name: '详情' }));
+    });
     const card = screen.getByRole('article', { name: /任务结果/ });
+    expect(within(card).getByText('跨重启深度审计完成')).toBeTruthy();
+    expect(
+      within(document.querySelector('[data-custody-report-card]') as HTMLElement).getByText(
+        '跨重启深度审计完成'
+      )
+    ).toBeTruthy();
     expect(within(card).getByText('执行完成')).toBeTruthy();
     expect(within(card).getByText('无需核对')).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '查看轨迹' }));
+      fireEvent.click(within(card).getByRole('button', { name: '查看轨迹' }));
     });
     const timeline = await screen.findByRole('list', { name: '任务轨迹' });
     await waitFor(() =>
@@ -741,7 +761,7 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
       afterRestart
     );
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '标为已收到' }));
+      fireEvent.click(within(card).getByRole('button', { name: '标为已收到' }));
     });
     await waitFor(async () =>
       expect(

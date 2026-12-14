@@ -79,6 +79,9 @@ export function BotInfoDrawer({
   navigationRef,
   hidden = false,
   clearContextDisabled = false,
+  openDeviceSettingsToken = null,
+  onDeviceSettingsConsumed,
+  onDeviceModalSettled,
 }: {
   language: BotLanguage;
   hidden?: boolean;
@@ -88,6 +91,9 @@ export function BotInfoDrawer({
   controller: BotShellController;
   onClose: () => void;
   onOpenSettings?: () => void;
+  openDeviceSettingsToken?: number | null;
+  onDeviceSettingsConsumed?: (token: number) => void;
+  onDeviceModalSettled?: (result: { saved: boolean; hostLabel?: string }) => void;
 }) {
   const settingsLabel = language === 'zh' ? '智能体设置' : 'Bot settings';
   const activityLabel = language === 'zh' ? '动态' : 'Activity';
@@ -325,7 +331,13 @@ export function BotInfoDrawer({
             {c.selectedBot && !drawerHidden && (
               <section className="bot-info-section" data-bot-environment-section>
                 <CardErrorBoundary language={language}>
-                  <BotEnvironmentCardView computer={computer} language={language} />
+                  <BotEnvironmentCardView
+                    computer={computer}
+                    language={language}
+                    openSettingsToken={openDeviceSettingsToken}
+                    onDeviceSettingsConsumed={onDeviceSettingsConsumed}
+                    onDeviceModalSettled={onDeviceModalSettled}
+                  />
                 </CardErrorBoundary>
               </section>
             )}
@@ -360,6 +372,7 @@ export function BotInfoDrawer({
                   </h3>
                   <BotTaskQueuePanel
                     compactApprovals
+                    compactSidebar
                     controller={tasksController}
                     language={language}
                     cards={c.allCards}

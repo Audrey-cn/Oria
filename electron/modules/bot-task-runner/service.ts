@@ -318,6 +318,30 @@ export class BotTaskRunnerService {
     });
   }
 
+  async steerTask(
+    taskId: string,
+    text: string
+  ): Promise<{ task: BotTaskRecord; deliveredLive: boolean }> {
+    await this.start();
+    const persisted = await this.enqueue(async () => {
+      this.requireOpen();
+      const task = await this.ledger.recordSteer(taskId, text);
+      return { task, attempt: this.active.get(taskId) };
+    });
+    let deliveredLive = false;
+    const handle = persisted.attempt?.accepting
+      ? await persisted.attempt.handle?.catch(() => undefined)
+      : undefined;
+    if (persisted.attempt?.accepting && handle?.steer) {
+      try {
+        deliveredLive = await handle.steer(text);
+      } catch {
+        deliveredLive = false;
+      }
+    }
+    return { task: persisted.task, deliveredLive };
+  }
+
   async cancelTask(taskId: string, reason = 'user_cancelled'): Promise<BotTaskRecord> {
     return this.enqueue(async () => {
       this.requireOpen();

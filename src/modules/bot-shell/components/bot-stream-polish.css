@@ -63,20 +63,194 @@
   background: color-mix(in srgb, var(--oria-accent) 7%, transparent);
 }
 
-.bot-starter-prompts .bot-team-starter {
-  display: grid;
-  flex-basis: 100%;
-  gap: 4px;
-  padding: 12px 16px;
-  border-color: var(--oria-border-accent);
-  border-radius: 12px;
-  text-align: start;
+.bot-guided-onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 20px 0 12px;
 }
 
-.bot-team-starter strong {
-  color: var(--oria-text-primary-bot);
-  font-size: var(--oria-text-ui);
-  font-weight: 600;
+.bot-onboarding-receipts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-inline-start: 34px;
+}
+
+.bot-onboarding-receipt {
+  margin: 0;
+  border: 1px solid var(--oria-border-hairline);
+  background: var(--oria-surface-card);
+  color: var(--oria-text-secondary);
+}
+
+.bot-onboarding-receipt--skipped {
+  color: var(--oria-text-muted);
+}
+
+.bot-onboarding-receipt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--oria-text-muted);
+}
+
+.bot-onboarding-bubble {
+  width: 100%;
+  max-width: min(580px, 100%);
+}
+
+.bot-onboarding-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.bot-onboarding-step-label {
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.bot-onboarding-dismiss {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--oria-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    background 140ms ease;
+}
+
+.bot-onboarding-dismiss:hover {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+
+.bot-onboarding-dismiss:focus-visible {
+  outline: 2px solid var(--oria-border-accent);
+  outline-offset: 2px;
+}
+
+.bot-onboarding-lead {
+  margin: 0;
+  color: var(--oria-text-primary);
+  font-size: var(--oria-text-ui, 13.5px);
+  line-height: 1.65;
+}
+
+.bot-onboarding-option {
+  align-items: flex-start;
+  padding: 9px 11px;
+}
+
+.bot-onboarding-option .bot-clarify-badge {
+  margin-top: 1px;
+}
+
+.bot-onboarding-option .bot-clarify-check {
+  margin-top: 2px;
+}
+
+.bot-onboarding-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bot-onboarding-option-title {
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.bot-onboarding-option-desc {
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.bot-onboarding-error {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.bot-onboarding-actions {
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.bot-onboarding-actions .bot-interactive-secondary {
+  border-color: transparent;
+  padding-inline: 6px;
+  color: var(--oria-text-muted);
+}
+
+.bot-onboarding-actions .bot-interactive-secondary:hover:not(:disabled) {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+
+.bot-onboarding-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bot-onboarding-summary-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.bot-onboarding-summary-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 6px;
+  background: var(--oria-control-bg);
+  color: var(--oria-text-primary);
+}
+
+.bot-onboarding-summary-header h3 {
+  margin: 0;
+  color: var(--oria-text-primary);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.bot-onboarding-tip {
+  margin: 0 0 8px;
+  color: var(--oria-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.bot-onboarding-boundary {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.bot-onboarding-summary .bot-onboarding-actions {
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .bot-clarify-header {
@@ -241,7 +415,7 @@
 
 .bot-starter-prompts button:focus-visible,
 .bot-clarify-custom:focus-visible,
-.bot-clarify-option:focus-within {
+.bot-clarify-option:has(:focus-visible) {
   outline: 2px solid var(--oria-border-accent);
   outline-offset: 3px;
 }
@@ -283,6 +457,7 @@
 @media (prefers-reduced-motion: reduce) {
   .bot-starter-prompts button,
   .bot-clarify-option,
+  .bot-onboarding-dismiss,
   .bot-turn-time[data-message-time-outside] {
     transition: none;
   }
@@ -339,11 +514,656 @@
   opacity: 0.5;
 }
 
-.bot-empty-inner > .local-example {
-  margin-top: 14px;
-  text-align: start;
+.bot-header-custody-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 999px;
+  background: var(--oria-control-bg);
+  color: var(--oria-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-.bot-empty-inner > .local-example > .local-example-toggle {
-  align-self: center;
+.bot-header-name:has(.bot-header-custody-badge) .bot-header-title {
+  flex: 0 0 auto;
+}
+
+.bot-header-custody-badge--paused {
+  border-color: var(--oria-border-hairline);
+  color: var(--oria-text-muted);
+}
+
+.bot-custody-receipt-row {
+  padding-inline-start: 34px;
+  margin-top: 8px;
+}
+
+.bot-custody-turn {
+  margin-top: 10px;
+}
+
+.bot-custody-launch {
+  padding: 14px 16px;
+}
+
+.bot-custody-launch-lead {
+  margin: 4px 0 0;
+  color: var(--oria-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.bot-custody-launch-form {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--oria-border-hairline);
+}
+
+.bot-custody-launch-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.bot-custody-spec-list {
+  display: grid;
+  gap: 12px;
+}
+
+.bot-custody-spec-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.bot-custody-spec-row--control {
+  align-items: start;
+}
+
+.bot-custody-spec-row--control .bot-custody-spec-label {
+  padding-top: 7px;
+}
+
+.bot-custody-spec-row--criteria {
+  align-items: center;
+}
+
+.bot-custody-spec-label {
+  color: var(--oria-text-muted);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.bot-custody-spec-value {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bot-custody-goal-text {
+  margin: 0;
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.bot-custody-attachments-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+}
+
+.bot-custody-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-card-radius-inner, 8px);
+  background: var(--oria-tabs-track-bg);
+}
+
+.bot-custody-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--oria-card-radius-inner, 8px) - 2px);
+  background: transparent;
+  color: var(--oria-tabs-text);
+  font-size: 12.5px;
+  font-weight: 450;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.bot-custody-segment:hover {
+  color: var(--oria-tabs-text-hover);
+}
+
+.bot-custody-segment[data-selected='true'] {
+  border-color: var(--oria-border-subtle);
+  background: var(--oria-tabs-thumb-bg);
+  color: var(--oria-tabs-text-active);
+  font-weight: 550;
+}
+
+.bot-custody-segment:has(input:focus-visible) {
+  outline: 1.5px solid var(--oria-border-accent);
+  outline-offset: -1px;
+}
+
+.bot-custody-segment-check {
+  flex: none;
+  opacity: 0.8;
+}
+
+.bot-custody-field-hint {
+  margin: 0;
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.bot-custody-assignee-select {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-card-radius-inner, 8px);
+  background: var(--oria-tabs-track-bg);
+  color: var(--oria-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.bot-custody-criteria-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.bot-custody-criteria-trigger:hover {
+  color: var(--oria-text-primary);
+}
+
+.bot-custody-criteria-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: var(--oria-card-radius-inner, 8px);
+  background: var(--oria-tabs-track-bg);
+  color: var(--oria-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.bot-custody-criteria-input::placeholder {
+  color: var(--oria-text-muted);
+}
+
+.bot-custody-criteria-input:focus {
+  outline: none;
+  border-color: var(--oria-border-accent);
+}
+
+.bot-interactive-actions.bot-custody-launch-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--oria-border-hairline);
+}
+
+.bot-custody-launch-footer .bot-interactive-secondary {
+  margin-inline-start: -6px;
+}
+
+.bot-custody-card {
+  width: 100%;
+  max-width: min(580px, 100%);
+  margin-top: 10px;
+  margin-inline-start: 34px;
+  border: 1px solid var(--oria-card-border, var(--oria-border-subtle));
+  border-radius: var(--oria-card-radius, 12px);
+  background: var(--oria-card-surface, var(--oria-surface-card));
+  color: var(--oria-text-primary);
+  overflow: hidden;
+}
+
+.bot-custody-stage-card--embedded {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-card-radius-inner, 10px);
+  background: var(--oria-card-surface, var(--oria-surface-card));
+  color: var(--oria-text-primary);
+  overflow: hidden;
+}
+
+.bot-custody-stage-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--oria-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.bot-custody-stage-toggle:hover {
+  background: color-mix(in srgb, var(--oria-control-hover) 55%, transparent);
+}
+
+.bot-custody-stage-toggle:focus-visible {
+  outline: 1.5px solid var(--oria-border-accent);
+  outline-offset: -2px;
+}
+
+.bot-custody-stage-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--oria-text-secondary);
+}
+
+.bot-custody-stage-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--oria-text-primary);
+}
+
+.bot-custody-stage-pill {
+  flex: none;
+}
+
+.bot-custody-stage-chevron {
+  flex: none;
+  color: var(--oria-text-muted);
+  transition: transform 200ms ease;
+}
+
+.bot-custody-stage-chevron--open {
+  transform: rotate(180deg);
+}
+
+.bot-custody-stage-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms ease,
+    opacity 180ms ease;
+}
+
+.bot-custody-stage-collapse--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.bot-custody-stage-body {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 14px;
+}
+
+.bot-custody-stage-collapse--open .bot-custody-stage-body {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--oria-border-hairline);
+}
+
+.bot-custody-stage-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-custody-stage-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--oria-text-primary);
+}
+
+.bot-custody-stage-item[data-custody-step-status='done'],
+.bot-custody-stage-item[data-custody-step-status='skipped'],
+.bot-custody-stage-item[data-custody-step-status='pending'] {
+  color: var(--oria-text-muted);
+}
+
+.bot-custody-stage-item[data-custody-step-status='failed'] {
+  color: var(--oria-text-error-bot);
+}
+
+.bot-custody-stage-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 18px;
+  flex: none;
+}
+
+.bot-custody-stage-step-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@keyframes bot-custody-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bot-custody-spin {
+  animation: bot-custody-spin 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-custody-spin {
+    animation: none;
+  }
+
+  .bot-custody-stage-collapse,
+  .bot-custody-stage-chevron {
+    transition: none;
+  }
+}
+
+.bot-custody-report-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: min(580px, 100%);
+  min-width: 0;
+}
+
+.bot-custody-report-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.bot-custody-report-header h3 {
+  margin: 0;
+  color: var(--oria-text-primary);
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.bot-custody-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bot-custody-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 999px;
+  background: var(--oria-control-bg);
+  color: var(--oria-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.bot-custody-elapsed {
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.bot-custody-task-title {
+  margin: 0 0 8px;
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.bot-custody-steer-echo {
+  margin: 8px 0 0;
+  padding: 6px 9px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--oria-control-bg) 55%, transparent);
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.bot-custody-guard-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--oria-border-hairline);
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+}
+
+.bot-custody-approvals {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--oria-border-hairline);
+}
+
+.bot-custody-approval-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--oria-control-bg) 60%, transparent);
+}
+
+.bot-custody-approval-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.bot-custody-approval-copy code {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--oria-surface-card);
+  color: var(--oria-text-secondary);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.bot-custody-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bot-custody-report {
+  padding: 14px 16px;
+}
+
+.bot-custody-report-body {
+  color: var(--oria-text-primary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.bot-custody-report-artifacts {
+  margin-top: 8px;
+}
+
+.bot-custody-report-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--oria-border-hairline);
+}
+
+.bot-custody-report-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+  flex: none;
+}
+
+.bot-custody-inline-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bot-custody-paused-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: 10px;
+  background: var(--oria-surface-card);
+  color: var(--oria-text-secondary);
+  font-size: 12px;
+}
+
+.bot-custody-paused-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.bot-custody-paused-bar-actions button,
+.bot-custody-composer-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--oria-border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--oria-text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.bot-custody-paused-bar-actions button:hover:not(:disabled),
+.bot-custody-composer-control:hover:not(:disabled) {
+  background: var(--oria-control-hover);
+  color: var(--oria-text-primary);
+}
+
+.bot-custody-paused-bar-actions .bot-custody-resume-btn {
+  border-color: var(--oria-cta-border);
+  background: var(--oria-cta-bg);
+  color: var(--oria-cta-fg);
+  font-weight: 500;
+}
+
+.bot-custody-paused-bar-actions .bot-custody-resume-btn:hover:not(:disabled) {
+  background: var(--oria-cta-hover);
+  color: var(--oria-cta-hover-fg);
+}
+
+.bot-custody-composer-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.bot-custody-composer-control--steer {
+  border-color: transparent;
+  background: var(--oria-accent);
+  color: var(--oria-accent-fg);
+  font-weight: 500;
+}
+
+.bot-custody-composer-control--steer:hover:not(:disabled) {
+  background: var(--oria-accent-hover);
+  color: var(--oria-accent-fg);
+}
+
+.bot-custody-composer-control:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

@@ -138,8 +138,13 @@ export function botTaskMotionSignals(
         task.status === 'awaiting_approval' ||
         (task.status !== 'cancelled' && task.approvals.some((approval) => !approval.decision))
     ),
-    overnight: live.some((task) => task.tier === 'overnight'),
-    executing: live.some((task) => task.tier !== 'overnight' && task.status !== 'queued'),
+    overnight: live.some(
+      (task) => task.tier === 'overnight' || task.metadata?.custodyMode === true
+    ),
+    executing: live.some(
+      (task) =>
+        task.tier !== 'overnight' && task.metadata?.custodyMode !== true && task.status !== 'queued'
+    ),
     delivered: own.some((task) => !!task.delivery && !task.delivery.acknowledgedAt),
   };
 }

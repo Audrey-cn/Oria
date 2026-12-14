@@ -34,7 +34,13 @@ export class CliBotTaskExecutor implements BotTaskExecutor {
           ? 'claude-code'
           : 'codex-cli'
         : this.mode;
-    const sessionKey = `bot-task:${task.id}`;
+    const explicitSessionKey =
+      typeof task.metadata?.cliSessionKey === 'string' && task.metadata.cliSessionKey.trim()
+        ? task.metadata.cliSessionKey.trim()
+        : typeof task.sessionId === 'string' && task.sessionId.startsWith('cli-bot:')
+          ? task.sessionId
+          : undefined;
+    const sessionKey = explicitSessionKey ?? `bot-task:${task.id}`;
     let runId: string | undefined;
     let settled = false;
     let cancelled = false;

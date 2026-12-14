@@ -32,6 +32,7 @@ export interface BotTaskLedgerApi {
   cancel(taskId: string, reason?: string): Promise<BotTaskRecord>;
   pause(taskId: string, reason?: string): Promise<BotTaskRecord>;
   resume(taskId: string): Promise<BotTaskRecord>;
+  steer?(taskId: string, text: string): Promise<{ task: BotTaskRecord; deliveredLive: boolean }>;
   retryTask?(taskId: string): Promise<{ ok: true; task: BotTaskRecord }>;
   resolveApproval(
     taskId: string,

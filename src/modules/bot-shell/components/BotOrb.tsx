@@ -66,7 +66,7 @@ export function BotOrb({
       executing: language === 'zh' ? '执行工具' : 'Executing tools',
       'awaiting-approval': language === 'zh' ? '等待审批' : 'Awaiting approval',
       collaborating: language === 'zh' ? '协作中' : 'Collaborating',
-      overnight: language === 'zh' ? '过夜托管中' : 'Running overnight',
+      overnight: language === 'zh' ? '托管工作中' : 'In custody',
       delivered: language === 'zh' ? '结果待签收' : 'Result ready',
       error: language === 'zh' ? '出错' : 'Error',
       previewing: language === 'zh' ? '预览中' : 'Previewing',

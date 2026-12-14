@@ -25,6 +25,10 @@ export interface BotTaskLedgerIpcRunner {
   cancelTask(taskId: string, reason?: string): Promise<BotTaskRecord>;
   pauseTask(taskId: string, reason?: string): Promise<BotTaskRecord>;
   resumeTask(taskId: string): Promise<BotTaskRecord>;
+  steerTask?(
+    taskId: string,
+    text: string
+  ): Promise<{ task: BotTaskRecord; deliveredLive: boolean }>;
   refreshClaimReceipt?(taskId: string): void;
   retryTask?(taskId: string): Promise<{ ok: true; task: BotTaskRecord }>;
   resolveApproval(
@@ -199,6 +203,12 @@ export function registerBotTaskLedgerIpc(
     requireMainWindow(event);
     return requireDependencies().runner.resumeTask(taskId);
   });
+  ipcMain.handle(ch('bot-task:steer'), async (event, taskId: string, text: string) => {
+    requireMainWindow(event);
+    const runner = requireDependencies().runner;
+    if (!runner.steerTask) throw new Error('Bot task steering is unavailable.');
+    return runner.steerTask(taskId, text);
+  });
   ipcMain.handle(
     ch('bot-task:resolve-approval'),
     async (
@@ -236,6 +246,7 @@ export function registerBotTaskLedgerIpc(
       'bot-task:cancel',
       'bot-task:pause',
       'bot-task:resume',
+      'bot-task:steer',
       'bot-task:resolve-approval',
       'bot-task:acknowledge',
     ])

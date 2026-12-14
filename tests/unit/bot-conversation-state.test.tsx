@@ -13,6 +13,11 @@ import {
   BotConversationPane,
   botComposerDrafts,
 } from '../../src/modules/bot-shell/components/BotConversationPane';
+import {
+  CHIEF_COLLAB_PREFS_STORAGE_KEY,
+  dismissBotGuidedOnboarding,
+  resetBotGuidedOnboarding,
+} from '../../src/modules/bot-shell/model/botGuidedOnboarding';
 import { useBotVoiceChat } from '../../src/modules/bot-shell/hooks/useBotVoiceChat';
 import type { BotShellController } from '../../src/modules/bot-shell/hooks/useBotShell';
 import { useAppStore } from '../../src/stores/useAppStore';
@@ -87,31 +92,62 @@ function controller(id: string, sessionId = `${id}-session`): BotShellController
 }
 const input = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
 
-describe('Chief Bot team-building starter', () => {
+describe('Chief Bot first-run guided onboarding & slim empty state', () => {
   it.each([
-    ['en', 'Build your Bot team via chat', /recurring workflows.*specialist sub-Bots/s],
-    ['zh', '通过对话组建智能体团队', /高频工作流.*专职子 Bot/s],
-  ] as const)('fills and focuses the Chief composer (%s)', (language, title, prompt) => {
-    const c = controller('default');
-    c.allCards = [c.selectedBot!];
-    render(<BotConversationPane language={language} controller={c} />);
+    ['en', 'Setup 1 / 4', 'Describe your recurring workflow (optional)', 'Ask Oria to plan'],
+    ['zh', '初始配置 1 / 4', '描述你的高频工作流（选填）', '发给 Oria 规划'],
+  ] as const)(
+    'submits a bounded custom team-planning prompt from Step 1 (%s)',
+    async (language, stepLabel, inputLabel, submitLabel) => {
+      const c = controller('default');
+      c.allCards = [c.selectedBot!];
+      render(<BotConversationPane language={language} controller={c} />);
 
-    fireEvent.click(screen.getByRole('button', { name: title }));
+      expect(screen.getByText(stepLabel)).toBeTruthy();
+      expect(document.querySelector('.bot-team-starter')).toBeNull();
+      expect(document.querySelector('.local-example')).toBeNull();
 
-    expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement);
-    expect((document.activeElement as HTMLTextAreaElement).value).toMatch(prompt);
-    expect(c.sendPrompt).not.toHaveBeenCalled();
-  });
+      fireEvent.change(screen.getByRole('textbox', { name: inputLabel }), {
+        target: { value: 'weekly product research' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: submitLabel }));
 
-  it('keeps the team-building starter off specialist conversations and out of established teams', () => {
+      await waitFor(() => expect(c.sendPrompt).toHaveBeenCalledOnce());
+      expect(vi.mocked(c.sendPrompt).mock.calls[0]?.[0]).toContain('weekly product research');
+    }
+  );
+
+  it('keeps guided onboarding off specialist conversations and established teams, showing the slim 3-pill empty state', () => {
     const chief = controller('default');
     const specialist = controller('research');
     chief.allCards = [chief.selectedBot!, specialist.selectedBot!];
+
     const view = render(<BotConversationPane language="en" controller={specialist} />);
-    const starter = () => screen.queryByRole('button', { name: 'Build your Bot team via chat' });
-    expect(starter()).toBeNull();
+    expect(screen.queryByText('Setup 1 / 4')).toBeNull();
+    expect(
+      within(screen.getByRole('group', { name: 'Try a prompt' })).getAllByRole('button')
+    ).toHaveLength(3);
+    expect(document.querySelector('.local-example')).toBeNull();
+
     view.rerender(<BotConversationPane language="en" controller={chief} />);
-    expect(starter()).toBeNull();
+    expect(screen.queryByText('Setup 1 / 4')).toBeNull();
+    expect(
+      within(screen.getByRole('group', { name: 'Try a prompt' })).getAllByRole('button')
+    ).toHaveLength(3);
+    expect(document.querySelector('.local-example')).toBeNull();
+  });
+
+  it('returns Chief to the slim 3-pill empty state once onboarding is dismissed', () => {
+    dismissBotGuidedOnboarding();
+    const chief = controller('default');
+    chief.allCards = [chief.selectedBot!];
+    render(<BotConversationPane language="zh" controller={chief} />);
+
+    expect(screen.queryByText('初始配置 1 / 4')).toBeNull();
+    const starters = screen.getByRole('group', { name: '试试这样问' });
+    expect(within(starters).getAllByRole('button')).toHaveLength(3);
+    expect(document.querySelector('.bot-team-starter')).toBeNull();
+    expect(document.querySelector('.local-example')).toBeNull();
   });
 });
 
@@ -274,6 +310,8 @@ function endpointHarness() {
 let sequence = 0;
 beforeEach(() => {
   botComposerDrafts.clear();
+  resetBotGuidedOnboarding();
+  localStorage.removeItem(CHIEF_COLLAB_PREFS_STORAGE_KEY);
   settings({
     voiceDictationEnabled: true,
     voiceTranscriptionEndpoint: '',

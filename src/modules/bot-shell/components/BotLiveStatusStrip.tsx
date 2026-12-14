@@ -20,7 +20,7 @@ const STATUS_TEXT: Partial<Record<BotStreamMotionState, Record<BotLanguage, stri
   executing: { zh: '正在执行工具…', en: 'Running tools…' },
   'awaiting-approval': { zh: '等你确认…', en: 'Awaiting approval…' },
   collaborating: { zh: '正在与团队成员协作…', en: 'Collaborating with teammates…' },
-  overnight: { zh: '过夜托管中…', en: 'Running overnight…' },
+  overnight: { zh: '托管工作中…', en: 'In custody…' },
   previewing: { zh: '正在预览…', en: 'Previewing…' },
   inspecting: { zh: '正在查看…', en: 'Inspecting…' },
   searching: { zh: '正在检索…', en: 'Searching…' },

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extractUserMessageDisplay, userMessageDisplayText } from '../../src/shared/utils';
+import {
+  extractUserMessageDisplay,
+  parseMaterialHandoffMessage,
+  userMessageDisplayText,
+} from '../../src/shared/utils';
 
 describe('userMessageDisplayText', () => {
   it('keeps authored formatting and neighboring text around multiple internal blocks', () => {
@@ -200,5 +204,43 @@ describe('userMessageDisplayText', () => {
     ]) {
       expect(userMessageDisplayText(`Question\n\n<${tag}`)).toBe('Question');
     }
+  });
+
+  it('parses forwarded material packets with optional user notes cleanly', () => {
+    const packetWithNote = `[Oria material handoff]\nUse the excerpt as supplied material and follow the user's note.\n${JSON.stringify(
+      {
+        receipt: 'r-123',
+        source: { kind: 'bot', conversation: 'c1', message: 'm1', title: '侦察员' },
+        excerpt: '核心结论一\n核心结论二',
+        note: '请基于这两条结论起草大纲',
+      }
+    )}`;
+    expect(parseMaterialHandoffMessage(packetWithNote, 'zh')).toEqual({
+      receipt: 'r-123',
+      sourceTitle: '侦察员',
+      sourceKind: 'bot',
+      excerpt: '核心结论一\n核心结论二',
+      note: '请基于这两条结论起草大纲',
+    });
+    expect(userMessageDisplayText(packetWithNote, '', 'zh')).toBe(
+      '请基于这两条结论起草大纲\n\n转发自 侦察员\n核心结论一\n核心结论二'
+    );
+
+    const packetNoNote = `[Oria material handoff]\nUse the excerpt as supplied material.\n${JSON.stringify(
+      {
+        receipt: 'r-456',
+        source: { kind: 'group', conversation: 'g1', message: 'e1', title: 'Research' },
+        excerpt: 'Final summary',
+      }
+    )}`;
+    expect(parseMaterialHandoffMessage(packetNoNote, 'en')).toEqual({
+      receipt: 'r-456',
+      sourceTitle: 'Research',
+      sourceKind: 'group',
+      excerpt: 'Final summary',
+    });
+    expect(userMessageDisplayText(packetNoNote, '', 'en')).toBe(
+      'Forwarded from Research\nFinal summary'
+    );
   });
 });

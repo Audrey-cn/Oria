@@ -32,10 +32,12 @@ import type { BotLanguage } from '../model/types';
 import { BotConversationPane } from './BotConversationPane';
 import { BotGroupConversationPane } from './BotGroupConversationPane';
 import {
+  BotForwardToast,
   BotMaterialHandoff,
   materialHandoffCandidates,
   type BotMaterialDeliveryOutcome,
   type BotMaterialSource,
+  type BotMaterialTarget,
 } from './BotMaterialHandoff';
 import { readBotBackendConfig } from '../model/botBackendConfig';
 import { BotGatewayStatusProvider, BotListSidebar } from './BotListSidebar';
@@ -123,6 +125,25 @@ function BotShellInner({
   const { selectGroup } = groups;
   const tasks = useBotTasks(language);
   const [materialSource, setMaterialSource] = useState<BotMaterialSource | null>(null);
+  const [forwardToast, setForwardToast] = useState<{
+    id: number;
+    target: BotMaterialTarget;
+  } | null>(null);
+  const openForwardedTarget = useCallback(
+    (target: BotMaterialTarget) => {
+      setMaterialSource(null);
+      setForwardToast(null);
+      navigationVersion.current += 1;
+      if (target.kind === 'group') {
+        groups.selectGroup(target.id);
+        return;
+      }
+      groups.selectGroup(null);
+      const card = c.allCards.find((entry) => entry.kind === 'direct' && entry.id === target.id);
+      if (card) c.selectBot(card);
+    },
+    [c, groups]
+  );
   const navigationVersion = useRef(0);
   const activeGroupId = useRef(groups.activeGroupId);
   activeGroupId.current = groups.activeGroupId;
@@ -440,7 +461,12 @@ function BotShellInner({
               )}
               {groups.activeGroupId ? (
                 <BotGroupConversationPane
-                  onShareMaterial={setMaterialSource}
+                  onShareMaterial={
+                    c.allCards.some((card) => card.kind === 'direct') ||
+                    groups.groups.some((room) => room.room_id !== groups.activeGroupId)
+                      ? setMaterialSource
+                      : undefined
+                  }
                   language={language}
                   controller={groups}
                   drawerTab={c.drawerTab}
@@ -453,7 +479,13 @@ function BotShellInner({
                 />
               ) : (
                 <BotConversationPane
-                  onShareMaterial={setMaterialSource}
+                  onShareMaterial={
+                    c.allCards.some(
+                      (card) => card.kind === 'direct' && card.id !== c.selectedBot?.id
+                    ) || groups.groups.length > 0
+                      ? setMaterialSource
+                      : undefined
+                  }
                   conversationKey={JSON.stringify([backgroundOwner, c.activeSessionId])}
                   language={language}
                   controller={c}
@@ -484,19 +516,11 @@ function BotShellInner({
                     groups.available
                   )}
                   onClose={() => setMaterialSource(null)}
-                  onOpenConversation={(target) => {
+                  onAccepted={(target) => {
                     setMaterialSource(null);
-                    navigationVersion.current += 1;
-                    if (target.kind === 'group') {
-                      groups.selectGroup(target.id);
-                      return;
-                    }
-                    groups.selectGroup(null);
-                    const card = c.allCards.find(
-                      (entry) => entry.kind === 'direct' && entry.id === target.id
-                    );
-                    if (card) c.selectBot(card);
+                    setForwardToast({ id: Date.now(), target });
                   }}
+                  onOpenConversation={openForwardedTarget}
                   onDeliver={async (target, text, id): Promise<BotMaterialDeliveryOutcome> => {
                     if (target.kind === 'group') {
                       if (!groups.available)
@@ -515,6 +539,15 @@ function BotShellInner({
                     const accepted = await c.sendHandoff(target.id, text, id);
                     return accepted ? { status: 'accepted' } : { status: 'unconfirmed' };
                   }}
+                />
+              )}
+              {forwardToast && (
+                <BotForwardToast
+                  key={forwardToast.id}
+                  target={forwardToast.target}
+                  language={language}
+                  onOpenConversation={openForwardedTarget}
+                  onDismiss={() => setForwardToast(null)}
                 />
               )}
               <BotTaskInboxModal

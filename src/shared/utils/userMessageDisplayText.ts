@@ -238,23 +238,56 @@ export function extractUserMessageDisplay(
   return { text: visible.trim() ? visible : attachments.length ? '' : emptyFallback, attachments };
 }
 
+export interface ParsedMaterialHandoff {
+  receipt: string;
+  sourceTitle: string;
+  sourceKind?: 'bot' | 'group';
+  excerpt: string;
+  note?: string;
+}
+
+export function parseMaterialHandoffMessage(
+  text: string,
+  language = 'zh'
+): ParsedMaterialHandoff | null {
+  const { text: visible } = extractUserMessageDisplay(text, '', language);
+  if (!visible.startsWith('[Oria material handoff]\n')) return null;
+  const body = visible.indexOf('\n{');
+  if (body < 0) return null;
+  try {
+    const handoff = JSON.parse(visible.slice(body + 1));
+    if (
+      typeof handoff?.source?.title === 'string' &&
+      typeof handoff.excerpt === 'string' &&
+      typeof handoff.receipt === 'string'
+    ) {
+      const note =
+        typeof handoff.note === 'string' && handoff.note.trim() ? handoff.note.trim() : undefined;
+      const sourceKind =
+        handoff.source.kind === 'bot' || handoff.source.kind === 'group'
+          ? handoff.source.kind
+          : undefined;
+      return {
+        receipt: handoff.receipt,
+        sourceTitle: handoff.source.title,
+        ...(sourceKind ? { sourceKind } : {}),
+        excerpt: handoff.excerpt,
+        ...(note ? { note } : {}),
+      };
+    }
+  } catch {
+    // A malformed packet remains ordinary message text.
+  }
+  return null;
+}
+
 export function userMessageDisplayText(text: string, emptyFallback = '', language = 'zh'): string {
   const { text: visible, attachments } = extractUserMessageDisplay(text, emptyFallback, language);
-  if (visible.startsWith('[Oria material handoff]\n')) {
-    const body = visible.indexOf('\n{');
-    if (body >= 0) {
-      try {
-        const handoff = JSON.parse(visible.slice(body + 1));
-        if (typeof handoff?.source?.title === 'string' && typeof handoff.excerpt === 'string' &&
-            typeof handoff.receipt === 'string') {
-          const label = language === 'zh' ? '交接资料' : 'Shared material';
-          const receipt = language === 'zh' ? '回执' : 'Receipt';
-          return `${label} · ${handoff.source.title}\n${handoff.excerpt}\n${receipt} ${handoff.receipt}`;
-        }
-      } catch {
-        // A malformed packet remains ordinary message text.
-      }
-    }
+  const handoff = parseMaterialHandoffMessage(text, language);
+  if (handoff) {
+    const label = language === 'zh' ? '转发自' : 'Forwarded from';
+    const quoted = `${label} ${handoff.sourceTitle}\n${handoff.excerpt}`;
+    return handoff.note ? `${handoff.note}\n\n${quoted}` : quoted;
   }
   const decision = parseProposalDecisionPrompt(visible);
   if (decision) return proposalDecisionSummary(decision, language);

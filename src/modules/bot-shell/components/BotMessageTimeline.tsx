@@ -1,17 +1,8 @@
-import { LocalExample } from '../../../shared/ui/LocalExample';
 import {
   rateLimitGuidance,
   rateLimitMessage,
 } from '../../../shared/lib/oria-core/gatewayTurnErrors';
-import {
-  Fragment,
-  useId,
-  useEffect,
-  useState,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { Fragment, useEffect, useState, useRef, type ReactNode, type RefObject } from 'react';
 import { AlertCircle, RotateCw, Trash2 } from 'lucide-react';
 import {
   ProposalDecisionPill,
@@ -19,13 +10,29 @@ import {
   type useDisplayedProposalReceipts,
 } from '../../../shared/ui/ProposalDecisionPill';
 import { SealedVaultReceipt } from '../../../shared/ui/VaultSecretCard';
-import { formatRelativeTime, userMessageDisplayText } from '../../../shared/utils';
+import {
+  formatRelativeTime,
+  parseMaterialHandoffMessage,
+  userMessageDisplayText,
+} from '../../../shared/utils';
+import { BotForwardedMessage, selectedSnippetIn } from './BotMaterialHandoff';
+import {
+  BotMessageContextMenu,
+  captureBubbleSelection,
+  shouldOpenMessageContextMenu,
+  type BotMessageContextMenuState,
+} from './BotMessageContextMenu';
 import { userProposalDecision } from '../../../shared/utils/userMessageDisplayText';
 import { promptKey, sealedBotReceipts } from '../hooks/botComposerStores';
 import type { useBotApprovalPrompts } from '../hooks/useBotApprovalPrompts';
 import type { BotGroupsController } from '../hooks/useBotGroups';
-import { normalizeProfileId, type BotShellController } from '../hooks/useBotShell';
+import type { BotShellController } from '../hooks/useBotShell';
 import { getBotAppearance } from '../model/botAppearance';
+import {
+  hasSpecialistBots,
+  shouldShowBotGuidedOnboarding,
+  useBotGuidedOnboarding,
+} from '../model/botGuidedOnboarding';
 import type { BotStreamMotionState } from '../model/botMotion';
 import { ObjectCompanion } from '@/shared/ui/ObjectCompanion';
 import { botMessageIdentity } from '../model/botChatEdits';
@@ -38,6 +45,7 @@ import { coalesceBotTurns, visibleBotAssistantText } from '../model/botProjectio
 import { botStrings } from '../model/strings';
 import type { BotLanguage, BotMessage } from '../model/types';
 import { BotDelegationProgressPill } from './BotInteractiveCards';
+import { BotGuidedOnboarding } from './BotGuidedOnboarding';
 import { BotMarkdown } from './BotMarkdown';
 import { BotHistoryLoading } from './BotHistoryLoading';
 import { isTakeoverResumeReply, takeoverStopReplies } from './HumanTakeoverCard';
@@ -157,6 +165,11 @@ export interface BotMessageTimelineProps {
   handoffTarget?: string | null;
   composerDisabled: boolean;
   onApplyStarterPrompt: (prompt: string) => void;
+  onSendOnboardingWorkflow?: (prompt: string) => void;
+  onOpenRemoteDeviceSettings?: (
+    onSettled: (result: { saved: boolean; hostLabel?: string }) => void
+  ) => void;
+  onFocusComposer?: () => void;
   showProcessTrace: boolean;
   draftChangesCount: number;
   hasDraftProcess: boolean;
@@ -166,6 +179,8 @@ export interface BotMessageTimelineProps {
   pendingPrompt: BotPendingPrompt | null;
   inlinePendingPrompt?: ReactNode;
   inlineBubbleClarify?: (precedingProse: string) => ReactNode;
+  inlineCustodySlot?: ReactNode;
+  hasCustodyContent?: boolean;
   currentReceipts: ReturnType<typeof useBotApprovalPrompts>['currentReceipts'];
   onRefreshPendingPrompt: () => void;
   latestAssistant: BotMessage | null | undefined;
@@ -204,6 +219,9 @@ function BotMessageTimelineContent({
   handoffTarget,
   composerDisabled,
   onApplyStarterPrompt,
+  onSendOnboardingWorkflow,
+  onOpenRemoteDeviceSettings,
+  onFocusComposer,
   showProcessTrace,
   draftChangesCount,
   hasDraftProcess,
@@ -213,6 +231,8 @@ function BotMessageTimelineContent({
   pendingPrompt,
   inlinePendingPrompt,
   inlineBubbleClarify,
+  inlineCustodySlot,
+  hasCustodyContent = false,
   currentReceipts,
   onRefreshPendingPrompt,
   latestAssistant,
@@ -222,6 +242,7 @@ function BotMessageTimelineContent({
   onShareMaterial,
 }: BotMessageTimelineProps) {
   const t = botStrings(language);
+  const [contextMenu, setContextMenu] = useState<BotMessageContextMenuState | null>(null);
   const appearance = bot.appearance ?? getBotAppearance(slug);
   function messagePortrait(live = false) {
     const speaking = streamMotion === 'thinking' || streamMotion === 'idle';
@@ -240,7 +261,7 @@ function BotMessageTimelineContent({
       </span>
     );
   }
-  const teamStarterDescriptionId = useId();
+  const onboardingRecord = useBotGuidedOnboarding();
   const delegationTurns = useRef(new Map<string, string>());
 
   const deleteMessageLabel = language === 'zh' ? '删除此条消息' : 'Delete message';
@@ -269,27 +290,13 @@ function BotMessageTimelineContent({
     </div>
   );
 
-  const showTeamStarter =
-    bot.kind === 'direct' &&
-    normalizeProfileId(bot.profile) === null &&
-    !c.allCards?.some(
-      (card) => card.kind === 'direct' && normalizeProfileId(card.profile) !== null
-    );
-  const teamStarter =
-    language === 'zh'
-      ? {
-          title: '通过对话组建智能体团队',
-          subtitle: '告诉我你的高频工作流，由首席伙伴帮你规划并创建专职子 Bot',
-          prompt:
-            '帮我通过对话组建智能体团队。先问我有哪些高频工作流、期望产出和需要人工介入的环节。根据我的回答，规划少量专职子 Bot，说明各自的职责、交接方式和所需权限。等我确认方案后再创建它们，并给我一个可以试跑的示例工作流。',
-        }
-      : {
-          title: 'Build your Bot team via chat',
-          subtitle:
-            'Describe your workflow and let your Chief Bot design and create specialist sub-Bots',
-          prompt:
-            'Help me build my Bot team via chat. Start by asking about my recurring workflows, their expected outputs, and where I need to stay in the loop. Use my answers to propose a small team of specialist sub-Bots with clear responsibilities, handoffs, and permissions. Wait for me to approve the plan before creating them, then suggest one workflow I can try with the team.',
-        };
+  const showGuidedOnboarding = shouldShowBotGuidedOnboarding({
+    bot,
+    hasSpecialists: hasSpecialistBots(c.allCards),
+    hasMessages: c.thread.messages.length > 0,
+    hasArchives: Boolean(c.archivedContexts?.length),
+    record: onboardingRecord,
+  });
 
   // Capture the owning turn when a delegation first appears, so later user turns
   // leave its receipt beside the assistant response that dispatched it.
@@ -447,11 +454,31 @@ function BotMessageTimelineContent({
           !c.thread.error &&
           !runActive &&
           !pendingPrompt &&
+          !hasCustodyContent &&
           !currentReceipts?.size &&
           !draftChangesCount &&
           c.thread.messages.length === 0 &&
           !c.archivedContexts?.length &&
-          !c.thread.draft && (
+          !c.thread.draft &&
+          (showGuidedOnboarding ? (
+            <BotGuidedOnboarding
+              language={language}
+              controller={c}
+              bot={bot}
+              record={onboardingRecord}
+              disabled={composerDisabled}
+              onSendCustomWorkflow={(prompt) =>
+                onSendOnboardingWorkflow
+                  ? onSendOnboardingWorkflow(prompt)
+                  : onApplyStarterPrompt(prompt)
+              }
+              onOpenRemoteDeviceSettings={(onSettled) => {
+                if (onOpenRemoteDeviceSettings) onOpenRemoteDeviceSettings(onSettled);
+                else onSettled({ saved: false });
+              }}
+              onFocusComposer={() => onFocusComposer?.()}
+            />
+          ) : (
             <div className="bot-empty py-16" data-companion-reach="hero">
               <div className="bot-empty-inner">
                 <BotOrb
@@ -465,28 +492,12 @@ function BotMessageTimelineContent({
                 />
                 <h3>{t.newConversation}</h3>
                 <p>{t.startHint}</p>
-                {bot.kind === 'direct' && bot.profile === null && (
-                  <LocalExample language={language} />
-                )}
                 {bot.kind === 'direct' && (
                   <div
                     className="bot-starter-prompts"
                     role="group"
                     aria-label={language === 'zh' ? '试试这样问' : 'Try a prompt'}
                   >
-                    {showTeamStarter && (
-                      <button
-                        type="button"
-                        className="bot-team-starter"
-                        aria-label={teamStarter.title}
-                        aria-describedby={teamStarterDescriptionId}
-                        disabled={composerDisabled}
-                        onClick={() => onApplyStarterPrompt(teamStarter.prompt)}
-                      >
-                        <strong>{teamStarter.title}</strong>
-                        <span id={teamStarterDescriptionId}>{teamStarter.subtitle}</span>
-                      </button>
-                    )}
                     {(language === 'zh'
                       ? ['帮我总结今天的重点', '创建一个定时巡检任务', '帮我调研一个主题']
                       : [
@@ -508,7 +519,7 @@ function BotMessageTimelineContent({
                 )}
               </div>
             </div>
-          )}
+          ))}
         {c.archivedContexts?.map(({ id, sessionId, workspace, messages }) => (
           <Fragment key={id}>
             {coalesceBotTurns(
@@ -546,11 +557,28 @@ function BotMessageTimelineContent({
                 message.kind !== 'digest' &&
                 text.trim();
               const role = message.role === 'user' ? 'user' : 'assistant';
+              const copyValue = role === 'user' ? userMessageDisplayText(text, '', language) : text;
               return (
                 <div
                   key={message.id}
                   className={`bot-turn bot-turn--${role}`}
                   data-portrait-gutter={portrait ? true : undefined}
+                  onContextMenu={(event) => {
+                    if (!shouldOpenMessageContextMenu(event.target)) return;
+                    const selectedText = captureBubbleSelection(event.currentTarget);
+                    const canDelete = !message.pending && !!c.deleteMessage;
+                    if (!selectedText && !copyValue && !canDelete) return;
+                    event.preventDefault();
+                    setContextMenu({
+                      x: event.clientX,
+                      y: event.clientY,
+                      copyValue,
+                      selectedText,
+                      onDelete: canDelete
+                        ? () => parts.forEach((part) => c.deleteMessage?.(part.id, id))
+                        : undefined,
+                    });
+                  }}
                 >
                   {role === 'assistant' &&
                     (showProcessTrace ||
@@ -571,9 +599,16 @@ function BotMessageTimelineContent({
                   {text.trim() && (
                     <article className={`bot-message bot-message--${role}`}>
                       {role === 'user' ? (
-                        <p className="bot-message-text">
-                          {userMessageDisplayText(text, '', language)}
-                        </p>
+                        (() => {
+                          const forwarded = parseMaterialHandoffMessage(text, language);
+                          return forwarded ? (
+                            <BotForwardedMessage handoff={forwarded} language={language} />
+                          ) : (
+                            <p className="bot-message-text">
+                              {userMessageDisplayText(text, '', language)}
+                            </p>
+                          );
+                        })()
                       ) : (
                         <BotMarkdown
                           text={text}
@@ -674,6 +709,24 @@ function BotMessageTimelineContent({
             message.kind !== 'digest' &&
             visibleProse
           );
+          const copyValue =
+            message.role === 'user'
+              ? userMessageDisplayText(
+                  parseBotDmEnvelope(message.text, language)?.body ?? message.text,
+                  '',
+                  language
+                )
+              : visibleProse || message.text;
+          const forwardOriginal = visibleProse || message.text;
+          const canForward = Boolean(
+            onShareMaterial &&
+            !streaming &&
+            !message.pending &&
+            message.role === 'assistant' &&
+            c.activeSessionId &&
+            message.text.trim()
+          );
+          const canDelete = Boolean(!message.pending && c.deleteMessage);
           return (
             <Fragment key={stableMessageKey}>
               {newDay && <BotDateSeparator timestamp={message.timestamp} language={language} />}
@@ -694,6 +747,41 @@ function BotMessageTimelineContent({
                     ? latestAssistantNodeRef
                     : undefined
                 }
+                onContextMenu={(event) => {
+                  if (message.pending || !shouldOpenMessageContextMenu(event.target)) return;
+                  const selectedText = captureBubbleSelection(event.currentTarget);
+                  if (!selectedText && !copyValue && !canForward && !canDelete) return;
+                  const selectedExcerpt =
+                    selectedText &&
+                    selectedText.length <= 4000 &&
+                    forwardOriginal.includes(selectedText)
+                      ? selectedText
+                      : undefined;
+                  event.preventDefault();
+                  setContextMenu({
+                    x: event.clientX,
+                    y: event.clientY,
+                    copyValue,
+                    selectedText,
+                    hasForwardSelection: !!selectedExcerpt,
+                    onForward: canForward
+                      ? () =>
+                          onShareMaterial?.({
+                            kind: 'bot',
+                            conversationId: c.activeSessionId!,
+                            entityId: bot.id,
+                            title: bot.displayName,
+                            messageId: message.messageUid ?? message.id,
+                            originalText: forwardOriginal,
+                            slug,
+                            selectedExcerpt,
+                          })
+                      : undefined,
+                    onDelete: canDelete
+                      ? () => parts.forEach((part) => c.deleteMessage?.(part.id, undefined))
+                      : undefined,
+                  });
+                }}
               >
                 {message.kind === 'digest' || message.role === 'system' ? (
                   <article
@@ -814,6 +902,8 @@ function BotMessageTimelineContent({
                     ) : (
                       (() => {
                         const dm = parseBotDmEnvelope(message.text, language);
+                        const rawBody = dm ? dm.body : message.text;
+                        const forwarded = parseMaterialHandoffMessage(rawBody, language);
                         return (
                           <>
                             {dm && (
@@ -827,14 +917,19 @@ function BotMessageTimelineContent({
                               className="bot-message bot-message--user"
                               data-grouped={grouped}
                               data-bot-dm={dm ? 'true' : undefined}
+                              data-bot-forwarded={forwarded ? 'true' : undefined}
                             >
-                              <p className="bot-message-text">
-                                {userMessageDisplayText(
-                                  dm ? dm.body : message.text,
-                                  language === 'zh' ? '（无内容）' : '(no content)',
-                                  language
-                                )}
-                              </p>
+                              {forwarded ? (
+                                <BotForwardedMessage handoff={forwarded} language={language} />
+                              ) : (
+                                <p className="bot-message-text">
+                                  {userMessageDisplayText(
+                                    rawBody,
+                                    language === 'zh' ? '（无内容）' : '(no content)',
+                                    language
+                                  )}
+                                </p>
+                              )}
                             </article>
                           </>
                         );
@@ -883,31 +978,27 @@ function BotMessageTimelineContent({
                           )
                         : visibleProse || message.text
                     }
+                    onForward={
+                      onShareMaterial &&
+                      !streaming &&
+                      message.role === 'assistant' &&
+                      c.activeSessionId &&
+                      message.text.trim()
+                        ? () =>
+                            onShareMaterial({
+                              kind: 'bot',
+                              conversationId: c.activeSessionId!,
+                              entityId: bot.id,
+                              title: bot.displayName,
+                              messageId: message.messageUid ?? message.id,
+                              originalText: visibleProse || message.text,
+                              slug,
+                              selectedExcerpt: selectedSnippetIn(visibleProse || message.text),
+                            })
+                        : undefined
+                    }
                   />
                 )}
-                {onShareMaterial &&
-                  !streaming &&
-                  !message.pending &&
-                  message.role === 'assistant' &&
-                  c.activeSessionId &&
-                  message.text.trim() && (
-                    <button
-                      type="button"
-                      className="bot-material-share"
-                      onClick={() =>
-                        onShareMaterial({
-                          kind: 'bot',
-                          conversationId: c.activeSessionId!,
-                          entityId: bot.id,
-                          title: bot.displayName,
-                          messageId: message.messageUid ?? message.id,
-                          originalText: message.text,
-                        })
-                      }
-                    >
-                      {language === 'zh' ? '交接资料' : 'Share material'}
-                    </button>
-                  )}
               </div>
             </Fragment>
           );
@@ -980,7 +1071,13 @@ function BotMessageTimelineContent({
             {inlinePendingPrompt}
           </div>
         )}
+        {inlineCustodySlot}
       </div>
+      <BotMessageContextMenu
+        menu={contextMenu}
+        language={language}
+        onClose={() => setContextMenu(null)}
+      />
     </div>
   );
 }

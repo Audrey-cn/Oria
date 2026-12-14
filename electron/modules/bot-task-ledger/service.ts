@@ -383,6 +383,24 @@ export class BotTaskLedgerService {
     });
   }
 
+  /** Record real-time user steering guidance durably so live or resumed attempts inherit it. */
+  async recordSteer(taskId: string, text: string): Promise<BotTaskRecord> {
+    const trimmed = requireText(text, 'text').slice(0, 8_000);
+    return this.mutate(taskId, (task) => {
+      if (isTerminalBotTaskStatus(task.status)) {
+        throw new BotTaskLedgerError('INVALID_TRANSITION', `Cannot steer a ${task.status} task.`);
+      }
+      const at = this.now();
+      const combined = task.resumeHint ? `${task.resumeHint}\n${trimmed}` : trimmed;
+      task.resumeHint = combined.slice(-8_000);
+      task.updatedAt = at;
+      return {
+        record: task,
+        events: [{ type: 'task.steered', at, data: { text: trimmed } }],
+      };
+    });
+  }
+
   /** Add token usage reported by the executor to the task's running total. */
   async recordUsage(taskId: string, delta: Partial<BotTaskTokenUsage>): Promise<BotTaskRecord> {
     return this.mutate(taskId, (task) => {

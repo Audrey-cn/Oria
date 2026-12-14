@@ -8,6 +8,12 @@ import {
   setBotBasePermissionPosture,
   useBotPermissionPolicy,
 } from '../model/botPermissionPolicy';
+import {
+  BOT_CUSTODY_RETRY_OPTIONS,
+  readBotCustodyRetryPreset,
+  writeBotCustodyRetryPreset,
+  type BotCustodyRetryPreset,
+} from '../model/botCustodySettings';
 import type { CliBotPermissionMode } from '../model/botBackendConfig';
 import { BotIdentityPicker, BotModelSelector } from './BotIdentityPicker';
 import { BotProfileAdvanced } from './BotProfileAdvanced';
@@ -55,6 +61,9 @@ function ProfileSettingsForm({
     () =>
       typeof window !== 'undefined' &&
       window.localStorage.getItem('oria-bot-show-process:v1') === '1'
+  );
+  const [custodyRetryPreset, setCustodyRetryPreset] = useState<BotCustodyRetryPreset>(() =>
+    readBotCustodyRetryPreset(bot.id)
   );
   const id = useId();
   const cliSession = c.activeSessionId?.startsWith('cli-bot:') ?? false;
@@ -213,7 +222,9 @@ function ProfileSettingsForm({
           />
         )}
         <details className="bot-profile-preferences">
-          <summary>{zh ? '交互与执行偏好' : 'Interaction & Execution'}</summary>
+          <summary className="bot-disclosure-summary">
+            {zh ? '交互与执行偏好' : 'Interaction & Execution'}
+          </summary>
           {editable && backend.engine !== 'oriaCore' && (
             <>
               <label htmlFor={`${id}-permissions`}>{zh ? '权限模式' : 'Permission mode'}</label>
@@ -228,6 +239,35 @@ function ProfileSettingsForm({
                 <option value="read-only">{zh ? '只读' : 'Read-Only'}</option>
                 <option value="workspace-write">{zh ? '工作区写入' : 'Workspace-Write'}</option>
               </select>
+            </>
+          )}
+          {bot.kind === 'direct' && (
+            <>
+              <label htmlFor={`${id}-custody-retries`}>
+                {zh ? '托管熔断上限' : 'Custody retry ceiling'}
+              </label>
+              <select
+                id={`${id}-custody-retries`}
+                className="bot-modal-input"
+                aria-describedby={`${id}-custody-retries-hint`}
+                value={custodyRetryPreset}
+                onChange={(event) => {
+                  const next = event.target.value as BotCustodyRetryPreset;
+                  setCustodyRetryPreset(next);
+                  writeBotCustodyRetryPreset(bot.id, next);
+                }}
+              >
+                {BOT_CUSTODY_RETRY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label[language]}
+                  </option>
+                ))}
+              </select>
+              <small id={`${id}-custody-retries-hint`} className="bot-info-detail">
+                {zh
+                  ? '跟随档位默认时：标准托管 5 次、过夜托管 8 次；达到上限后自动暂停并汇总进度。'
+                  : 'Default follows the tier (5 for Standard, 8 for Overnight) and pauses with a summary once reached.'}
+              </small>
             </>
           )}
           <label className="bot-profile-switch-row">

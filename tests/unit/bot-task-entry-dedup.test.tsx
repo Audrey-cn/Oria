@@ -116,11 +116,11 @@ describe('resolveBotPromptDispatch', () => {
     expect(resolveBotPromptDispatch('整理报名页', 0, 'long-running').route).toBe('hosted-task');
     expect(resolveBotPromptDispatch('整理报名页', 0, 'overnight').tier).toBe('overnight');
   });
-  it('keeps hosted choices in chat and flags attachments', () => {
+  it('keeps hosted choices in hosted-task even when attachments are present', () => {
     expect(resolveBotPromptDispatch('请后台跑 全仓重构', 1).route).toBe('chat');
     expect(resolveBotPromptDispatch('run this overnight', 2, 'overnight')).toMatchObject({
-      route: 'chat',
-      attachmentFallback: true,
+      route: 'hosted-task',
+      tier: 'overnight',
     });
   });
   it('trims the prompt', () => {
@@ -351,7 +351,7 @@ describe('useBotQueueAndSubmit dispatch choice lifecycle', () => {
     ]);
   });
 
-  it('never queues a hosted message together with attachments', async () => {
+  it('preserves attachments on a queued hosted message without downgrading mode', async () => {
     const modeKey = 'bot:queue-attachments';
     const controller = makeController();
     const ledger = makeLedger();
@@ -371,8 +371,9 @@ describe('useBotQueueAndSubmit dispatch choice lifecycle', () => {
     await act(async () => {
       await result.current.submit(undefined, { text: '带附件的任务' });
     });
-    expect(botComposerQueues.get(queueKey)?.[0]?.mode).toBe('chat');
-    expect(notifyComposer).toHaveBeenCalled();
+    expect(botComposerQueues.get(queueKey)?.[0]?.mode).toBe('overnight');
+    expect(botComposerQueues.get(queueKey)?.[0]?.attachments).toHaveLength(1);
+    expect(notifyComposer).not.toHaveBeenCalled();
     expect(result.current.mode).toBe('chat');
   });
 });

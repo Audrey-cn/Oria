@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type {
   BotBackendMode,
   BotTaskEvent,
@@ -261,7 +262,10 @@ export function BotTaskDeliveryCard({
         </button>
       </footer>
       <details className="bot-task-details">
-        <summary>{technical.summary[language]}</summary>
+        <summary>
+          <span>{technical.summary[language]}</span>
+          <ChevronDown size={12} className="bot-task-details-chevron" aria-hidden="true" />
+        </summary>
         {delivery && (
           <p
             className="bot-task-meta"

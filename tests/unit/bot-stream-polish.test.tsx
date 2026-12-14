@@ -563,6 +563,131 @@ describe('conversation calendar and time grouping', () => {
       else Reflect.deleteProperty(navigator, 'clipboard');
     }
   });
+
+  it('places the forward action inside the hover footer alongside copy and omits bare text buttons', () => {
+    const onShareMaterial = vi.fn();
+    const c = controller('alpha');
+    c.thread.messages = [
+      {
+        id: '1',
+        role: 'assistant',
+        text: '第一段结论。\n第二段细节。',
+        timestamp: stamp(30, '14:00'),
+      },
+    ];
+    const { container } = render(
+      <BotConversationPane language="zh" controller={c} onShareMaterial={onShareMaterial} />
+    );
+    expect(container.querySelector('.bot-material-share')).toBeNull();
+    const footer = container.querySelector('.bot-turn-footer') as HTMLElement;
+    const forwardButton = within(footer).getByRole('button', { name: '转发给伙伴' });
+    fireEvent.click(forwardButton);
+    expect(onShareMaterial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'bot',
+        entityId: 'alpha',
+        originalText: '第一段结论。\n第二段细节。',
+      })
+    );
+  });
+
+  it('renders received forwarded material as a quote card with optional note instead of raw receipt text', () => {
+    const c = controller('alpha');
+    const packet = `[Oria material handoff]\nUse the excerpt as supplied material and follow the user's note.\n${JSON.stringify(
+      {
+        receipt: 'uuid-hidden-999',
+        source: { kind: 'bot', conversation: 'c1', message: 'm1', title: '侦察员' },
+        excerpt: '这是一段被转发的调研摘要。',
+        note: '帮你转过来了，参考这段写初稿',
+      }
+    )}`;
+    c.thread.messages = [{ id: 'u1', role: 'user', text: packet, timestamp: stamp(30, '14:05') }];
+    const { container } = render(<BotConversationPane language="zh" controller={c} />);
+    const card = container.querySelector('[data-bot-forwarded-message]') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain('帮你转过来了，参考这段写初稿');
+    expect(card.textContent).toContain('转发自 侦察员');
+    expect(card.textContent).toContain('这是一段被转发的调研摘要。');
+    expect(card.textContent).not.toContain('uuid-hidden-999');
+  });
+
+  it('places group member forward and copy actions inside the hover footer too', () => {
+    const onShareMaterial = vi.fn();
+    const c = groupController({
+      events: [event('message.member', { member_id: 'ada', text: '群里的调研结论。' }, 1)],
+    });
+    const { container } = render(
+      <BotGroupConversationPane language="zh" controller={c} onShareMaterial={onShareMaterial} />
+    );
+    expect(container.querySelector('.bot-material-share')).toBeNull();
+    const footer = container.querySelector('.bot-group-turn .bot-turn-footer') as HTMLElement;
+    expect(footer).toBeTruthy();
+    expect(within(footer).getByRole('button', { name: '复制' })).toBeTruthy();
+    fireEvent.click(within(footer).getByRole('button', { name: '转发给伙伴' }));
+    expect(onShareMaterial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'group',
+        messageId: 'e1',
+        originalText: '群里的调研结论。',
+      })
+    );
+  });
+
+  it('opens a right-click context menu on direct and group bubbles to copy, forward, or delete', () => {
+    const onShareMaterial = vi.fn();
+    const deleteMessage = vi.fn();
+    const c = controller('alpha');
+    c.deleteMessage = deleteMessage;
+    c.thread.messages = [
+      {
+        id: 'm1',
+        role: 'assistant',
+        text: '第一段调研结论。第二段详细说明。',
+        timestamp: stamp(30, '14:10'),
+      },
+    ];
+    const { container, unmount } = render(
+      <BotConversationPane language="zh" controller={c} onShareMaterial={onShareMaterial} />
+    );
+    const turn = container.querySelector('.bot-turn--assistant') as HTMLElement;
+    fireEvent.contextMenu(turn, { clientX: 240, clientY: 180 });
+    const menu = document.querySelector('[data-bot-message-context-menu]') as HTMLElement;
+    expect(menu).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: '复制' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: '删除消息' })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '转发给伙伴' }));
+    expect(onShareMaterial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'bot',
+        entityId: 'alpha',
+        originalText: '第一段调研结论。第二段详细说明。',
+      })
+    );
+    expect(document.querySelector('[data-bot-message-context-menu]')).toBeNull();
+    unmount();
+
+    const onGroupForward = vi.fn();
+    const g = groupController({
+      events: [event('message.member', { member_id: 'ada', text: '群成员结论。' }, 1)],
+    });
+    const groupRender = render(
+      <BotGroupConversationPane language="zh" controller={g} onShareMaterial={onGroupForward} />
+    );
+    const groupBubble = groupRender.container.querySelector(
+      '.bot-group-member-message'
+    ) as HTMLElement;
+    fireEvent.contextMenu(groupBubble, { clientX: 200, clientY: 220 });
+    const groupMenu = document.querySelector('[data-bot-message-context-menu]') as HTMLElement;
+    expect(groupMenu).toBeTruthy();
+    fireEvent.click(within(groupMenu).getByRole('menuitem', { name: '转发给伙伴' }));
+    expect(onGroupForward).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'group',
+        messageId: 'e1',
+        originalText: '群成员结论。',
+      })
+    );
+  });
 });
 
 // These checks exercise the rich stream API used by both panes while keeping legacy orb states valid.

@@ -506,7 +506,7 @@ export function useBotShell(
           id: botProfileKey(profile),
           profile,
           kind: 'direct',
-          displayName: profile ?? 'Default',
+          displayName: profile ?? 'Oria',
           subtitle: '',
           updatedAt: null,
           running: false,
@@ -1294,13 +1294,24 @@ export function useBotShell(
       if (!card) return Promise.resolve(false);
       const backend = readBotBackendConfig(card.profile);
       if (backend.engine !== 'oriaCore') return Promise.resolve(false);
+      const activeId = activeRef.current[card.id];
+      const sessionId =
+        activeId && activeId !== cliThreadKey(card.id)
+          ? activeId
+          : (card.sessionId ??
+            selectBotThread(
+              sessionsRef.current,
+              card.profile,
+              false,
+              !!chatEditsRef.current.archives[card.id]?.length
+            )?.sessionId);
       return sendToBot(
         {
           key: card.id,
           profile: card.profile,
           direct: true,
           backend,
-          sessionId: activeRef.current[card.id] ?? card.sessionId,
+          sessionId,
         },
         text,
         [],

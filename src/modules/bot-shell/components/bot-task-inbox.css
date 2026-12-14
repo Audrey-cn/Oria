@@ -228,10 +228,28 @@
 }
 
 .bot-task-details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   width: fit-content;
+  list-style: none;
   border-radius: var(--oria-card-radius-control);
   color: var(--oria-text-secondary);
   cursor: pointer;
+}
+
+.bot-task-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.bot-task-details-chevron {
+  flex: none;
+  color: var(--oria-text-muted);
+  transition: transform 180ms ease;
+}
+
+.bot-task-details[open] > summary .bot-task-details-chevron {
+  transform: rotate(180deg);
 }
 
 .bot-task-details summary:focus-visible {
@@ -241,6 +259,58 @@
 
 .bot-task-details .bot-task-meta {
   margin-top: 6px;
+}
+
+/* Compact supervision rows inside the narrow right sidebar drawer. */
+.bot-task-sidebar-row {
+  gap: 5px;
+  padding: 9px 10px;
+  box-shadow: none;
+}
+
+.bot-task-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bot-task-sidebar-title {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--oria-text-primary);
+}
+
+.bot-task-sidebar-head .bot-task-badge {
+  flex: none;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.bot-task-sidebar-meta {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--oria-text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.bot-task-sidebar-actions {
+  margin-top: 2px;
+}
+
+.bot-task-sidebar-actions button {
+  padding: 2px 8px;
+  font-size: 11.5px;
 }
 
 .bot-task-artifacts {

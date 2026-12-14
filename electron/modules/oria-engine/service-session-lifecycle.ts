@@ -161,12 +161,22 @@ export function createOriaCoreSessionLifecycle({
     ownerId: number,
     sessionId: string,
     waiters: ReadonlyMap<number, number>,
-    repairingGap: boolean
+    repairingGap: boolean,
+    expectedProfile?: string | null
   ) => {
     const replacesLiveSession = liveSessionTargets.has(sessionId);
     const listedTarget =
       liveSessionTargets.get(sessionId) ?? listedSessionTarget(ownerId, sessionId);
-    const profile = listedTarget?.profile ?? sessionProfiles.get(sessionId) ?? null;
+    const profile =
+      listedTarget?.profile ??
+      sessionProfiles.get(sessionId) ??
+      (expectedProfile !== undefined ? expectedProfile : null);
+    if (
+      expectedProfile !== undefined &&
+      runtimeProfile(profile) !== runtimeProfile(expectedProfile)
+    ) {
+      throw new Error('Oria session profile does not match expected owner profile');
+    }
     const storedSessionId =
       listedTarget?.storedSessionId ?? createdPublicToStoredSession.get(sessionId) ?? sessionId;
     const resumedTarget = { profile, storedSessionId };
@@ -381,7 +391,8 @@ export function createOriaCoreSessionLifecycle({
     ownerId: number,
     sessionId: string,
     generation = ownerGeneration(ownerId),
-    repairingGap = false
+    repairingGap = false,
+    expectedProfile?: string | null
   ) => {
     requireOwnerGeneration(ownerId, generation);
     const connection = connectionGeneration;
@@ -391,7 +402,7 @@ export function createOriaCoreSessionLifecycle({
     } else {
       const waiters = new Map([[ownerId, generation]]);
       operation = {
-        promise: performSessionResume(ownerId, sessionId, waiters, repairingGap),
+        promise: performSessionResume(ownerId, sessionId, waiters, repairingGap, expectedProfile),
         waiters,
       };
       sessionResumeOperations.set(sessionId, operation);
@@ -808,19 +819,27 @@ export function createOriaCoreSessionLifecycle({
       };
     },
 
-    async activateSession(ownerId, sessionId) {
+    async activateSession(ownerId, sessionId, options) {
+      const expectedProfile = options?.expectedProfile;
       const generation = ownerGeneration(ownerId);
       const ownedPublicSessionId = createdStoredToPublicSession.get(sessionId) ?? sessionId;
       const release = releaseSessionOperations.get(ownedPublicSessionId);
       if (!owners.get(ownedPublicSessionId)?.size && release) await release;
       requireOwnerGeneration(ownerId, generation);
       if (sessionResumeOperations.has(ownedPublicSessionId)) {
-        return resumeSession(ownerId, ownedPublicSessionId, generation);
+        return resumeSession(ownerId, ownedPublicSessionId, generation, false, expectedProfile);
       }
       if (owners.get(ownedPublicSessionId)?.size) {
         const connection = connectionGeneration;
         const liveTarget = liveSessionTargets.get(ownedPublicSessionId);
         const selected = listedSessionTarget(ownerId, sessionId);
+        if (
+          liveTarget &&
+          expectedProfile !== undefined &&
+          runtimeProfile(liveTarget.profile) !== runtimeProfile(expectedProfile)
+        ) {
+          throw new Error('Oria session profile does not match expected owner profile');
+        }
         if (
           liveTarget &&
           selected &&
@@ -844,7 +863,7 @@ export function createOriaCoreSessionLifecycle({
         addOwner(ownedPublicSessionId, ownerId);
         return;
       }
-      return resumeSession(ownerId, sessionId, generation);
+      return resumeSession(ownerId, sessionId, generation, false, expectedProfile);
     },
   };
   return {

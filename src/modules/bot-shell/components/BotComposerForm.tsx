@@ -14,15 +14,13 @@ import {
   ArrowUp,
   AudioLines,
   Folder,
-  MessageSquare,
   Mic,
-  Moon,
   Paperclip,
+  Pause,
+  Play,
   Plus,
   Square,
-  Timer,
   X,
-  type LucideIcon,
 } from 'lucide-react';
 import { useAppStore } from '../../../stores/useAppStore';
 import { canonicalWorkspaceRoot } from '../../../shared/utils/canonicalWorkspaceRoot';
@@ -38,7 +36,8 @@ import {
 import { OriaThinkingMascot } from '@/shared/ui/OriaThinkingMascot';
 import { ImageLightbox, isImageFilenameOrMime } from '@/shared/ui/ComposerImagePreview';
 import { botStrings } from '../model/strings';
-import { suggestBotPromptTier, type BotComposerDispatchMode } from '../model/botPromptRouter';
+import { isLiveCustodyStatus } from '../model/botCustodyMode';
+import type { BotComposerDispatchMode } from '../model/botPromptRouter';
 import type { BotShellController } from '../hooks/useBotShell';
 import type { BotTasksController } from '../hooks/useBotTasks';
 import type { BotApprovalRequest, BotPendingPrompt } from '../model/botInteractiveCards';
@@ -134,6 +133,11 @@ export interface BotComposerFormProps {
   submittingTask: boolean;
   collecting: number;
   onSubmit: (event?: FormEvent, options?: { steer?: boolean }) => Promise<void> | void;
+  activeCustodyTask?: BotTaskRecord | null;
+  onSteerCustodyTask?: (text: string) => Promise<void>;
+  onPauseCustodyTask?: () => Promise<void>;
+  onResumeCustodyTask?: () => Promise<void>;
+  onCancelCustodyTask?: () => Promise<void>;
 }
 
 const BotImageAttachmentThumb = memo(function BotImageAttachmentThumb({
@@ -233,7 +237,7 @@ export function BotComposerForm({
   setDismissedReply,
   queueKey,
   queuedItems,
-  dispatchMode,
+  dispatchMode: _dispatchMode,
   setDispatchMode,
   draft,
   setDraft,
@@ -247,6 +251,11 @@ export function BotComposerForm({
   submittingTask,
   collecting,
   onSubmit,
+  activeCustodyTask = null,
+  onSteerCustodyTask,
+  onPauseCustodyTask,
+  onResumeCustodyTask,
+  onCancelCustodyTask,
 }: BotComposerFormProps) {
   const t = botStrings(language);
   const slashCompletion = useCompactSlashCompletion(
@@ -305,48 +314,24 @@ export function BotComposerForm({
   });
   const hasContent = Boolean(draft.trim() || attachments.length);
   const canSubmit = hasContent && !submittingTask && !composerDisabled && collecting === 0;
-  const modeSuggestion = suggestBotPromptTier(draft);
-  const hosted = dispatchMode !== 'chat';
-  const modeLabel =
-    dispatchMode === 'overnight'
-      ? language === 'zh'
-        ? '过夜'
-        : 'Overnight'
-      : dispatchMode === 'long-running'
-        ? language === 'zh'
-          ? '后台'
-          : 'Background'
-        : language === 'zh'
-          ? '聊天'
-          : 'Chat';
-  const chooseDispatchMode = (next: BotComposerDispatchMode) => {
-    if (next === dispatchMode) return;
-    if (next !== 'chat' && attachments.length) {
-      setComposerNotice(
-        language === 'zh'
-          ? `后台与过夜任务暂不支持附件。先移除 ${attachments.length} 个附件，或继续在这里聊天。`
-          : `Background and overnight tasks do not accept attachments. Remove ${attachments.length} first, or keep chatting here.`
-      );
-      return;
+  const custodyLive = isLiveCustodyStatus(activeCustodyTask?.status);
+  const custodyPaused = activeCustodyTask?.status === 'paused';
+  const [custodyActionBusy, setCustodyActionBusy] = useState(false);
+  const submitCustodySteer = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || !onSteerCustodyTask || custodyActionBusy) return;
+    setCustodyActionBusy(true);
+    const prevDraft = draft;
+    setDraft('');
+    try {
+      await onSteerCustodyTask(trimmed);
+    } catch {
+      setDraft((current) => current || prevDraft);
+    } finally {
+      setCustodyActionBusy(false);
     }
-    setTaskNotice(null);
-    setComposerNotice('');
-    setDispatchMode(next);
   };
-  const modeOptions: Array<{
-    key: BotComposerDispatchMode;
-    label: string;
-    Icon: LucideIcon;
-  }> = [
-    { key: 'chat', label: language === 'zh' ? '聊天' : 'Chat', Icon: MessageSquare },
-    {
-      key: 'long-running',
-      label: language === 'zh' ? '后台执行' : 'Run in background',
-      Icon: Timer,
-    },
-    { key: 'overnight', label: language === 'zh' ? '过夜' : 'Overnight', Icon: Moon },
-  ];
-  const showHandsFree = !hasContent && composerState === 'idle' && collecting === 0;
+  const showHandsFree = !hasContent && composerState === 'idle' && collecting === 0 && !custodyLive;
   const queueLabel = language === 'zh' ? '加入队列' : 'Queue';
   const steerLabel = language === 'zh' ? '调整方向' : 'Steer';
   const handsFreeStart = language === 'zh' ? '开始免手持语音输入' : 'Start hands-free voice';
@@ -359,6 +344,11 @@ export function BotComposerForm({
   return (
     <form
       onSubmit={(event) => {
+        if (custodyLive) {
+          event.preventDefault();
+          void submitCustodySteer();
+          return;
+        }
         void onSubmit(event);
       }}
       ref={stageComposerRef}
@@ -468,14 +458,6 @@ export function BotComposerForm({
           const openedFor = pickerGenerationRef.current;
           pickerGenerationRef.current = null;
           if (!files.length) return;
-          if (hosted) {
-            setComposerNotice(
-              language === 'zh'
-                ? '后台和过夜不支持附件。先切回「聊天」，再添加附件。'
-                : 'Background and overnight runs do not accept attachments. Switch back to Chat before adding one.'
-            );
-            return;
-          }
           if (openedFor === transferGenerationRef.current)
             addAttachments({ files, items: [] } as unknown as DataTransfer);
         }}
@@ -635,9 +617,7 @@ export function BotComposerForm({
           writeBotQueues(state);
           setDraft(message.text);
           setAttachments([...(message.attachments ?? [])]);
-          // Attachments cannot ride a hosted task, so editing one back into the
-          // composer must not restore a background choice for it.
-          setDispatchMode(message.attachments?.length ? 'chat' : (message.mode ?? 'chat'));
+          setDispatchMode(message.mode ?? 'chat');
           composerInputRef.current?.focus();
         }}
         onRemove={(id) => writeBotQueues(removeQueuedBotMessage(readBotQueues(), queueKey, id))}
@@ -650,81 +630,55 @@ export function BotComposerForm({
         enabled={rewriteEnabled}
         showPending
       />
-      <div
-        className="bot-dispatch-mode"
-        role="group"
-        aria-label={language === 'zh' ? '发送方式' : 'Send as'}
-        data-bot-dispatch-mode-group
-        data-mode={dispatchMode}
-      >
-        <div className="flex flex-wrap items-center gap-1">
-          {modeOptions.map(({ key, label, Icon }) => {
-            const selected = key === dispatchMode;
-            return (
-              <button
-                key={key}
-                type="button"
-                data-bot-dispatch-mode={key}
-                aria-pressed={selected}
-                disabled={submittingTask}
-                onClick={() => chooseDispatchMode(key)}
-                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] transition-colors ${
-                  selected
-                    ? 'border-border-subtle bg-control-hover text-text-100'
-                    : 'border-border-subtle text-text-300 hover:bg-control-hover'
-                } disabled:opacity-50`}
-              >
-                <Icon size={12} strokeWidth={1.75} aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-          {hosted && (
-            <span className="text-[11px] text-text-400" data-bot-dispatch-hint>
-              {language === 'zh'
-                ? `${botDisplayName} 会在${modeLabel === '过夜' ? '过夜' : '后台'}执行，完成后到右侧栏「任务」查看结果。`
-                : `${botDisplayName} runs this ${modeLabel.toLowerCase()}; collect the result under Tasks.`}
-            </span>
-          )}
-        </div>
-        {attachments.length > 0 && (
-          <p className="mt-1 text-[11px] text-text-400" data-bot-dispatch-attachment-hint>
+      {custodyPaused && (
+        <div className="bot-custody-paused-bar" role="status" data-custody-paused-bar>
+          <span>
             {language === 'zh'
-              ? '附件只在聊天中发送；要交给后台或过夜，请先移除附件。'
-              : 'Attachments only go with chat; remove them before choosing background or overnight.'}
-          </p>
-        )}
-        {!hosted && modeSuggestion && !attachments.length && (
-          <div
-            className="mt-1 flex items-center gap-2 text-[11px] text-text-400"
-            role="status"
-            data-bot-dispatch-suggestion
-          >
-            <span>
-              {language === 'zh'
-                ? `这条内容适合交给 ${botDisplayName} 在${modeSuggestion.tier === 'overnight' ? '过夜' : '后台'}执行，结果到右侧栏「任务」查看。`
-                : `This looks like something ${botDisplayName} can run ${modeSuggestion.tier === 'overnight' ? 'overnight' : 'in the background'}; collect the result under Tasks.`}
-            </span>
-            <button
-              type="button"
-              data-bot-dispatch-suggestion-accept
-              onClick={() => chooseDispatchMode(modeSuggestion.tier)}
-              className="rounded-full border border-border-subtle px-2 py-0.5 text-[11px] text-text-200 hover:bg-control-hover"
-            >
-              {modeSuggestion.tier === 'overnight'
-                ? language === 'zh'
-                  ? '设为过夜'
-                  : 'Use overnight'
-                : language === 'zh'
-                  ? '交给后台'
-                  : 'Use background'}
-            </button>
+              ? '托管已暂停，当前可正常对话，随时可恢复'
+              : 'Custody paused. Chat normally or resume anytime.'}
+          </span>
+          <div className="bot-custody-paused-bar-actions">
+            {onCancelCustodyTask && (
+              <button
+                type="button"
+                disabled={custodyActionBusy}
+                onClick={async () => {
+                  setCustodyActionBusy(true);
+                  try {
+                    await onCancelCustodyTask();
+                  } finally {
+                    setCustodyActionBusy(false);
+                  }
+                }}
+              >
+                {language === 'zh' ? '结束托管' : 'End custody'}
+              </button>
+            )}
+            {onResumeCustodyTask && (
+              <button
+                type="button"
+                className="bot-custody-resume-btn"
+                disabled={custodyActionBusy}
+                onClick={async () => {
+                  setCustodyActionBusy(true);
+                  try {
+                    await onResumeCustodyTask();
+                  } finally {
+                    setCustodyActionBusy(false);
+                  }
+                }}
+              >
+                <Play size={11} aria-hidden="true" />
+                {language === 'zh' ? '继续托管' : 'Resume'}
+              </button>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
       <div
         className="bot-composer"
         data-multiline={draft.includes('\n') || composerMultiline}
+        data-custody-live={custodyLive || undefined}
         style={{ position: 'relative' }}
       >
         <CompactSlashCommandMenu {...slashCompletion} language={language} />
@@ -733,16 +687,8 @@ export function BotComposerForm({
           aria-label={t.attachFiles}
           title={t.attachFiles}
           className="bot-composer-action bot-composer-attach"
-          disabled={draftDisabled}
+          disabled={draftDisabled || custodyLive}
           onClick={() => {
-            if (hosted) {
-              setComposerNotice(
-                language === 'zh'
-                  ? '后台和过夜不支持附件。先切回「聊天」，再添加附件。'
-                  : 'Background and overnight runs do not accept attachments. Switch back to Chat before adding one.'
-              );
-              return;
-            }
             if (cliBacked) setAttachmentError(cliAttachmentHint);
             else {
               pickerGenerationRef.current = transferGenerationRef.current;
@@ -757,9 +703,13 @@ export function BotComposerForm({
           {...slashCompletion.inputProps}
           aria-label={t.message}
           placeholder={
-            stageCanvasOpen
-              ? botStageComposerPlaceholder(canvasTitle, language)
-              : `${t.message} ${botDisplayName}…`
+            custodyLive
+              ? language === 'zh'
+                ? '托管中：输入补充要求将实时纠偏，不会中断任务…'
+                : 'In custody: type guidance to steer without interrupting…'
+              : stageCanvasOpen
+                ? botStageComposerPlaceholder(canvasTitle, language)
+                : `${t.message} ${botDisplayName}…`
           }
           rows={1}
           value={draft}
@@ -817,7 +767,11 @@ export function BotComposerForm({
             }
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
-              void onSubmit(undefined, { steer: event.metaKey || event.ctrlKey });
+              if (custodyLive) {
+                void submitCustodySteer();
+              } else {
+                void onSubmit(undefined, { steer: event.metaKey || event.ctrlKey });
+              }
             }
           }}
         />
@@ -848,74 +802,129 @@ export function BotComposerForm({
         >
           <Mic size={16} aria-hidden="true" />
         </button>
-        {responding && hasContent && (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <button
-              type="submit"
-              disabled={
-                !canSubmit ||
-                voice.listening ||
-                voice.finishing ||
-                queuedItems.length >= BOT_QUEUE_LIMIT - Number(queueDispatching.has(queueKey))
-              }
-              aria-keyshortcuts="Enter"
-              title={`${queueLabel} (Enter)`}
-              onMouseDown={(event) => event.preventDefault()}
-              className="h-8 rounded-full px-2 text-xs text-text-200 hover:bg-control-hover disabled:opacity-50"
-            >
-              {queueLabel}
-            </button>
-            <button
-              type="button"
-              disabled={!canSubmit || voice.listening || voice.finishing}
-              aria-keyshortcuts="Meta+Enter Control+Enter"
-              title={`${steerLabel} (⌘/Ctrl+Enter)`}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void onSubmit(undefined, { steer: true })}
-              className="h-8 rounded-full px-2 text-xs text-text-200 hover:bg-control-hover disabled:opacity-50"
-            >
-              {steerLabel}
-            </button>
+        {custodyLive ? (
+          <div className="bot-custody-composer-controls" data-custody-composer-controls>
+            {draft.trim() && onSteerCustodyTask && (
+              <button
+                type="submit"
+                disabled={custodyActionBusy}
+                onMouseDown={(event) => event.preventDefault()}
+                className="bot-custody-composer-control bot-custody-composer-control--steer"
+              >
+                {language === 'zh' ? '纠偏' : 'Steer'}
+              </button>
+            )}
+            {onPauseCustodyTask && (
+              <button
+                type="button"
+                disabled={custodyActionBusy}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={async () => {
+                  setCustodyActionBusy(true);
+                  try {
+                    await onPauseCustodyTask();
+                  } finally {
+                    setCustodyActionBusy(false);
+                  }
+                }}
+                className="bot-custody-composer-control"
+              >
+                <Pause size={12} aria-hidden="true" />
+                {language === 'zh' ? '暂停' : 'Pause'}
+              </button>
+            )}
+            {onCancelCustodyTask && (
+              <button
+                type="button"
+                disabled={custodyActionBusy}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={async () => {
+                  setCustodyActionBusy(true);
+                  try {
+                    await onCancelCustodyTask();
+                  } finally {
+                    setCustodyActionBusy(false);
+                  }
+                }}
+                className="bot-custody-composer-control"
+              >
+                <Square size={11} aria-hidden="true" />
+                {language === 'zh' ? '终止' : 'Stop'}
+              </button>
+            )}
           </div>
-        )}
-        {responding ? (
-          <button
-            type="button"
-            aria-label={t.stop}
-            title={t.stop}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              void c.stopTurn();
-            }}
-            disabled={!c.activeSessionId}
-            className="bot-send bot-send--stop"
-          >
-            <Square size={13} fill="currentColor" aria-hidden="true" />
-          </button>
-        ) : showHandsFree ? (
-          <button
-            type="button"
-            aria-label={handsFreeLabel}
-            title={handsFreeLabel}
-            aria-pressed={voice.listening}
-            disabled={draftDisabled || submittingTask || voice.finishing}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => void voice.toggle({ handsFree: true })}
-            className="bot-send bot-send--voice"
-          >
-            <AudioLines size={17} aria-hidden="true" />
-          </button>
         ) : (
-          <button
-            type="submit"
-            aria-label={t.send}
-            title={t.send}
-            disabled={!canSubmit}
-            onMouseDown={(event) => event.preventDefault()}
-            className="bot-send"
-          >
-            <ArrowUp size={17} aria-hidden="true" />
-          </button>
+          <>
+            {responding && hasContent && (
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="submit"
+                  disabled={
+                    !canSubmit ||
+                    voice.listening ||
+                    voice.finishing ||
+                    queuedItems.length >= BOT_QUEUE_LIMIT - Number(queueDispatching.has(queueKey))
+                  }
+                  aria-keyshortcuts="Enter"
+                  title={`${queueLabel} (Enter)`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  className="h-8 rounded-full px-2 text-xs text-text-200 hover:bg-control-hover disabled:opacity-50"
+                >
+                  {queueLabel}
+                </button>
+                <button
+                  type="button"
+                  disabled={!canSubmit || voice.listening || voice.finishing}
+                  aria-keyshortcuts="Meta+Enter Control+Enter"
+                  title={`${steerLabel} (⌘/Ctrl+Enter)`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void onSubmit(undefined, { steer: true })}
+                  className="h-8 rounded-full px-2 text-xs text-text-200 hover:bg-control-hover disabled:opacity-50"
+                >
+                  {steerLabel}
+                </button>
+              </div>
+            )}
+            {responding ? (
+              <button
+                type="button"
+                aria-label={t.stop}
+                title={t.stop}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  void c.stopTurn();
+                }}
+                disabled={!c.activeSessionId}
+                className="bot-send bot-send--stop"
+              >
+                <Square size={13} fill="currentColor" aria-hidden="true" />
+              </button>
+            ) : showHandsFree ? (
+              <button
+                type="button"
+                aria-label={handsFreeLabel}
+                title={handsFreeLabel}
+                aria-pressed={voice.listening}
+                disabled={draftDisabled || submittingTask || voice.finishing}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void voice.toggle({ handsFree: true })}
+                className="bot-send bot-send--voice"
+              >
+                <AudioLines size={17} aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                aria-label={t.send}
+                title={t.send}
+                disabled={!canSubmit}
+                onMouseDown={(event) => event.preventDefault()}
+                className="bot-send"
+              >
+                <ArrowUp size={17} aria-hidden="true" />
+              </button>
+            )}
+          </>
         )}
       </div>
     </form>

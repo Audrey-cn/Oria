@@ -33,7 +33,7 @@ describe('Wave 26: Chief Oria Name, Light/Dark Tokens & Group Scheme 1 Timestamp
       ],
       sessions: [],
     });
-    expect(cards.find((c) => c.profile === null)).toBeDefined();
+    expect(cards.find((c) => c.profile === null)?.displayName).toBe('Oria');
   });
 
   it('defines Light and Dark semantic tokens for Character Studio and Group Scheme 1 timestamps', () => {

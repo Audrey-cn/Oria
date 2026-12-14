@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBotShell } from '../../src/modules/bot-shell';
 import { BotShell } from '../../src/modules/bot-shell/components/BotShell';
 import {
+  BotForwardToast,
   BotMaterialHandoff,
   materialHandoffCandidates,
   type BotMaterialDeliveryOutcome,
@@ -2078,8 +2079,7 @@ describe('standalone Bot Shell', () => {
       const rail = screen.getByRole('complementary', { name: 'Bots' });
       expect(getComputedStyle(rail).width).toBe('86px');
       expect(readBotPanelState().sidebarCollapsed).toBe(false);
-      const modes = screen.getByRole('group', { name: 'Send as' });
-      expect(getComputedStyle(modes).marginBottom).toBe('6px');
+      expect(screen.queryByRole('group', { name: 'Send as' })).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
       resize(640);
@@ -4240,12 +4240,13 @@ describe('standalone Bot Shell', () => {
     expect(drawer.queryByRole('alert')).toBeNull();
     expect(describeProfile).toHaveBeenCalledTimes(2);
   });
-  it('includes the Default profile when only listProfiles is available', async () => {
+  it('includes the Default profile as Oria when only listProfiles is available', async () => {
     delete api.getProfileCatalog;
     api.listSessions = vi.fn(async () => []);
     render(<BotShell language="en" onSwitchToWorkbench={vi.fn()} />);
-    await screen.findByRole('button', { name: 'Select Bot Default' });
-    choose('Default');
+    await screen.findByRole('button', { name: 'Select Bot Oria' });
+    choose('Oria');
+    expect(screen.getByRole('heading', { level: 2, name: 'Oria' })).toBeTruthy();
     send('Personal');
     await waitFor(() =>
       expect(api.submitPrompt).toHaveBeenCalledWith({
@@ -4499,7 +4500,7 @@ describe('material handoff availability and receipts', () => {
     { kind: 'group', id: 'group:prep', name: '筹备群', available: true },
   ];
 
-  it('keeps CLI-backed recipients visible but disabled with a plain-language reason', () => {
+  it('keeps CLI-backed recipients visible but disabled with a plain-language reason and renders a read-only preview card', () => {
     render(
       <BotMaterialHandoff
         source={source}
@@ -4509,10 +4510,13 @@ describe('material handoff availability and receipts', () => {
         onClose={vi.fn()}
       />
     );
-    const unavailable = screen.getByRole('option', { name: /纸飞机 · 暂不支持接收原文/ });
+    const unavailable = screen.getByRole('option', { name: /纸飞机.*暂不支持接收转发/ });
     expect(unavailable).toHaveProperty('disabled', true);
-    expect(screen.getByRole('option', { name: 'Beta' })).toHaveProperty('disabled', false);
-    expect(screen.getByRole('textbox')).toHaveProperty('value', source.originalText);
+    expect(screen.getByRole('option', { name: /Beta/ })).toHaveProperty('disabled', false);
+    const preview = document.querySelector('[data-bot-forward-preview]');
+    expect(preview?.textContent).toContain('第一段原文。');
+    expect(preview?.textContent).toContain('第二段原文。');
+    expect(screen.getByLabelText('转发附言')).toHaveProperty('value', '');
   });
 
   it('lists a CLI-backed Bot candidate without dropping it from the handoff choices', () => {
@@ -4540,6 +4544,7 @@ describe('material handoff availability and receipts', () => {
           kind: 'bot',
           id: 'profile:paper-plane',
           name: '纸飞机',
+          profile: 'paper-plane',
           available: false,
           unavailableReason: 'cli-backend',
         },
@@ -4550,7 +4555,7 @@ describe('material handoff availability and receipts', () => {
     }
   });
 
-  it('rechecks the backend when sending and reports a definite refusal without losing the excerpt', async () => {
+  it('rechecks the backend when sending and reports a definite refusal without losing the note or preview', async () => {
     const deliver = vi.fn(async (): Promise<BotMaterialDeliveryOutcome> => ({
       status: 'not-accepted',
       reason: 'unsupported',
@@ -4564,39 +4569,40 @@ describe('material handoff availability and receipts', () => {
         onClose={vi.fn()}
       />
     );
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'bot:profile:beta' } });
-    fireEvent.click(screen.getByRole('button', { name: '确认交接' }));
-    expect(await screen.findByText(/「Beta」暂不支持接收原文，无法交接/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /Beta/ }));
+    fireEvent.change(screen.getByLabelText('转发附言'), { target: { value: '请帮我核对' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByText(/Beta 暂不支持接收转发，未发送/)).toBeTruthy();
     expect(deliver).toHaveBeenCalledOnce();
-    expect(screen.getByRole('textbox')).toHaveProperty('value', source.originalText);
-    expect(screen.getByRole('combobox')).toHaveProperty('disabled', false);
-    expect(screen.queryByRole('button', { name: '查看对话' })).toBeNull();
+    expect(screen.getByLabelText('转发附言')).toHaveProperty('value', '请帮我核对');
+    expect(screen.getByRole('option', { name: /Beta/ })).toHaveProperty('disabled', false);
+    expect(screen.queryByRole('button', { name: '前往对话' })).toBeNull();
   });
 
-  it('does not send twice while the first submission is still pending', async () => {
+  it('does not send twice while the first submission is still pending and auto-closes via onAccepted', async () => {
     const pending = Promise.withResolvers<BotMaterialDeliveryOutcome>();
     const deliver = vi.fn(() => pending.promise);
+    const onAccepted = vi.fn();
     render(
       <BotMaterialHandoff
         source={source}
         targets={targets}
         language="zh"
         onDeliver={deliver}
-        onOpenConversation={vi.fn()}
+        onAccepted={onAccepted}
         onClose={vi.fn()}
       />
     );
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'bot:profile:beta' } });
-    const submit = screen.getByRole('button', { name: '确认交接' });
+    fireEvent.click(screen.getByRole('option', { name: /Beta/ }));
+    const submit = screen.getByRole('button', { name: '发送' });
     fireEvent.click(submit);
     fireEvent.click(submit);
     expect(deliver).toHaveBeenCalledOnce();
     await act(async () => pending.resolve({ status: 'accepted' }));
-    expect(await screen.findByText(/已提交给「Beta」，等对方接收/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '查看对话' })).toBeTruthy();
+    expect(onAccepted).toHaveBeenCalledWith(targets[0]);
   });
 
-  it('retries an unconfirmed handoff with the original receipt and opens the recipient on demand', async () => {
+  it('retries an unconfirmed handoff with the original receipt silently without exposing receipt UI', async () => {
     let attempts = 0;
     const deliver = vi.fn(
       async (
@@ -4617,14 +4623,18 @@ describe('material handoff availability and receipts', () => {
         onClose={vi.fn()}
       />
     );
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'bot:profile:beta' } });
-    fireEvent.click(screen.getByRole('button', { name: '确认交接' }));
-    expect(await screen.findByText(/没收到交接确认/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /Beta/ }));
+    fireEvent.change(screen.getByLabelText('转发附言'), { target: { value: '顺便看下第二段' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByText(/未收到送达确认/)).toBeTruthy();
+    expect(screen.queryByText(/回执编号/)).toBeNull();
     const firstReceipt = deliver.mock.calls[0][2];
-    fireEvent.click(screen.getByRole('button', { name: '按原编号重试' }));
+    expect(deliver.mock.calls[0][1]).toContain('顺便看下第二段');
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
     expect(deliver.mock.calls[1][2]).toBe(firstReceipt);
-    fireEvent.click(await screen.findByRole('button', { name: '查看对话' }));
+    expect(screen.queryByText(/回执编号/)).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: '前往对话' }));
     expect(open).toHaveBeenCalledWith(targets[0]);
   });
 
@@ -4644,6 +4654,81 @@ describe('material handoff availability and receipts', () => {
       expect(api.submitPrompt).not.toHaveBeenCalled();
     } finally {
       localStorage.removeItem('new-cc-bot-backend:v1');
+    }
+  });
+
+  it('delivers a forward into an unselected recipient Bot’s existing session instead of creating a duplicate session', async () => {
+    const { result } = renderHook(() => useBotShell('zh'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await result.current.sendHandoff?.('profile:beta', '转发内容', 'receipt-existing');
+    });
+    expect(accepted).toBe(true);
+    expect(api.createSession).not.toHaveBeenCalled();
+    expect(api.submitPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'b',
+        submissionId: 'receipt-existing',
+      })
+    );
+  });
+
+  it('submits on Enter and preserves newline on Shift+Enter in the multiline note composer', async () => {
+    const deliver = vi.fn(async (): Promise<BotMaterialDeliveryOutcome> => ({
+      status: 'accepted',
+    }));
+    const onAccepted = vi.fn();
+    render(
+      <BotMaterialHandoff
+        source={source}
+        targets={targets}
+        language="zh"
+        onDeliver={deliver}
+        onAccepted={onAccepted}
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('option', { name: /Beta/ }));
+    const note = screen.getByLabelText('转发附言');
+    fireEvent.change(note, { target: { value: '第一行说明' } });
+    fireEvent.keyDown(note, { key: 'Enter', shiftKey: true });
+    expect(deliver).not.toHaveBeenCalled();
+    fireEvent.keyDown(note, { key: 'Enter', shiftKey: false });
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(targets[0]));
+    expect(deliver).toHaveBeenCalledOnce();
+  });
+
+  it('opens the forwarded conversation from the floating toast and auto-dismisses when idle', () => {
+    vi.useFakeTimers();
+    try {
+      const open = vi.fn();
+      const dismiss = vi.fn();
+      render(
+        <BotForwardToast
+          target={targets[0]}
+          language="zh"
+          duration={2000}
+          onOpenConversation={open}
+          onDismiss={dismiss}
+        />
+      );
+      const toast = document.querySelector('[data-bot-forward-toast]') as HTMLElement;
+      expect(toast.textContent).toContain('已转发给 Beta');
+      fireEvent.mouseEnter(toast);
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(dismiss).not.toHaveBeenCalled();
+      fireEvent.click(within(toast).getByRole('button', { name: '前往对话' }));
+      expect(open).toHaveBeenCalledWith(targets[0]);
+      fireEvent.mouseLeave(toast);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(dismiss).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -503,18 +503,173 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
       cancel: async () => ({ ok: false }),
       onEvent: () => () => undefined,
     },
-    botTaskLedger: {
-      create: unavailableBotTask,
-      list: async () => [],
-      get: async () => undefined,
-      events: async () => [],
-      cancel: unavailableBotTask,
-      pause: unavailableBotTask,
-      resume: unavailableBotTask,
-      resolveApproval: unavailableBotTask,
-      acknowledge: unavailableBotTask,
-      onChanged: () => () => undefined,
-    },
+    botTaskLedger: (() => {
+      const mockTasks = new Map<
+        string,
+        import('../../../electron/modules/bot-task-ledger/types').BotTaskRecord
+      >();
+      const mockListeners = new Set<
+        (
+          change: import('../../../electron/modules/bot-task-ledger/types').BotTaskLedgerChange
+        ) => void
+      >();
+      let taskSeq = 0;
+      const emitChange = (
+        type: import('../../../electron/modules/bot-task-ledger/types').BotTaskEventType,
+        task: import('../../../electron/modules/bot-task-ledger/types').BotTaskRecord,
+        data?: Record<string, unknown>
+      ) => {
+        const at = Date.now();
+        const next: import('../../../electron/modules/bot-task-ledger/types').BotTaskRecord = {
+          ...task,
+          eventSeq: task.eventSeq + 1,
+          updatedAt: at,
+        };
+        mockTasks.set(next.id, next);
+        const event: import('../../../electron/modules/bot-task-ledger/types').BotTaskEvent = {
+          seq: next.eventSeq,
+          taskId: next.id,
+          type,
+          at,
+          status: next.status,
+          ...(data ? { data } : {}),
+        };
+        mockListeners.forEach((listener) => listener({ event, task: next }));
+        return next;
+      };
+      return {
+        create: async (input) => {
+          const now = Date.now();
+          const id = `mock-task-${++taskSeq}`;
+          const tier = input.tier ?? (input.overnight ? 'overnight' : 'long-running');
+          const task: import('../../../electron/modules/bot-task-ledger/types').BotTaskRecord = {
+            id,
+            botId: input.botId,
+            ...(input.groupId ? { groupId: input.groupId } : {}),
+            sessionId: input.sessionId || 'mock-session-custody',
+            cwd: input.cwd || '/Users/dev/Oria',
+            title: input.title?.trim() || input.prompt.trim().split('\n')[0].slice(0, 80),
+            prompt: input.prompt,
+            tier,
+            backend: input.backend,
+            status: 'running',
+            budget: {
+              maxDurationMs:
+                input.budget?.maxDurationMs ??
+                (tier === 'overnight' ? 12 * 3600_000 : 6 * 3600_000),
+              maxRetries: input.budget?.maxRetries ?? (tier === 'overnight' ? 8 : 5),
+              checkpointIntervalMs: input.budget?.checkpointIntervalMs ?? 300_000,
+            },
+            createdAt: now,
+            startedAt: now,
+            updatedAt: now,
+            retryCount: 0,
+            checkpoint: {
+              phase: 1,
+              summary: '正在分析目标上下文并规划执行步骤',
+              attemptedPaths: [],
+              updatedAt: now,
+            },
+            approvals: [],
+            tokenUsage: { input: 0, output: 0, total: 0 },
+            eventSeq: 0,
+            ...(input.metadata ? { metadata: input.metadata } : {}),
+          };
+          return emitChange('task.created', task);
+        },
+        overview: async () => ({ tasks: [...mockTasks.values()], recoveryBackupPath: null }),
+        list: async () => [...mockTasks.values()],
+        get: async (taskId) => mockTasks.get(taskId),
+        events: async () => [],
+        pause: async (taskId, reason) => {
+          const current = mockTasks.get(taskId);
+          if (!current) throw new Error('Task not found');
+          return emitChange(
+            'task.transitioned',
+            { ...current, status: 'paused', resumeReason: 'user_paused' },
+            { reason }
+          );
+        },
+        resume: async (taskId) => {
+          const current = mockTasks.get(taskId);
+          if (!current) throw new Error('Task not found');
+          return emitChange('task.transitioned', { ...current, status: 'running' });
+        },
+        steer: async (taskId, text) => {
+          const current = mockTasks.get(taskId);
+          if (!current) throw new Error('Task not found');
+          const resumeHint = current.resumeHint ? `${current.resumeHint}\n${text}` : text;
+          const updated = emitChange('task.steered', { ...current, resumeHint }, { text });
+          return { task: updated, deliveredLive: current.status === 'running' };
+        },
+        cancel: async (taskId, reason) => {
+          const current = mockTasks.get(taskId);
+          if (!current) throw new Error('Task not found');
+          const finishedAt = Date.now();
+          const baseDir = (current.cwd || '/Users/dev/Oria').replace(/\/+$/, '');
+          return emitChange(
+            'task.delivered',
+            {
+              ...current,
+              status: reason === '__mock_complete__' ? 'completed' : 'cancelled',
+              finishedAt,
+              delivery: {
+                summary:
+                  reason === '__mock_complete__'
+                    ? '已完成全部接口测试排查与回归修复。\n\n- 修复了鉴权刷新竞态与空会话重连逻辑\n- 全量 68 条回归测试全部通过，零告警'
+                    : '任务已按你的指令提前停止，当前改动已保存在工作区。',
+                artifacts:
+                  reason === '__mock_complete__'
+                    ? [
+                        `${baseDir}/src/auth/tokenRefresh.ts`,
+                        `${baseDir}/tests/unit/auth-refresh.test.ts`,
+                      ]
+                    : [],
+                tokenUsage: { input: 1240, output: 860, total: 2100 },
+                deliveredAt: finishedAt,
+                acknowledgedAt: null,
+                ...(reason === '__mock_complete__'
+                  ? {
+                      oracleCheck: {
+                        state: 'checked' as const,
+                        checkedAt: finishedAt,
+                      },
+                      oracleReceipt: {
+                        operationId: 'op-auth-verify',
+                        proposalId: null,
+                        runId: 'run-auth-1',
+                        digest: null,
+                        status: 'succeeded' as const,
+                        summary: '所有回归测试与构建校验均已通过',
+                        artifact: `${baseDir}/src/auth/tokenRefresh.ts`,
+                        verifiedAt: finishedAt,
+                      },
+                    }
+                  : {}),
+              },
+            },
+            { reason }
+          );
+        },
+        resolveApproval: async (taskId) => {
+          const current = mockTasks.get(taskId);
+          if (!current) throw new Error('Task not found');
+          return current;
+        },
+        acknowledge: async (taskId) => {
+          const current = mockTasks.get(taskId);
+          if (!current || !current.delivery) throw new Error('Task delivery not found');
+          return emitChange('task.acknowledged', {
+            ...current,
+            delivery: { ...current.delivery, acknowledgedAt: Date.now() },
+          });
+        },
+        onChanged: (callback) => {
+          mockListeners.add(callback);
+          return () => mockListeners.delete(callback);
+        },
+      };
+    })(),
     botGoals: {
       list: async () => [],
       save: unavailableBotTask,

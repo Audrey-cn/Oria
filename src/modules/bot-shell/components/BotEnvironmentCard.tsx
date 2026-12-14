@@ -469,14 +469,44 @@ export function useBotComputer(
 export function BotEnvironmentCardView({
   computer,
   language,
+  openSettingsToken = null,
+  onDeviceSettingsConsumed,
+  onDeviceModalSettled,
 }: {
   computer: BotComputer;
   language: BotLanguage;
+  openSettingsToken?: number | null;
+  onDeviceSettingsConsumed?: (token: number) => void;
+  onDeviceModalSettled?: (result: { saved: boolean; hostLabel?: string }) => void;
 }) {
   const { env, options, endpoint, screen, title, botRunning, settingsScope } = computer;
   const zh = language === 'zh';
   const [open, setOpen] = useState(false);
   const [modalView, setModalView] = useState<'settings' | 'auth'>('settings');
+  const handledSettingsTokenRef = useRef<number | null>(null);
+  const triggeredModalActiveRef = useRef(false);
+  const deviceSettingsConsumedRef = useRef(onDeviceSettingsConsumed);
+  deviceSettingsConsumedRef.current = onDeviceSettingsConsumed;
+  const deviceModalSettledRef = useRef(onDeviceModalSettled);
+  deviceModalSettledRef.current = onDeviceModalSettled;
+  useEffect(() => {
+    if (openSettingsToken === null || openSettingsToken === handledSettingsTokenRef.current) return;
+    handledSettingsTokenRef.current = openSettingsToken;
+    triggeredModalActiveRef.current = true;
+    env.clearFeedback();
+    setModalView('settings');
+    setOpen(true);
+    deviceSettingsConsumedRef.current?.(openSettingsToken);
+  }, [openSettingsToken, env]);
+  useEffect(
+    () => () => {
+      if (triggeredModalActiveRef.current) {
+        triggeredModalActiveRef.current = false;
+        deviceModalSettledRef.current?.({ saved: false });
+      }
+    },
+    []
+  );
   const [boundDevices, setBoundDevices] = useState<Map<string, BotSshConfigInput>>(() => new Map());
   useEffect(() => {
     if (!env.config.sshHost) return;
@@ -960,6 +990,10 @@ export function BotEnvironmentCardView({
           onClose={() => {
             modalDismissals.current++;
             setOpen(false);
+            if (triggeredModalActiveRef.current) {
+              triggeredModalActiveRef.current = false;
+              deviceModalSettledRef.current?.({ saved: false });
+            }
           }}
           onSignedIn={() => {
             setAuth(null);
@@ -984,6 +1018,13 @@ export function BotEnvironmentCardView({
               password,
             });
             if (!keepOpen) setOpen(false);
+            if (triggeredModalActiveRef.current) {
+              triggeredModalActiveRef.current = false;
+              deviceModalSettledRef.current?.({
+                saved: true,
+                hostLabel: config.deviceAlias?.trim() || config.sshHost,
+              });
+            }
           }}
         />
       )}

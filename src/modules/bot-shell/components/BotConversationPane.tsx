@@ -52,9 +52,25 @@ import {
   resolveBotMotionState,
 } from '../model/botMotion';
 import { botStrings } from '../model/strings';
+import {
+  custodyGuardLabel,
+  isLiveCustodyStatus,
+  selectActiveCustodyTask,
+  selectCustodyReportTask,
+  type CustodyLaunchDecision,
+  type CustodyLaunchReceipt,
+  type PendingCustodyLaunch,
+} from '../model/botCustodyMode';
+import { dismissBotGuidedOnboarding, isChiefBotCard } from '../model/botGuidedOnboarding';
 import type { BotInfoTab, BotLanguage } from '../model/types';
 import { BotComposerForm } from './BotComposerForm';
 import { BotConversationHeader } from './BotConversationHeader';
+import {
+  BotCustodyLaunchCard,
+  BotCustodyLaunchReceiptBar,
+  BotCustodyProgressCard,
+  BotCustodyReportCard,
+} from './BotCustodyCards';
 import { selectStripTasks } from './BotConversationTaskStrip';
 import { BotEmptyPaneHeader } from './BotEmptyPaneHeader';
 import { BotInfoDrawer } from './BotInfoDrawer';
@@ -230,6 +246,8 @@ export function BotConversationPane({
     : [];
   const motionState = botCombinedMotionState(conversationMotion, scopedLedgerTasks, taskBotIds);
   const draftKey = JSON.stringify(['bot', c.selectedBot?.id ?? null, c.activeSessionId]);
+  const draftKeyRef = useRef(draftKey);
+  draftKeyRef.current = draftKey;
   const [draft, setDraft] = useBotComposerDraft(draftKey);
   const {
     attachments,
@@ -255,6 +273,14 @@ export function BotConversationPane({
     aliveRef: alive,
   });
   const [composerNotice, setComposerNotice] = useState('');
+  const [pendingCustodyLaunch, setPendingCustodyLaunch] = useState<PendingCustodyLaunch | null>(
+    null
+  );
+  const [custodyLaunchError, setCustodyLaunchError] = useState<string | null>(null);
+  const [custodyLaunchReceipt, setCustodyLaunchReceipt] = useState<CustodyLaunchReceipt | null>(
+    null
+  );
+  const [dismissedReportIds, setDismissedReportIds] = useState<Set<string>>(() => new Set());
   const filePicker = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const [composerState, setComposerState] = useState<'idle' | 'focused' | 'typing'>('idle');
@@ -281,6 +307,11 @@ export function BotConversationPane({
   const composing = useRef(false);
   const isVisible = useContext(BotSurfaceVisibleContext);
   const drawerNavigation = useRef<((tab: BotInfoTab | null) => void) | null>(null);
+  const deviceSettingsSeqRef = useRef(0);
+  const [openDeviceSettingsToken, setOpenDeviceSettingsToken] = useState<number | null>(null);
+  const deviceModalCallbackRef = useRef<
+    ((result: { saved: boolean; hostLabel?: string }) => void) | null
+  >(null);
   const responding = c.running || c.thread.running;
   const conversationKey = shellConversationKey ?? draftKey;
   const {
@@ -344,6 +375,11 @@ export function BotConversationPane({
       else setDraft((value) => appendBotVoiceTranscript(value, transcript));
     },
   });
+  const activeCustodyTask = selectActiveCustodyTask(scopedLedgerTasks, c.selectedBot);
+  const reportCustodyTask = !activeCustodyTask
+    ? selectCustodyReportTask(scopedLedgerTasks, c.selectedBot, dismissedReportIds)
+    : null;
+  const custodyLive = isLiveCustodyStatus(activeCustodyTask?.status);
   const {
     taskNotice,
     setTaskNotice,
@@ -353,6 +389,7 @@ export function BotConversationPane({
     mode: dispatchMode,
     setMode: setDispatchMode,
     submit,
+    submitCustodyLaunch,
   } = useBotQueueAndSubmit({
     controller: c,
     taskLedger,
@@ -373,18 +410,14 @@ export function BotConversationPane({
     voice,
     pendingPrompt,
     currentApprovalsCount: currentApprovals.length,
+    hasActiveCustodyTask: custodyLive,
+    onCustodyIntentDetected: (launch) => {
+      if (c.selectedBot && isChiefBotCard(c.selectedBot)) dismissBotGuidedOnboarding();
+      setCustodyLaunchError(null);
+      setCustodyLaunchReceipt(null);
+      setPendingCustodyLaunch(launch);
+    },
   });
-  // A hosted choice and an attachment cannot coexist. Say so and keep the file
-  // out, instead of quietly downgrading the send to chat.
-  const rejectAttachmentForHostedMode = () => {
-    if (dispatchMode === 'chat') return false;
-    setComposerNotice(
-      language === 'zh'
-        ? '后台和过夜不支持附件。先切回「聊天」，再添加附件。'
-        : 'Background and overnight runs do not accept attachments. Switch back to Chat before adding one.'
-    );
-    return true;
-  };
   useLayoutEffect(() => {
     submitVoiceDraftRef.current = async (transcript) => {
       const text = appendBotVoiceTranscript(draft, transcript);
@@ -406,6 +439,9 @@ export function BotConversationPane({
   }, []);
   useLayoutEffect(() => {
     setComposerNotice('');
+    setPendingCustodyLaunch(null);
+    setCustodyLaunchError(null);
+    setCustodyLaunchReceipt(null);
   }, [draftKey]);
   const activityBotIds = new Set(taskBotIds.filter((id): id is string => !!id));
   const activityTasks = taskLedger.tasks.filter(
@@ -475,9 +511,128 @@ export function BotConversationPane({
     setDraft((current) => (current ? current + '\n\n' + prompt : prompt));
     composerInput.current?.focus();
   };
+  const sendOnboardingWorkflow = (prompt: string) => {
+    void c.sendPrompt(prompt).then((accepted) => {
+      if (!accepted && alive.current) {
+        setDraft(prompt);
+        composerInput.current?.focus();
+      }
+    });
+  };
+  const openRemoteDeviceSettings = (
+    onSettled: (result: { saved: boolean; hostLabel?: string }) => void
+  ) => {
+    deviceModalCallbackRef.current = onSettled;
+    const nextToken = ++deviceSettingsSeqRef.current;
+    setOpenDeviceSettingsToken(nextToken);
+    navigateDrawer('tasks');
+  };
+  const handleDeviceSettingsConsumed = (token: number) => {
+    setOpenDeviceSettingsToken((current) => (current === token ? null : current));
+  };
+  const handleDeviceModalSettled = (result: { saved: boolean; hostLabel?: string }) => {
+    const callback = deviceModalCallbackRef.current;
+    deviceModalCallbackRef.current = null;
+    callback?.(result);
+  };
+  const submitMessage: typeof submit = (event, override) => {
+    const hasOutgoingPayload = Boolean((override?.text ?? draft).trim() || attachments.length > 0);
+    if (isChiefBotCard(bot) && hasOutgoingPayload) {
+      dismissBotGuidedOnboarding();
+    }
+    if (reportCustodyTask && !custodyLive && hasOutgoingPayload) {
+      setDismissedReportIds((previous) => new Set(previous).add(reportCustodyTask.id));
+      setCustodyLaunchReceipt(null);
+      if (reportCustodyTask.delivery && reportCustodyTask.delivery.acknowledgedAt == null) {
+        void taskLedger.acknowledgeTask(reportCustodyTask.id);
+      }
+    }
+    return submit(event, override);
+  };
+  const handleConfirmCustodyLaunch = async (decision: CustodyLaunchDecision) => {
+    if (!pendingCustodyLaunch) return;
+    const originDraftKey = draftKey;
+    setCustodyLaunchError(null);
+    const ok = await submitCustodyLaunch(pendingCustodyLaunch, decision);
+    if (!alive.current || draftKeyRef.current !== originDraftKey) return;
+    if (!ok) {
+      setCustodyLaunchError(
+        language === 'zh'
+          ? '暂时无法启动托管任务，请重试或改按普通聊天发送。'
+          : 'Could not start custody right now. Try again or send as regular chat.'
+      );
+      return;
+    }
+    const modeName = custodyGuardLabel(decision.tier, language);
+    setPendingCustodyLaunch(null);
+    setCustodyLaunchReceipt({
+      id: `receipt:${Date.now()}`,
+      label: decision.delegated
+        ? language === 'zh'
+          ? `已转派给 ${decision.targetDisplayName} 托管（${modeName}）`
+          : `Delegated to ${decision.targetDisplayName} (${modeName})`
+        : language === 'zh'
+          ? `已开启托管（${modeName}）`
+          : `Custody started (${modeName})`,
+      targetProfile: decision.targetProfile,
+      targetBotId: decision.targetBotId,
+      delegated: decision.delegated,
+    });
+  };
+  const handleSendPendingAsChat = async () => {
+    if (!pendingCustodyLaunch) return;
+    const launch = pendingCustodyLaunch;
+    setPendingCustodyLaunch(null);
+    setCustodyLaunchError(null);
+    const sent = await c.sendPrompt(launch.rawPrompt, launch.attachments);
+    if (!sent && alive.current) {
+      setDraft(launch.rawPrompt);
+      if (launch.attachments.length) setAttachments(launch.attachments);
+      composerInput.current?.focus();
+    }
+  };
+  const handleCancelCustodyLaunch = () => {
+    if (!pendingCustodyLaunch) return;
+    const launch = pendingCustodyLaunch;
+    setPendingCustodyLaunch(null);
+    setCustodyLaunchError(null);
+    setDraft(launch.rawPrompt);
+    if (launch.attachments.length) setAttachments(launch.attachments);
+    composerInput.current?.focus();
+  };
+  const handleSteerCustodyTask = async (text: string) => {
+    if (!activeCustodyTask) return;
+    if (taskLedger.steerTask) {
+      const result = await taskLedger.steerTask(activeCustodyTask.id, text);
+      if (!alive.current) return;
+      if (result.ok) {
+        setComposerNotice(
+          result.deliveredLive
+            ? language === 'zh'
+              ? '已实时注入纠偏指令，任务将继续推进。'
+              : 'Steering guidance injected live without interrupting.'
+            : language === 'zh'
+              ? '已记录纠偏指令，将在下个检查点生效。'
+              : 'Steering guidance recorded for the next checkpoint.'
+        );
+        return;
+      }
+    }
+    await c.sendPrompt(text);
+  };
+  const headerCustodyStatus: 'active' | 'paused' | null = custodyLive
+    ? 'active'
+    : activeCustodyTask?.status === 'paused'
+      ? 'paused'
+      : null;
+  const hasCustodyContent = Boolean(
+    pendingCustodyLaunch || custodyLaunchReceipt || activeCustodyTask || reportCustodyTask
+  );
   // 活动筛选：私聊过滤群组任务，群任务只在原群出现，杜绝跨群盲批。
   const drawerTasks = scopedLedgerTasks;
-  const stripTasks = selectStripTasks(drawerTasks, taskBotIds);
+  const stripTasks = selectStripTasks(drawerTasks, taskBotIds).filter(
+    (task) => task.id !== activeCustodyTask?.id && task.id !== reportCustodyTask?.id
+  );
   const slug = bot.sessionId ? bot.id : bot.profile;
   const recordApprovalDecision = (approval: BotApprovalRequest, decision: ApprovalDecision) => {
     const key = `${approval.sessionId}:${approval.id}`;
@@ -573,7 +728,7 @@ export function BotConversationPane({
       onDragOver={(event) => {
         if (!hasBotTransferFiles(event.dataTransfer)) return;
         event.preventDefault();
-        if (cliBacked || dispatchMode !== 'chat') {
+        if (cliBacked || custodyLive) {
           event.dataTransfer.dropEffect = 'none';
           return;
         }
@@ -590,13 +745,13 @@ export function BotConversationPane({
         if (!hasBotTransferFiles(event.dataTransfer)) return;
         event.preventDefault();
         event.stopPropagation();
-        if (rejectAttachmentForHostedMode()) return;
+        if (custodyLive) return;
         addAttachments(event.dataTransfer);
       }}
       onPaste={(event) => {
         if (!hasBotTransferFiles(event.clipboardData)) return;
         event.preventDefault();
-        if (rejectAttachmentForHostedMode()) return;
+        if (custodyLive) return;
         addAttachments(event.clipboardData);
       }}
     >
@@ -630,6 +785,7 @@ export function BotConversationPane({
         inspectLabel={inspectLabel}
         composerDisabled={composerDisabled}
         responding={responding}
+        custodyStatus={headerCustodyStatus}
       />
       {!cliBacked && activeSessionId && c.thread.messages.length > 0 && (
         <BotFullAccessWarning
@@ -695,6 +851,9 @@ export function BotConversationPane({
             effectiveGatewayStatus={effectiveGatewayStatus}
             composerDisabled={composerDisabled}
             onApplyStarterPrompt={applyStarterPrompt}
+            onSendOnboardingWorkflow={sendOnboardingWorkflow}
+            onOpenRemoteDeviceSettings={openRemoteDeviceSettings}
+            onFocusComposer={() => composerInput.current?.focus()}
             showProcessTrace={showProcessTrace}
             draftChangesCount={draftChanges.length}
             hasDraftProcess={hasDraftProcess}
@@ -702,6 +861,83 @@ export function BotConversationPane({
             settledApprovals={settledApprovals}
             renderApprovalCard={approvalCard}
             pendingPrompt={pendingPrompt}
+            hasCustodyContent={hasCustodyContent}
+            inlineCustodySlot={
+              hasCustodyContent ? (
+                <>
+                  {custodyLaunchReceipt && (
+                    <BotCustodyLaunchReceiptBar
+                      receipt={custodyLaunchReceipt}
+                      language={language}
+                      onOpenTarget={(profile, targetBotId) => {
+                        const target = c.allCards.find(
+                          (card) => card.id === targetBotId || card.profile === profile
+                        );
+                        if (target) c.selectBot(target);
+                        else c.selectProfile(profile);
+                      }}
+                    />
+                  )}
+                  {pendingCustodyLaunch && (
+                    <BotCustodyLaunchCard
+                      language={language}
+                      bot={bot}
+                      slug={slug}
+                      allCards={c.allCards}
+                      launch={pendingCustodyLaunch}
+                      submitting={submittingTask}
+                      error={custodyLaunchError}
+                      onConfirm={(decision) => void handleConfirmCustodyLaunch(decision)}
+                      onSendAsChat={() => void handleSendPendingAsChat()}
+                      onCancel={handleCancelCustodyLaunch}
+                    />
+                  )}
+                  {activeCustodyTask && (
+                    <BotCustodyProgressCard
+                      language={language}
+                      task={activeCustodyTask}
+                      taskLedger={taskLedger}
+                      botProfile={bot.profile}
+                      harnessFocus={harnessProgress.focus}
+                      harnessSteps={harnessProgress.steps}
+                    />
+                  )}
+                  {reportCustodyTask && (
+                    <BotCustodyReportCard
+                      language={language}
+                      bot={bot}
+                      slug={slug}
+                      workspace={c.workspace}
+                      task={reportCustodyTask}
+                      harnessFocus={harnessProgress.focus}
+                      harnessSteps={harnessProgress.steps}
+                      onForwardReport={
+                        onShareMaterial && c.activeSessionId
+                          ? (text) =>
+                              onShareMaterial({
+                                kind: 'bot',
+                                conversationId: c.activeSessionId!,
+                                entityId: bot.id,
+                                title: bot.displayName,
+                                messageId: `custody-report:${reportCustodyTask.id}`,
+                                originalText: text,
+                                slug,
+                              })
+                          : undefined
+                      }
+                      onRetry={
+                        window.electronAPI?.botTaskLedger?.retryTask
+                          ? (taskId) => {
+                              setDismissedReportIds((previous) => new Set(previous).add(taskId));
+                              void window.electronAPI?.botTaskLedger?.retryTask?.(taskId);
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+                </>
+              ) : null
+            }
             inlineBubbleClarify={
               dockSlot === 'prompt' && pendingPrompt?.kind === 'clarify'
                 ? (precedingProse) => (
@@ -788,7 +1024,7 @@ export function BotConversationPane({
             onOpenGroup={onOpenGroup}
           />
           <ComposerDockQueue count={waitingCount} language={language} />
-          {dockSlot === 'progress' && (
+          {dockSlot === 'progress' && !activeCustodyTask && (
             <HarnessProgressBar
               language={language}
               focus={harnessProgress.focus}
@@ -859,6 +1095,83 @@ export function BotConversationPane({
             setSelectedApprovalKey={setSelectedApprovalKey}
             renderApprovalCard={approvalCard}
             pendingPrompt={pendingPrompt}
+            hasCustodyContent={hasCustodyContent}
+            inlineCustodySlot={
+              hasCustodyContent ? (
+                <>
+                  {custodyLaunchReceipt && (
+                    <BotCustodyLaunchReceiptBar
+                      receipt={custodyLaunchReceipt}
+                      language={language}
+                      onOpenTarget={(profile, targetBotId) => {
+                        const target = c.allCards.find(
+                          (card) => card.id === targetBotId || card.profile === profile
+                        );
+                        if (target) c.selectBot(target);
+                        else c.selectProfile(profile);
+                      }}
+                    />
+                  )}
+                  {pendingCustodyLaunch && (
+                    <BotCustodyLaunchCard
+                      language={language}
+                      bot={bot}
+                      slug={slug}
+                      allCards={c.allCards}
+                      launch={pendingCustodyLaunch}
+                      submitting={submittingTask}
+                      error={custodyLaunchError}
+                      onConfirm={(decision) => void handleConfirmCustodyLaunch(decision)}
+                      onSendAsChat={() => void handleSendPendingAsChat()}
+                      onCancel={handleCancelCustodyLaunch}
+                    />
+                  )}
+                  {activeCustodyTask && (
+                    <BotCustodyProgressCard
+                      language={language}
+                      task={activeCustodyTask}
+                      taskLedger={taskLedger}
+                      botProfile={bot.profile}
+                      harnessFocus={harnessProgress.focus}
+                      harnessSteps={harnessProgress.steps}
+                    />
+                  )}
+                  {reportCustodyTask && (
+                    <BotCustodyReportCard
+                      language={language}
+                      bot={bot}
+                      slug={slug}
+                      workspace={c.workspace}
+                      task={reportCustodyTask}
+                      harnessFocus={harnessProgress.focus}
+                      harnessSteps={harnessProgress.steps}
+                      onForwardReport={
+                        onShareMaterial && c.activeSessionId
+                          ? (text) =>
+                              onShareMaterial({
+                                kind: 'bot',
+                                conversationId: c.activeSessionId!,
+                                entityId: bot.id,
+                                title: bot.displayName,
+                                messageId: `custody-report:${reportCustodyTask.id}`,
+                                originalText: text,
+                                slug,
+                              })
+                          : undefined
+                      }
+                      onRetry={
+                        window.electronAPI?.botTaskLedger?.retryTask
+                          ? (taskId) => {
+                              setDismissedReportIds((previous) => new Set(previous).add(taskId));
+                              void window.electronAPI?.botTaskLedger?.retryTask?.(taskId);
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+                </>
+              ) : null
+            }
             scrolledAway={scrolledAway}
             stageRunning={stageRunning}
             canvasTitle={canvasTitle}
@@ -881,7 +1194,30 @@ export function BotConversationPane({
             responding={responding}
             submittingTask={submittingTask}
             collecting={collecting}
-            onSubmit={submit}
+            onSubmit={submitMessage}
+            activeCustodyTask={activeCustodyTask}
+            onSteerCustodyTask={handleSteerCustodyTask}
+            onPauseCustodyTask={
+              activeCustodyTask
+                ? async () => {
+                    await taskLedger.pauseTask(activeCustodyTask.id, 'user_paused');
+                  }
+                : undefined
+            }
+            onResumeCustodyTask={
+              activeCustodyTask
+                ? async () => {
+                    await taskLedger.resumeTask(activeCustodyTask.id);
+                  }
+                : undefined
+            }
+            onCancelCustodyTask={
+              activeCustodyTask
+                ? async () => {
+                    await taskLedger.cancelTask(activeCustodyTask.id, 'user_cancelled');
+                  }
+                : undefined
+            }
           />
         </div>
         <BotInfoDrawer
@@ -897,6 +1233,9 @@ export function BotConversationPane({
           clearContextDisabled={clearContextDisabled}
           navigationRef={drawerNavigation}
           hidden={!!stageCanvas}
+          openDeviceSettingsToken={openDeviceSettingsToken}
+          onDeviceSettingsConsumed={handleDeviceSettingsConsumed}
+          onDeviceModalSettled={handleDeviceModalSettled}
           onClose={() => {
             c.setDrawerTab(null);
             drawerFocus.restoreFocus();

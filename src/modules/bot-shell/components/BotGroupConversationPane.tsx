@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -55,7 +56,18 @@ import { ProposalPreviewContext, type OpenProposalPreview } from '../../../share
 import { BotMarkdown } from './BotMarkdown';
 import { BotArtifactCards, collectBotArtifacts } from './BotArtifactCards';
 import { ApprovalCard, type ApprovalStatus } from '../../../shared/ui/ApprovalCard';
-import { assistantMessageDisplayText, userMessageDisplayText } from '../../../shared/utils';
+import {
+  assistantMessageDisplayText,
+  parseMaterialHandoffMessage,
+  userMessageDisplayText,
+} from '../../../shared/utils';
+import { BotForwardedMessage, selectedSnippetIn } from './BotMaterialHandoff';
+import {
+  BotMessageContextMenu,
+  captureBubbleSelection,
+  shouldOpenMessageContextMenu,
+  type BotMessageContextMenuState,
+} from './BotMessageContextMenu';
 import { BotGroupInfoDrawer } from './BotGroupInfoDrawer';
 import { BotGroupAvatar } from './BotGroupSection';
 import { BotSurfaceVisibleContext } from './BotSurfaceVisibleContext';
@@ -66,6 +78,7 @@ import {
   botTimestampGrouped,
   useBotComposerDraft,
 } from './BotConversationPane';
+import { BotTurnFooter } from './BotMessageParts';
 import { GatewayStatusDot } from '../../../widgets/codex-shell';
 import { BotEmptyPaneHeader } from './BotEmptyPaneHeader';
 import { appendBotVoiceTranscript, useBotVoiceChat } from '../hooks/useBotVoiceChat';
@@ -196,6 +209,7 @@ function GroupEvent({
   controller,
   showTime = true,
   onShareMaterial,
+  onOpenContextMenu,
 }: {
   controller: BotGroupsController;
   event: BotGroupEvent;
@@ -203,6 +217,7 @@ function GroupEvent({
   language: BotLanguage;
   showTime?: boolean;
   onShareMaterial?: (source: import('./BotMaterialHandoff').BotMaterialSource) => void;
+  onOpenContextMenu?: (menu: BotMessageContextMenuState) => void;
 }) {
   const activeRoom = useRef(controller.activeGroupId);
   activeRoom.current = controller.activeGroupId;
@@ -278,10 +293,44 @@ function GroupEvent({
     (entry) => entry.member_id === (event.payload.member_id || event.actor.id)
   );
   const name = memberName(member) || event.actor.display_name || event.actor.id;
-  return (
+  const forwarded = user ? parseMaterialHandoffMessage(text, language) : null;
+  const copyValue = user ? userMessageDisplayText(text, '', language) : text;
+  const handleContextMenu = (eventObj: ReactMouseEvent<HTMLElement>) => {
+    if (!onOpenContextMenu || !shouldOpenMessageContextMenu(eventObj.target)) return;
+    const selectedText = captureBubbleSelection(eventObj.currentTarget);
+    const canForward = Boolean(!user && onShareMaterial && text.trim());
+    if (!selectedText && !copyValue && !canForward) return;
+    const selectedExcerpt =
+      selectedText && selectedText.length <= 4000 && text.includes(selectedText)
+        ? selectedText
+        : undefined;
+    eventObj.preventDefault();
+    onOpenContextMenu({
+      x: eventObj.clientX,
+      y: eventObj.clientY,
+      copyValue,
+      selectedText,
+      hasForwardSelection: !!selectedExcerpt,
+      onForward: canForward
+        ? () =>
+            onShareMaterial?.({
+              kind: 'group',
+              conversationId: event.room_id,
+              entityId: event.room_id,
+              title: controller.activeGroup?.name ?? name,
+              messageId: event.event_id,
+              originalText: text,
+              selectedExcerpt,
+            })
+        : undefined,
+    });
+  };
+  const article = (
     <article
       className={`bot-message bot-message--${user ? 'user' : 'assistant'}${user ? '' : ' bot-group-member-message'}`}
       aria-label={user ? b.message : name}
+      data-bot-forwarded={forwarded ? 'true' : undefined}
+      onContextMenu={handleContextMenu}
     >
       {!user && (
         <span className="bot-group-message-orb" aria-hidden="true">
@@ -311,13 +360,17 @@ function GroupEvent({
           </span>
         )}
         {user ? (
-          <p className="bot-message-text">
-            {userMessageDisplayText(
-              text,
-              language === 'zh' ? '（无内容）' : '(no content)',
-              language
-            )}
-          </p>
+          forwarded ? (
+            <BotForwardedMessage handoff={forwarded} language={language} />
+          ) : (
+            <p className="bot-message-text">
+              {userMessageDisplayText(
+                text,
+                language === 'zh' ? '（无内容）' : '(no content)',
+                language
+              )}
+            </p>
+          )
         ) : (
           <>
             <BotMarkdown
@@ -358,20 +411,35 @@ function GroupEvent({
             {time}
           </time>
         )}
-        {!user && onShareMaterial && !!text.trim() && (
-          <button type="button" className="bot-material-share" onClick={() => onShareMaterial({
-            kind: 'group',
-            conversationId: event.room_id,
-            entityId: event.room_id,
-            title: controller.activeGroup?.name ?? name,
-            messageId: event.event_id,
-            originalText: text,
-          })}>
-            {language === 'zh' ? '交接资料' : 'Share material'}
-          </button>
-        )}
       </div>
     </article>
+  );
+  if (user) return article;
+  return (
+    <div className="bot-turn bot-turn--assistant bot-group-turn">
+      {article}
+      {!!text.trim() && (
+        <BotTurnFooter
+          groupTail
+          language={language}
+          text={text}
+          onForward={
+            onShareMaterial
+              ? () =>
+                  onShareMaterial({
+                    kind: 'group',
+                    conversationId: event.room_id,
+                    entityId: event.room_id,
+                    title: controller.activeGroup?.name ?? name,
+                    messageId: event.event_id,
+                    originalText: text,
+                    selectedExcerpt: selectedSnippetIn(text),
+                  })
+              : undefined
+          }
+        />
+      )}
+    </div>
   );
 }
 
@@ -508,6 +576,7 @@ export function BotGroupConversationPane({
   const [caret, setCaret] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
+  const [contextMenu, setContextMenu] = useState<BotMessageContextMenuState | null>(null);
   const [localDrawerTab, setLocalDrawerTab] = useState<'settings' | 'tasks' | null>(null);
   const activeDrawer = drawerTab === undefined ? localDrawerTab : drawerTab;
   const setDrawer = (tab: 'settings' | 'tasks' | null) => {
@@ -1002,6 +1071,7 @@ export function BotGroupConversationPane({
                         language={language}
                         showTime={!grouped}
                         onShareMaterial={onShareMaterial}
+                        onOpenContextMenu={setContextMenu}
                       />
                     </ProposalReceiptTurn.Provider>
                   </Fragment>
@@ -1316,6 +1386,11 @@ export function BotGroupConversationPane({
           </BotSurfaceVisibleContext.Provider>
         )}
       </div>
+      <BotMessageContextMenu
+        menu={contextMenu}
+        language={language}
+        onClose={() => setContextMenu(null)}
+      />
     </main>
   );
   return (

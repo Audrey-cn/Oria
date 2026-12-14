@@ -8,7 +8,7 @@ import { collectBotFileChanges } from '../model/botFileChanges';
 import { HumanTakeoverCard, isTakeoverResumeReply, takeoverStopReplies } from './HumanTakeoverCard';
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, ArrowUpRight, Sparkles } from 'lucide-react';
+import { Check, Copy, ArrowUpRight, Forward, Sparkles } from 'lucide-react';
 import { botMessageIdentity } from '../model/botChatEdits';
 
 import {
@@ -439,11 +439,13 @@ export function BotTurnFooter({
   groupTail,
   language,
   text,
+  onForward,
 }: {
   timestamp?: string;
   groupTail: boolean;
   language: BotLanguage;
   text?: string;
+  onForward?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -460,7 +462,8 @@ export function BotTurnFooter({
     : language === 'zh'
       ? '复制'
       : 'Copy';
-  if (!display && !text) return null;
+  const forwardLabel = language === 'zh' ? '转发给伙伴' : 'Forward';
+  if (!display && !text && !onForward) return null;
   return (
     <div className="bot-turn-footer" data-group-tail={groupTail}>
       {display && (
@@ -489,6 +492,21 @@ export function BotTurnFooter({
           ) : (
             <Copy size={13} strokeWidth={1.75} aria-hidden="true" />
           )}
+        </button>
+      )}
+      {onForward && (
+        <button
+          type="button"
+          className="bot-turn-action"
+          title={forwardLabel}
+          aria-label={forwardLabel}
+          onMouseDown={(event) => {
+            // Preserve any highlighted text selection inside the bubble until click captures it.
+            event.preventDefault();
+          }}
+          onClick={onForward}
+        >
+          <Forward size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>
       )}
     </div>

@@ -41,7 +41,7 @@ import type {
   PublicOriaCoreGroupRoom,
 } from '../../src/types/electron-api-oria-core';
 
-it('shares only the confirmed excerpt with the selected room and displays its receipt', async () => {
+it('forwards the previewed message with an optional note to the selected room and records its receipt', async () => {
   const deliver = vi.fn(async () => true);
   render(
     <BotMaterialHandoff
@@ -52,6 +52,7 @@ it('shares only the confirmed excerpt with the selected room and displays its re
         messageId: 'row-17',
         title: 'Chief',
         originalText: 'Release gate confirmed.\nUnshared private line.',
+        selectedExcerpt: 'Release gate confirmed.',
       }}
       targets={[{ kind: 'group', id: 'quality-room', name: 'Quality', available: true }]}
       language="en"
@@ -60,12 +61,12 @@ it('shares only the confirmed excerpt with the selected room and displays its re
     />
   );
   expect(deliver).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: 'group:quality-room' } });
-  fireEvent.change(screen.getByLabelText('Original excerpt to share'), {
-    target: { value: 'Release gate confirmed.' },
+  fireEvent.click(screen.getByRole('option', { name: /Quality/ }));
+  fireEvent.change(screen.getByLabelText('Add a note'), {
+    target: { value: 'Please double-check before release.' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm share' }));
-  await screen.findByText(/Submitted to “Quality”; group members will see it\./);
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText(/Forwarded to Quality/);
   expect(deliver).toHaveBeenCalledTimes(1);
   const [destination, packet, receipt] = deliver.mock.calls[0] as unknown as [
     { id: string },
@@ -74,6 +75,7 @@ it('shares only the confirmed excerpt with the selected room and displays its re
   ];
   expect(destination.id).toBe('quality-room');
   expect(packet).toContain('Release gate confirmed.');
+  expect(packet).toContain('Please double-check before release.');
   expect(packet).toContain('row-17');
   expect(packet).toContain(receipt);
   expect(packet).not.toContain('Unshared private line.');
@@ -803,7 +805,7 @@ describe('hosted groups in the real Bot Shell', () => {
       },
     ]);
     await mount();
-    const chief = screen.getByRole('button', { name: 'Select Bot Default' });
+    const chief = screen.getByRole('button', { name: 'Select Bot Oria' });
     fireEvent.click(screen.getByRole('button', { name: chief.getAttribute('aria-label')! }));
     const create = await within(screen.getByRole('log')).findByRole('button', {
       name: 'Create Group',
@@ -898,7 +900,7 @@ describe('hosted groups in the real Bot Shell', () => {
     expect(
       (screen.getByRole('button', { name: 'Create Group' }) as HTMLButtonElement).disabled
     ).toBe(true);
-    selectMember('Default');
+    selectMember('Oria');
     expect(
       (screen.getByRole('button', { name: 'Create Group' }) as HTMLButtonElement).disabled
     ).toBe(true);

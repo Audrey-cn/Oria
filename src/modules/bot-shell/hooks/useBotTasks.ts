@@ -104,6 +104,7 @@ export interface BotTasksController {
   createTask: (input: CreateBotTaskInput) => Promise<BotTaskRecord | undefined>;
   pauseTask: (taskId: string, reason?: string) => Promise<void>;
   resumeTask: (taskId: string) => Promise<void>;
+  steerTask?: (taskId: string, text: string) => Promise<{ ok: boolean; deliveredLive: boolean }>;
   cancelTask: (taskId: string, reason?: string) => Promise<boolean | void>;
   resolveApproval: (
     taskId: string,
@@ -214,6 +215,19 @@ export function useBotTasks(language: BotLanguage = 'en', enabled = true): BotTa
     async (taskId: string) => void (await applyTaskReceipt(taskId, (api) => api.resume(taskId))),
     [applyTaskReceipt]
   );
+  const steerTask = useCallback(
+    async (taskId: string, text: string): Promise<{ ok: boolean; deliveredLive: boolean }> => {
+      const api = ledger();
+      if (!api?.steer) return { ok: false, deliveredLive: false };
+      const receipt = await run((target) => target.steer!(taskId, text));
+      if (!receipt?.task || receipt.task.id !== taskId) {
+        return { ok: false, deliveredLive: false };
+      }
+      setTasks((previous) => mergeTasks(previous, [receipt.task]));
+      return { ok: true, deliveredLive: receipt.deliveredLive };
+    },
+    [run]
+  );
   const cancelTask = useCallback(
     (taskId: string, reason?: string) =>
       applyTaskReceipt(taskId, (api) => api.cancel(taskId, reason)),
@@ -276,6 +290,7 @@ export function useBotTasks(language: BotLanguage = 'en', enabled = true): BotTa
     createTask,
     pauseTask,
     resumeTask,
+    steerTask,
     cancelTask,
     resolveApproval,
     acknowledgeTask,

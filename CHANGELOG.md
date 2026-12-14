@@ -1,6 +1,26 @@
+# Oria Beta 1.0 (1.0.0-beta.9)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.9) · 1.0.0-beta.9
+
+## 本次更新
+
+- **对话内伙伴/群聊创建卡片持久回执与实时名录对账**：彻底修复关闭窗口、重启或版本更新后，历史消息里的 `oria-bot-draft`（伙伴创建卡）与 `oria-group-draft`（群聊创建卡）退回「确认创建 / 创建群聊」待确认态并误报 `此 Bot ID 已被使用` 的持久化与逻辑对账缺陷。
+  - **跨重启与跨窗口持久回执**：确认回执改以稳定会话 ID（`storedSessionId`）+ 草案内容 64 位指纹持久化到 `oria:bot-draft-receipts:v1`，免疫流式消息重载后的 ID 漂移与槽位串台，并支持多窗口实时同步。
+  - **历史卡片零回执自动自愈**：对更新前已创建但尚未写入本地回执的历史消息卡片，启动加载实时伙伴名录与群聊列表后自动核对并收敛为单色已创建回执（「已创建伙伴 · 名称 · 前往对话 ↗」 / 「已创建群聊 · 名称 · 进入群聊 ↗」）。
+  - **删除/解散后诚实态与并发自愈**：先前确认创建的伙伴或群聊若后续被移除/解散，诚实展示「已移除 / 已解散」并隐藏失效跳转按钮；手动「微调名称」改为已有 ID 时保留真实重名校验提示，未改名但被其他窗口并发创建时自动静默刷新并收敛。
+
+## What's new in 1.0.0-beta.9
+
+- **Durable receipts & live roster reconciliation for in-chat Bot and Group draft cards**: Fixed the persistence and source-of-truth bug where confirmed `oria-bot-draft` and `oria-group-draft` cards reverted to pending "Create Bot / Create Group" states after closing, restarting, or upgrading Oria and threw `This Bot ID is already in use` on click.
+  - **Restart-safe & cross-window durable receipts**: Creation receipts are now persisted in `oria:bot-draft-receipts:v1` keyed by durable `storedSessionId` + 64-bit draft content fingerprint, surviving streaming-to-SQLite ID changes without slot collisions and syncing live across windows.
+  - **Zero-receipt healing for pre-existing transcripts**: Historical cards created before this update reconcile immediately against the live Bot roster and Group room list, collapsing directly into settled monochrome receipts with working navigation.
+  - **Honest removed/disbanded states & concurrent self-healing**: Deleted Bots and disbanded Groups settle honestly as "Removed / Disbanded" without broken navigation buttons, while manual custom-name collisions remain editable with validation feedback and unedited concurrent duplicates auto-refresh to converge.
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.8)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.8) · 1.0.0-beta.8
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.8) · 1.0.0-beta.8
 
 ## 本次更新
 

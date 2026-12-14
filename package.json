@@ -1,6 +1,6 @@
 {
   "name": "oria",
-  "version": "1.0.0-beta.9",
+  "version": "1.0.0-beta.10",
   "private": true,
   "packageManager": "npm@11.11.0",
   "description": "Oria — Quiet Intelligence, Always in Focus. Local-first desktop AI companion & engineering workbench.",

@@ -1,6 +1,26 @@
+# Oria Beta 1.0 (1.0.0-beta.10)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.10) · 1.0.0-beta.10
+
+## 本次更新
+
+- **原生扩展中心连接器实时感知与一键配置卡（`oria_connectors_list` + `oria-connector-action`）**：彻底解决让 Oria 连接 Gmail 等外部服务时失联、不认识内置能力中心并卡死 10 分钟的问题。Agent 与所有伙伴现在可通过本地鉴权桥实时查询当前 Profile 的扩展中心连接器、自定义 MCP 与内建能力状态（仅检查 `.env` 键名，绝不暴露密钥值），并在对话内输出统一纯灰度连接器引导卡，点击一键直达「设置 → 连接与频道 → MCP」并自动打开对应连接器配置弹窗；配置完成后卡片自动收敛为已连接回执。
+- **彻底解耦上游 Hermes 原生接管通道**：在桌面宿主（`ORIA_DESKTOP_HOST=1`）下系统性切断全部第三方托管与未桥接上游路径——包括 Nous 托管云连接器网关与匿名 Guest / `nous/welcome` 试用签发、Nous 遥测外传与诊断包上传、7 个未桥接上游工具与回调（`manage_connections` / `manage_catalog` / `set_theme` / `gui_tour` / `show_tip` / `drive_preview` / `annotate_preview` / `setup_beat`）、上游强制内置的 Hermes CLI 操作手册 Skill（`oria-core`），以及 `/update`、`/skin`、`/login`、`/subscription`、`/topup`、`/debug` 等上游 Slash 命令，同时补齐 `desktop_preview(action="close")` 事件承接。
+- **工具执行过程透明化**：工作台与伙伴模式完整翻译 `oria_connectors_list`、`tool_call`（递归解包内部真实工具名）、`tool_search`、`oria_settings_*`、`mcp__*`、`skill_view`、`memory`、`session_search`、`cronjob_manage`、`browser_*` 等工具步骤，告别不透明的「处理了 1 步」黑盒。
+- **工作台与全体 Bot 前后端自认知闭环 + 防漂移契约**：按真实前端 10 个设置导航与全部子 Tab 校准内置手册，补齐托管模式、气泡转发交接、渐进式引导、桌面 3D 伴侣、Memory Dream、五维路由、凭据保险库与本地诊断等全量能力认知；专职伙伴同步获得紧凑自认知上下文；`session.resume` 自动幂等刷新磁盘手册确保升级后老会话与长驻 Bot 即刻同步最新认知；并新增自动化防漂移契约测试防止后续新增界面或卡片再次失步。
+
+## What's new in 1.0.0-beta.10
+
+- **Native Extension Center connector awareness & one-click setup cards (`oria_connectors_list` + `oria-connector-action`)**: Fixed the bug where asking Oria to connect Gmail triggered a 10-minute hang against an unbridged upstream cloud connector instead of recognizing Oria's built-in connectors. Workbench and Bot agents now inspect live per-profile Extension Center connectors, custom MCP servers, and bundled capabilities over the authenticated local bridge (checking `.env` key names only, never exposing secret values) and render a monochrome `<ConnectorActionCard />` that deep-links directly to Settings → Connections & Channels → MCP with the exact connector modal open, collapsing automatically into a connected receipt once configured.
+- **Complete decoupling from upstream Hermes native takeovers**: Under `ORIA_DESKTOP_HOST=1`, systematically disabled third-party Nous hosted tool/connector gateways, anonymous guest / welcome-trial minting, Nous telemetry uploads, remote diagnostics uploads, unbridged Hermes-only desktop callbacks/tools (`manage_connections`, `manage_catalog`, `set_theme`, `gui_tour`, `show_tip`, `drive_preview`, `annotate_preview`, `setup_beat`), the bundled upstream Hermes CLI manual skill (`oria-core`), and incompatible Hermes/Nous slash commands (`/update`, `/skin`, `/login`, `/subscription`, `/topup`, `/debug`), while completing `desktop_preview(action="close")` event handling.
+- **Transparent tool step labels**: Replaced opaque generic step labels ("Processed 1 step") across Workbench and Bot mode with human-readable summaries for `oria_connectors_list`, recursively unwrapped `tool_call` targets, `tool_search`, `oria_settings_*`, `mcp__*`, `skill_view`, `memory`, `session_search`, `cronjob_manage`, and `browser_*`.
+- **Complete Agent & Bot self-awareness with anti-drift contract**: Aligned built-in Oria manuals with all 10 live Settings sidebar pages and tabs plus shipped features (Custody Mode, Forward to Partner, Progressive Onboarding, Desktop Companion, Memory Dream, Five-Axis Routing, Credential Vault, local diagnostics), extended compact capability awareness to specialist Bots, refreshed built-in manuals idempotently on `session.resume` so upgraded forever-chats never read stale skills, and added automated anti-drift tests against the real Settings router and card parsers.
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.9)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.9) · 1.0.0-beta.9
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.9) · 1.0.0-beta.9
 
 ## 本次更新
 

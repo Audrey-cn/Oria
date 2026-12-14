@@ -1,6 +1,26 @@
+# Oria Beta 1.0 (1.0.0-beta.7)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.7) · 1.0.0-beta.7
+
+## 本次更新
+
+- **伙伴托管模式（Custody Mode）**：移除输入框上方常驻模式栏，改为通过语义识别（如离人委派与 `/goal`）弹出单面托管确认卡；托管直接复用当前伙伴会话并原生携带附件、支持运行中实时软纠偏（`bot-task:steer`）、随时暂停/终止与共享折叠阶段执行卡；在「设置 → 交互与执行」新增按伙伴配置的托管熔断重试上限，并在结束时交付结构化汇报卡；右侧边栏任务队列收敛为精简监督视图与按需弹窗详情。
+- **渐进式首席助理引导与跨伙伴社交式转发**：首次进入首席助理 `Oria` 时提供四步澄清卡渐进配置（建队、协作风格、运行环境、定时巡检），常规空会话收拢为轻量化快捷提示；新增气泡右键菜单与单色社交式转发弹窗（支持划选片段、附言自动增高与送达回执），并统一首席助理默认展示名为 `Oria`。
+- **工作台收件箱与欢迎态打磨**：统一分诊收件箱弹窗、交付冷却池与原生审批详情底栏决策路径；精简单色欢迎卡片、清理冗余卡片箭头，并修复多草稿创建隔离与从工作台巡检返回伙伴时的状态回退。
+- **隔离压测与安全边界加固**：修复冷启动未就绪时 `steer` 阻塞、语义路由 ReDoS、共享会话工作区 `cwd` 与跨 Profile 隔离、纠偏载荷限幅、预算钳位、队列排水托管意图兜底与英文界面 `i18n` 泄漏。
+
+## What's new in 1.0.0-beta.7
+
+- **Bot Custody Mode**: Replaced the permanent composer mode bar with calibrated semantic intent detection (away-delegation and `/goal`) opening a single-surface Launch Card. Custody runs attach directly to the Bot's active session with native attachment parity, support non-interrupting live steering (`bot-task:steer`), pause/resume/stop controls, a shared collapsible stage execution card, configurable per-Bot retry ceilings under **Settings → Interaction & Execution**, a compact right-sidebar task supervision rail, and a structured completion report.
+- **Progressive Chief Oria onboarding & social cross-Bot forwarding**: Added a four-step Clarify Card onboarding flow for first-time Chief `Oria` sessions, slimmed regular empty states, unified the Chief default display name to `Oria`, and introduced a bubble right-click context menu plus a monochrome social forwarding modal with selection excerpts and auto-growing notes.
+- **Workbench triage inbox & welcome refinement**: Consolidated the triage inbox modal, delivery cooling pool, and native approval detail footer into a single decision path; unified monochrome welcome cards and isolated multi-draft creation / Workbench inspection returns.
+- **Chaos hardening & boundary fixes**: Fixed startup steer blocking, semantic router ReDoS, shared-session workspace `cwd` and cross-profile guards, steer payload clamping, retry budget clamping, queued custody intent drainage, and English i18n formatting leaks.
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.6)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.6) · 1.0.0-beta.6
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.6) · 1.0.0-beta.6
 
 ## 本次更新
 

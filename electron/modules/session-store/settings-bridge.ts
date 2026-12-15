@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import type { AgentTaskPort } from '../bot-task-ledger/agent-tasks';
 import { getAgentConnectors, type ConnectorCatalogReader } from './desktop-connectors';
 import {
   getAgentSettings,
@@ -11,10 +12,23 @@ import {
 
 const host = '127.0.0.1';
 const maxBody = 8192;
+// Task prompts can be long, and Python escapes non-ASCII text, so allow more room on these routes.
+const maxTaskBody = 65536;
 const allowedConnectorArgKeys = new Set(['profile', 'query', 'status']);
+const taskRoutes = {
+  '/oria_task_list': ['status', 'bot'],
+  '/oria_task_start': ['bot', 'title', 'prompt', 'mode', 'acceptance_criteria'],
+  '/oria_task_steer': ['task_id', 'note'],
+  '/oria_task_cancel': ['task_id'],
+} as const;
+type TaskRoute = keyof typeof taskRoutes;
+const isTaskRoute = (url: string | undefined): url is TaskRoute =>
+  url !== undefined && Object.hasOwn(taskRoutes, url);
 
 export interface SettingsBridgeOptions {
   getConnectorCatalog?: ConnectorCatalogReader;
+  /** Bot task ledger access for the Agent. Resolved per call: the ledger is composed later. */
+  getTaskPort?: () => AgentTaskPort | undefined;
 }
 
 export function createSettingsServer(token: string, options: SettingsBridgeOptions = {}) {
@@ -40,7 +54,11 @@ export function createSettingsServer(token: string, options: SettingsBridgeOptio
     }
     if (
       req.method !== 'POST' ||
-      !['/oria_settings_get', '/oria_settings_set', '/oria_connectors_list'].includes(req.url ?? '')
+      !(
+        ['/oria_settings_get', '/oria_settings_set', '/oria_connectors_list'].includes(
+          req.url ?? ''
+        ) || isTaskRoute(req.url)
+      )
     ) {
       reply(404, { ok: false, error: 'Unknown tool' });
       return;
@@ -49,7 +67,7 @@ export function createSettingsServer(token: string, options: SettingsBridgeOptio
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > maxBody) {
+      if (bytes > (isTaskRoute(req.url) ? maxTaskBody : maxBody)) {
         reply(413, { ok: false, error: 'Request too large' });
         return;
       }
@@ -60,6 +78,45 @@ export function createSettingsServer(token: string, options: SettingsBridgeOptio
       args = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
       reply(400, { ok: false, error: 'Invalid JSON' });
+      return;
+    }
+    if (isTaskRoute(req.url)) {
+      const allowed: readonly string[] = taskRoutes[req.url];
+      if (
+        !args ||
+        typeof args !== 'object' ||
+        Array.isArray(args) ||
+        Object.entries(args).some(
+          ([key, value]) => !allowed.includes(key) || typeof value !== 'string'
+        )
+      ) {
+        reply(400, { ok: false, error: 'Invalid tool arguments' });
+        return;
+      }
+      const port = options.getTaskPort?.();
+      if (!port) {
+        reply(200, {
+          ok: false,
+          unavailable: true,
+          error:
+            'The Oria task ledger is not ready yet. Retry shortly or ask the user to open the app.',
+        });
+        return;
+      }
+      try {
+        const input = args as Record<string, string>;
+        const result =
+          req.url === '/oria_task_list'
+            ? await port.list(input)
+            : req.url === '/oria_task_start'
+              ? await port.start(input as Parameters<AgentTaskPort['start']>[0])
+              : req.url === '/oria_task_steer'
+                ? await port.steer(input as Parameters<AgentTaskPort['steer']>[0])
+                : await port.cancel(input as Parameters<AgentTaskPort['cancel']>[0]);
+        reply(200, result);
+      } catch {
+        reply(200, { ok: false, error: 'The task request failed. Retry once, then report it.' });
+      }
       return;
     }
     if (req.url === '/oria_connectors_list') {

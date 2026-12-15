@@ -40,5 +40,9 @@ export function createBotTaskLedgerApi(ipcRenderer: IpcRenderer): BotTaskLedgerA
     },
     acknowledge: (taskId) => ipcRenderer.invoke(ch('bot-task:acknowledge'), taskId),
     onChanged: (callback) => onIpcEvent(ipcRenderer, ch('bot-task:changed'), callback),
+    listAgentProposals: () => ipcRenderer.invoke(ch('bot-task:agent-proposals')),
+    resolveAgentProposal: (id, decision) =>
+      ipcRenderer.invoke(ch('bot-task:agent-proposal-resolve'), id, decision),
+    onAgentProposal: (callback) => onIpcEvent(ipcRenderer, ch('bot-task:agent-proposal'), callback),
   };
 }

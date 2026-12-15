@@ -116,6 +116,7 @@ vi.mock('@electron/modules/bot-task-runner', () => ({
     h.oriaCoreConstructor(options);
     return { mode: 'oriaCore' };
   }),
+  probeOriaCoreAdmission: vi.fn(async () => null),
 }));
 vi.mock('@electron/modules/cli-agent-bot', () => ({
   cliAgentBotService: { shutdown: h.cliShutdown },

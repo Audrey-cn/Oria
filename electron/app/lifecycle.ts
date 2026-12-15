@@ -140,12 +140,18 @@ import {
   BotTaskNotifier,
   createBotNameResolver,
 } from '../modules/bot-task-ledger';
+import {
+  AgentTaskProposalStore,
+  createAgentTaskPort,
+  setAgentTaskPort,
+} from '../modules/bot-task-ledger/agent-tasks';
 import { registerBotTaskViewingIpc } from '../modules/bot-task-ledger/notifications-ipc';
 import { configureBotTaskLedgerIpc } from '../modules/bot-task-ledger/ipc';
 import {
   BotTaskRunnerService,
   CliBotTaskExecutor,
   OriaCoreBotTaskExecutor,
+  probeOriaCoreAdmission,
 } from '../modules/bot-task-runner';
 
 const WINDOWS_APP_USER_MODEL_ID = BRAND.appId;
@@ -516,12 +522,27 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
               }
             : {}),
         },
-        { waitForStartup: () => startupPrerequisites }
+        {
+          waitForStartup: () => startupPrerequisites,
+          ...(oriaCoreRuntimeService
+            ? {
+                probeAdmission: (task) => probeOriaCoreAdmission(oriaCoreRuntimeService!, task),
+              }
+            : {}),
+        }
       );
+      const agentTaskProposals = new AgentTaskProposalStore();
+      const agentTaskPort = createAgentTaskPort({
+        ledger: botTaskLedgerService,
+        runner: botTaskRunnerService,
+        proposals: agentTaskProposals,
+      });
+      setAgentTaskPort(agentTaskPort);
       const unconfigureLedgerIpcBase = configureBotTaskLedgerIpc(
         botTaskLedgerService,
         botTaskRunnerService,
-        botGoalStore
+        botGoalStore,
+        { port: agentTaskPort, proposals: agentTaskProposals }
       );
       const botNameResolver = createBotNameResolver({
         loadProfiles: async () => (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
@@ -571,11 +592,52 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         },
       });
       botTaskNotifier.start();
+      // The Agent can only propose a task start/cancel; make sure the user notices when away.
+      const announcedAgentProposals = new Set<string>();
+      const unsubscribeAgentProposals = agentTaskProposals.subscribe((pending) => {
+        for (const proposal of pending) {
+          if (announcedAgentProposals.has(proposal.id)) continue;
+          announcedAgentProposals.add(proposal.id);
+          const win = getMainWindow();
+          const focused = Boolean(
+            win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+          );
+          if (focused || sessionStore.getSettings()?.systemNotifications === false) continue;
+          const stored = (sessionStore.getSettings() as { language?: string } | undefined)
+            ?.language;
+          const zh = (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
+            .toLowerCase()
+            .startsWith('zh');
+          void showNotificationWithClick(
+            {
+              type: 'approval-request',
+              title: zh ? 'Oria 请求你确认' : 'Oria needs your confirmation',
+              body:
+                proposal.kind === 'cancel'
+                  ? zh
+                    ? `确认是否取消任务：${proposal.taskTitle ?? ''}`
+                    : `Confirm cancelling task: ${proposal.taskTitle ?? ''}`
+                  : zh
+                    ? `确认是否开始托管任务：${proposal.title ?? proposal.prompt?.slice(0, 40) ?? ''}`
+                    : `Confirm starting a custody task: ${proposal.title ?? proposal.prompt?.slice(0, 40) ?? ''}`,
+            },
+            () => {
+              hideCompanionWindow();
+              const existing = getMainWindow() ?? createMainWindow();
+              if (existing.isMinimized()) existing.restore();
+              existing.show();
+              existing.focus();
+            }
+          ).catch(() => undefined);
+        }
+      });
       const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
       unconfigureBotTaskLedgerIpc = () => {
         botTaskNotifier.dispose();
+        unsubscribeAgentProposals();
         botNameResolver.dispose();
         unregisterBotTaskViewingIpc();
+        setAgentTaskPort(undefined);
         unconfigureLedgerIpcBase();
       };
       // Publish every startup IPC surface before either background task can

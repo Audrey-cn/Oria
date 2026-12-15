@@ -77,6 +77,8 @@ export const INVOKE_CHANNELS = {
   'bot-task:resume': { type: 'invoke' as const, preloadParamCount: 1 },
   'bot-task:steer': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task-runner:retry-task': { type: 'invoke' as const, preloadParamCount: 1 },
+  'bot-task:agent-proposals': { type: 'invoke' as const, preloadParamCount: 0 },
+  'bot-task:agent-proposal-resolve': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task:resolve-approval': { type: 'invoke' as const, preloadParamCount: 4 },
   'bot-task:acknowledge': { type: 'invoke' as const, preloadParamCount: 1 },
   // ── CLI agent bots ────────────────────────────────────────────────────
@@ -1104,6 +1106,7 @@ export const ON_CHANNELS = {
   'sandbox:computer-window-state': { type: 'on' as const },
   'sandbox:computer-window-mode': { type: 'on' as const },
   'bot-task:changed': { type: 'on' as const },
+  'bot-task:agent-proposal': { type: 'on' as const },
   // ── CLI agent bot events (main → renderer) ─────────────────────────────
   'cli-agent-bot:event': { type: 'on' as const },
   'rpe-workflow:reviews-changed': { type: 'on' as const },

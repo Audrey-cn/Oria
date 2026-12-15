@@ -1061,6 +1061,100 @@ describe('BotEnvironmentCard', () => {
     expect(group().querySelector('input, select')).toBeNull();
   });
 
+  describe('host key gate when binding a device', () => {
+    const fingerprint = 'SHA256:LNpZcwbOQU4d0OLCQOQ929uBmlUSSzDSMn05GPNhVqg';
+    const hostKey = {
+      host: 'studio.example',
+      port: 2022,
+      keyType: 'ssh-ed25519',
+      fingerprint,
+      keys: [{ keyType: 'ssh-ed25519', fingerprint }],
+    };
+    function installProbe(result: unknown) {
+      const runtime = installRuntime();
+      const test = vi.fn(async (_conn: unknown) => result);
+      const trustHostKey = vi.fn(async (_request: unknown) => ({ ok: true }));
+      vi.stubGlobal('electronAPI', {
+        ...(window.electronAPI as object),
+        ssh: { ...(window.electronAPI?.ssh as object), test, trustHostKey },
+      });
+      return { ...runtime, test, trustHostKey };
+    }
+
+    it('shows the fingerprint, writes nothing, and binds only after an explicit trust', async () => {
+      const { oriaCoreRuntime, test, trustHostKey } = installProbe({
+        ok: false,
+        errorClass: 'host-key-unknown',
+        message: 'unknown',
+        hostKey,
+      });
+      render(card());
+      await openSettings(false, false);
+      fireEvent.click(await screen.findByRole('button', { name: 'Bind studio' }));
+      expect(await screen.findByText(fingerprint)).toBeTruthy();
+      expect(oriaCoreRuntime.saveWorkspaceConfig).not.toHaveBeenCalled();
+      expect(trustHostKey).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Trust this host' }));
+      await waitFor(() =>
+        expect(trustHostKey).toHaveBeenCalledWith({
+          host: 'studio.example',
+          port: 2022,
+          fingerprints: [fingerprint],
+        })
+      );
+      await waitFor(() =>
+        expect(oriaCoreRuntime.saveWorkspaceConfig).toHaveBeenCalledWith({
+          profile: 'alpha',
+          patch: expect.objectContaining({ sshHost: 'studio' }),
+        })
+      );
+      expect(test).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancel leaves the device unbound and untrusted', async () => {
+      const { oriaCoreRuntime, trustHostKey } = installProbe({
+        ok: false,
+        errorClass: 'host-key-unknown',
+        message: 'unknown',
+        hostKey,
+      });
+      render(card());
+      await openSettings(false, false);
+      fireEvent.click(await screen.findByRole('button', { name: 'Bind studio' }));
+      await screen.findByText(fingerprint);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(fingerprint)).toBeNull();
+      expect(trustHostKey).not.toHaveBeenCalled();
+      expect(oriaCoreRuntime.saveWorkspaceConfig).not.toHaveBeenCalled();
+    });
+
+    it('refuses a changed host key without offering to trust it', async () => {
+      const { oriaCoreRuntime } = installProbe({
+        ok: false,
+        errorClass: 'host-key-changed',
+        message: 'changed',
+      });
+      render(card());
+      await openSettings(false, false);
+      fireEvent.click(await screen.findByRole('button', { name: 'Bind studio' }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(/differs from the recorded one/);
+      expect(screen.queryByRole('button', { name: 'Trust this host' })).toBeNull();
+      expect(oriaCoreRuntime.saveWorkspaceConfig).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an auth failure', { ok: false, errorClass: 'auth-failed', message: 'x' }],
+      ['a result without a host-key status', { ok: true }],
+      ['an unknown error', { ok: false, errorClass: 'unknown', message: 'x' }],
+    ])('does not block binding on %s', async (_label, result) => {
+      const { oriaCoreRuntime } = installProbe(result);
+      render(card());
+      await openSettings(false, false);
+      fireEvent.click(await screen.findByRole('button', { name: 'Bind studio' }));
+      await waitFor(() => expect(oriaCoreRuntime.saveWorkspaceConfig).toHaveBeenCalledOnce());
+    });
+  });
+
   it.each([
     ['en', 'Device settings', 'Current', 'Switch to STUDIO', 'Switch'],
     ['zh', '设备设置', '当前', '切换到 STUDIO', '切换'],

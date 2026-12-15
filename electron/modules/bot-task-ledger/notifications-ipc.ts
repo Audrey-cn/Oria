@@ -2,8 +2,6 @@ import { ipcMain } from 'electron';
 import { windowRegistryService } from '../window-registry';
 import type { BotTaskNotifier } from './notifications';
 
-const CHANNEL = 'bot-task-notifications:set-viewing';
-
 function idOrNull(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : null;
 }
@@ -21,8 +19,8 @@ export function registerBotTaskViewingIpc(
     const value = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     notifier.setViewing({ sessionId: idOrNull(value.sessionId), groupId: idOrNull(value.groupId) });
   };
-  ipcMain.on(CHANNEL, listener);
+  ipcMain.on('bot-task-notifications:set-viewing', listener);
   return () => {
-    ipcMain.removeListener(CHANNEL, listener);
+    ipcMain.removeListener('bot-task-notifications:set-viewing', listener);
   };
 }

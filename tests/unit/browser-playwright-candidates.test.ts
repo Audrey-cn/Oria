@@ -21,7 +21,7 @@ vi.mock('node:fs', () => ({
   statSync: (file: string) => (h.files.has(file) ? { isFile: () => true, size: 42 } : undefined),
 }));
 vi.mock('../../electron/modules/logger', () => ({
-  loggerService: { createModuleLogger: () => ({ warn: vi.fn() }) },
+  loggerService: { createModuleLogger: () => ({ warn: vi.fn(), info: vi.fn() }) },
 }));
 
 const cache = join('test', 'cache');

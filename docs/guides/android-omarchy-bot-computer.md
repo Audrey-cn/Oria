@@ -1,81 +1,57 @@
 # Android Omarchy 口袋 Bot-Computer / Pocket Bot-Computer
 
-把闲置的 ARM64 Android 手机或平板变成 Oria 的常驻远程电脑：运行 [Audrey-cn/omarchy-android](https://github.com/Audrey-cn/omarchy-android)，通过 SSH 隧道访问本机 VNC，无需 Docker。目标是约 **3 W、静音、内置电池 UPS、24×7**；功耗和持续在线能力取决于设备、负载及 OEM 后台策略，请实测。
+把 ARM64 安卓设备上的 [Omarchy 桌面](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/initial-install.md)接入 Oria。先验证 SSH，再按需启用 VNC。约 3 W 仅为轻载估算，请[测量实际功耗并检查锁屏后能否重连](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#锁屏重连测试)。
 
-Reuse an idle ARM64 Android phone or tablet running Omarchy Android as an always-on Oria computer. SSH tunnels carry loopback VNC; Docker is unnecessary. Aim for **~3 W, silent operation, battery-backed UPS and 24/7 availability**. Measure actual power and uptime on your device; these are targets, not guarantees.
+Connect Oria to [Omarchy Android](https://github.com/Audrey-cn/omarchy-android). Check SSH first, then enable VNC if needed. The 3 W figure is a light-load estimate. [Measure power and test reconnection](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#lock-screen-test) on your device.
 
-## 1. 硬件与供电 / Hardware and power
+## 1. 先在手机上启动桌面 / Start the desktop on the phone
 
-- **8 GB RAM** 适合轻量浏览器和终端；**16 GB** 更适合多标签页和开发工具。先按上游安装指南完成 Omarchy 并确认桌面可用。 / Use 8 GB for light browser/terminal work, or 16 GB for more tabs and developer tools. Install Omarchy using the upstream guide and confirm its desktop works first.
-- 使用可靠电源、保持通风；支持时启用 **80% 充电上限或旁路供电**。电池可跨越短时断电，但不能保证网络不断；请测试拔电恢复。 / Use a reliable charger and ventilation; enable an **80% charge limit or bypass charging** if supported. Test unplugging and reconnecting power; battery backup does not preserve your router's connectivity.
+按[安装指南](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/initial-install.md#新用户首次安装)装好一体 App，打开 Sway 终端。用 `cat /etc/os-release` 核对 Ubuntu，用 `omarchy-component-update status --json` 查看已安装的桌面组件。如果找不到启动器，请先阅读[组件更新说明](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/component-updates.md)。已有 Termux 源码环境的读者可以直接看第 4 节。
 
-## 2. 防休眠 OEM 清单 / OEM anti-sleep checklist
+Follow the [installation guide](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/initial-install.md#english). In the Sway terminal, check Ubuntu with `cat /etc/os-release` and the installed component with `omarchy-component-update status --json`. If the launcher is missing, check [component updates](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/component-updates.md#english). If already using a separate Termux checkout, see section 4.
 
-对 Omarchy Android、Termux（若使用）和 Tailscale 逐项检查；不同品牌设置名可能不同。 / Apply these to Omarchy Android, Termux (if used), and Tailscale; OEM labels vary.
+## 2. 记录供电与屏幕状态 / Record power and screen state
 
-- 开发者选项 → **充电时保持唤醒**。 / Developer options → **Stay awake while plugged in**.
-- 最近任务中锁定应用，不被一键清理。 / Lock apps in Recents so “clear all” leaves them running.
-- 电池 → **不受限制**，关闭该应用的省电优化。 / Battery → **Unrestricted**; disable app battery optimization.
-- 开启自启动、后台运行及所需的全部权限（包括通知、网络、VPN 授权）。 / Enable auto-start, background activity, and all required permissions, including notifications, network access, and VPN consent.
-- Termux 可执行 `termux-wake-lock`；重启后重新检查服务与 OEM 设置。 / In Termux, use `termux-wake-lock` when available; recheck services and OEM settings after reboot.
+先在亮屏时测试。记下网络、充电状态及系统后台限制。锁屏复测时保持这些条件不变，确认屏幕确实熄灭。部分设备充电时会保持亮屏。若后台进程被暂停，请按[设备排查指南](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#简体中文)逐项复核。
 
-可选：Android 12+ 若后台子进程被 Phantom Process Killer 杀掉，在已授权 USB 调试的电脑上执行，并重新检查当前值： / Optional: if Android 12+ kills background child processes, run from an authorized ADB computer and verify:
+Start with the display on. Record network, charging and background restrictions. Keep these conditions unchanged during the lock test and confirm the screen is off. Charging can keep some displays awake. If the session stalls, use the [device checklist](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#english).
 
-```sh
-adb shell device_config put activity_manager max_phantom_processes 2147483647
-adb shell device_config get activity_manager max_phantom_processes
-```
+## 3. 选择网络 / Choose a network
 
-部分较新系统还支持 `adb shell settings put global settings_enable_monitor_phantom_procs false`。支持情况和持久性取决于 ROM；这不替代上述清单。参考 [Termux 项目的讨论](https://github.com/termux/termux-app/issues/3506)。 / Some newer systems also support that settings command. ROM support and persistence vary; this does not replace the checklist. See the linked Termux discussion.
+在可信局域网内可直接用手机的局域网地址。跨网时，若使用 [Android Tailscale](https://tailscale.com/docs/install/android)，让手机和 Oria 电脑加入同一网络，并确保访问策略允许选定的 SSH 端口。用手机应用显示的地址。独立的 Ubuntu 用户态 Tailscale 节点有自己的地址和登录流程。两者不能混用。
 
-## 3. Tailscale 零配置联网 / Zero-config networking
+Use the phone’s address on a trusted LAN. For remote access with the Android Tailscale app, join the same tailnet on the Oria computer and allow the selected SSH port in the access policy. Use the address shown in the phone app. A userspace Tailscale node in Ubuntu has its own address and sign-in flow.
 
-在手机安装 [Android Tailscale 应用](https://tailscale.com/docs/install/android)，允许 VPN，连接后让 Oria 所在电脑加入同一 tailnet；访问策略需允许该电脑连接手机的 SSH 端口。无需路由器端口映射。在 Android 应用中复制手机的 `100.x.y.z` 地址；同一 LAN 也可直接用手机的局域网 IP。
+## 4. 选择连接环境 / Choose the remote environment
 
-Install the Android Tailscale app, approve its VPN, and join the Oria computer to the same tailnet. Allow the phone's SSH port in tailnet access policies. No router port forwarding is needed. Copy the phone's `100.x.y.z` address from the app, or use its LAN IP locally.
+| 环境 / Environment                                  | 只读检查 / Status only                       | 远程画面 / Display                                          |
+| --------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------- |
+| 一体 App 的 Ubuntu 终端 / Ubuntu in the app         | `omarchy-pocket-server --dry-run`            | WayVNC 共享当前 Sway 桌面 / Shares the running Sway session |
+| 另装 Termux 的仓库根目录 / Separate Termux checkout | `bash scripts/home-server-mode.sh --dry-run` | TigerVNC 提供独立会话 / Separate TigerVNC session           |
 
-可选：Termux/proot 中若已配置可访问自身 tailscaled 的 CLI，可运行： / Optional: if a Termux/proot CLI can reach its own configured tailscaled, run:
+使用 OpenSSH 时，先按 [Omarchy 连接指南](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#简体中文)配置公钥和所选环境的 VNC 认证。默认 OpenSSH 端口为 `8022`，VNC 默认关闭。只用 SSH 时去掉 `--dry-run`。需要桌面时将它换成 `--with-vnc`，通过 SSH 隧道连接远端回环地址 `127.0.0.1:5901`。Android Tailscale 应用和 guest 的 `--with-tailscale` 是两条路线。后者使用 Tailscale SSH 端口 `22`，需单独登录。
 
-```sh
-tailscale ip -4
-```
+For OpenSSH, follow the [connection guide](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#english) to set up public keys and VNC authentication. For OpenSSH alone, remove `--dry-run`. The default port is `8022`. For desktop access, replace that flag with `--with-vnc` and tunnel the remote loopback port `127.0.0.1:5901` over SSH. VNC is off by default. The separate guest `--with-tailscale` mode uses Tailscale SSH on port `22` and needs its own login.
 
-[CLI 文档](https://tailscale.com/docs/reference/tailscale-cli)说明 `-4` 仅返回 IPv4。Android VPN 应用和 Linux CLI 不共享 daemon；只装 Android 应用时，Oria 的 CLI 探测可能为空，手填应用显示的 IP 即可。无 root 的 proot 运行独立 daemon 通常需 userspace networking，普通 SSH 监听不会自动经其代理对外开放；优先使用 Android 应用。
+保持启动器运行。重启手机后，重新打开相同环境，按需恢复 VPN，启动服务并在 Oria 中重新连接。看到 `RFB 003.008` 说明服务有响应，还需确认登录、画面与键盘输入。
 
-The CLI's `-4` flag returns IPv4 only. The Android VPN app does not share a daemon with a Linux CLI. An empty CLI probe is expected for app-only setups: enter the app's IP manually. A separate rootless proot daemon generally needs userspace networking and explicit inbound forwarding for SSH; prefer the Android app.
-
-## 4. 家庭服务器模式 / Home server mode
-
-在 **omarchy-android 的仓库目录**、该版本要求的 Termux/宿主环境中运行（不是 Oria 仓库）： / From the **omarchy-android checkout**, in the Termux/host environment required by that version (not the Oria checkout):
-
-```sh
-cd /path/to/omarchy-android
-test -f scripts/home-server-mode.sh && bash scripts/home-server-mode.sh
-```
-
-使用提供此脚本的分支/版本；如果文件不存在，先核对上游分支与说明。本文未验证其当前发布可用性或命令行参数。服务器模式应提供纯黑、低亮 OLED 状态屏、`sshd` 以及仅监听 **127.0.0.1:5901** 的 VNC。保持状态屏前台，先确认服务实际启动；OLED 黑色像素可降低屏幕耗电，LCD 不具备同样效果。
-
-Use a branch/version that includes this script; if absent, check upstream branch instructions. Its current release availability and CLI options have not been verified here. Server mode should provide a pure-black, dim OLED status screen, `sshd`, and VNC listening only on **127.0.0.1:5901**. Keep the status screen foreground and verify services actually start. Black OLED pixels reduce display power; LCD behavior differs.
-
-在运行服务的环境中用 `ss -ltn` 检查监听地址；SSH 用户和端口以启动输出为准（Termux 常用 8022，Linux sshd 常用 22）。SSH 登录的环境必须能访问该 VNC loopback。为 SSH 配置公钥，并设置 VNC 密码；不要把 5901 暴露到公网或 `0.0.0.0`。
-
-Check listeners with `ss -ltn` in the service environment. Use the reported SSH user/port (commonly 8022 for Termux, 22 for Linux sshd). The SSH login environment must reach that VNC loopback. Configure an SSH public key and a VNC password; keep port 5901 off public interfaces.
+Leave the launcher running. After a reboot, reopen the same environment, reconnect the VPN if used, restart the launcher and reconnect in Oria. An `RFB 003.008` greeting confirms a response. Check login, display and keyboard input separately.
 
 ## 5. 连接 Oria / Connect Oria
 
-在 Oria 的 **SSH Host Settings / SSH 主机设置** 中添加设备；Bot-Computer 设备窗口的高级设置可填写连接信息： / Add the device in **SSH Host Settings**; connection fields are available in the Bot-Computer device dialog's advanced settings:
+先在 Oria 所在电脑上确认主机指纹，验证 SSH 能无交互登录。打开 **连接副主机** 或 **管理副主机**，展开 **高级设置**。此路线无需部署 Docker。
 
-| 字段 / Field    | 值 / Value                                                            |
-| --------------- | --------------------------------------------------------------------- |
-| Host            | 手机 LAN IP 或 Tailscale IP / Phone LAN or Tailscale IP               |
-| SSH user        | 服务实际用户 / Actual SSH service user                                |
-| SSH port        | 启动输出中的端口 / Port reported at startup                           |
-| SSH key         | Oria 电脑上对应的私钥路径 / Matching private key on the Oria computer |
-| Remote VNC port | `5901`                                                                |
-| VNC password    | 服务端配置的密码 / Password configured on the server                  |
+Verify the host fingerprint on the Oria computer and check that SSH can sign in without interactive prompts. Open **Connect companion** or **Manage companion**, then **Advanced settings**. This route needs no Docker deployment.
 
-保存并连接。Oria 经 SSH 转发远端 `127.0.0.1:5901`；Host 填手机 IP，不能填 Oria 自己的 `127.0.0.1`。探测识别 Android Omarchy 后会建议 `android-omarchy-direct`，Docker 部署入口显示直接连接指引；不会为手机创建 Docker 容器。
+| 字段 / Field                    | 填写内容 / Value                                                                                                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 主机 / Host                     | 手机局域网或 Android Tailscale 地址。使用 guest Tailscale SSH 时选 guest 节点地址。 / Phone LAN or Android Tailscale IP. For guest Tailscale SSH use the guest node’s IP.                    |
+| SSH 用户 / SSH user             | 目标环境中 `id -un` 显示的用户 / The user reported by `id -un` in the target environment                                                                                                     |
+| SSH 端口 / SSH port             | 以启动器输出为准。OpenSSH 默认 `8022`，guest Tailscale SSH 用 `22`。 / Check the launcher output. OpenSSH defaults to `8022`, guest Tailscale SSH uses `22`.                                 |
+| SSH 密钥路径 / SSH key path     | 可选。按需指定电脑上的私钥路径。Tailscale SSH 遵循节点策略。 / Optional local private key path. Tailscale SSH follows the tailnet policy.                                                    |
+| 远程 VNC 端口 / Remote VNC port | 按手机启动器填写，默认 `5901`。若 Oria 预填 `5900`，请核对。 / Match the phone’s VNC port, normally `5901`. Check any preset of `5900`.                                                      |
+| VNC 密码 / VNC password         | 仅供本次连接。按提示提供 VNC 凭据，WayVNC 可能还需要共享用户名。 / For this connection only. Enter the configured VNC credentials when prompted, including the WayVNC username if requested. |
 
-Save and connect. Oria tunnels the remote `127.0.0.1:5901` through SSH. Host must be the phone's IP, not Oria's own loopback. When detected, Android Omarchy recommends `android-omarchy-direct`; Docker deployment shows direct-connection guidance.
+Oria 通过 SSH 自动建立隧道，访问手机端的回环地址。桌面不可用时，先确认手机启动器已启用 `--with-vnc`，再分别核对 SSH 登录、VNC 认证、画面与键盘输入。最后进行[十分钟锁屏重连测试](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#锁屏重连测试)。
 
-连不上时依次检查：Tailscale 在线及策略 → SSH 用户/端口/密钥 → SSH 环境可达的 loopback VNC → OEM 后台限制。试一次拔电、网络切换及重启后的重连，再作为常驻设备使用。 / Troubleshoot in order: Tailscale connectivity/policy → SSH user/port/key → VNC loopback reachable from SSH → OEM background restrictions. Test reconnection after unplugging, switching networks, and rebooting before relying on unattended operation.
+Oria creates the SSH tunnel to the phone’s loopback address. If the desktop is unavailable, check that the launcher is running with `--with-vnc`. Verify SSH login, VNC authentication, a visible desktop and keyboard input separately. Finish with the [ten-minute lock-screen test](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#lock-screen-test).

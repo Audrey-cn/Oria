@@ -830,11 +830,20 @@ def failed_delegations_for_session(
             error = entry.get("error") or result.get("error")
             failed.append({
                 "delegation_id": delegation_id, "task_index": index, "status": status,
-                # ``goals`` is the whole call's list (split units store it too); task_index indexes it.
-                "goal": str((goals[index] if 0 <= index < len(goals) else goals[0]) or ""),
+                "goal": str(_failed_task_goal(task, goals, index) or ""),
                 "error": str(error) if error else None,
                 "dispatched_at": dispatched_at, "completed_at": completed_at})
     return failed[:limit]
+
+
+def _failed_task_goal(task: dict[str, Any], goals: list, index: int) -> str:
+    """Goal of result ``task_index`` *index*. ``goals`` is normally the whole call's list (task_index indexes it), but
+    a unit may carry only its own goals aligned with ``task_indexes``: then the position in ``task_indexes`` wins, so
+    a failed sibling is never labelled with another task's goal."""
+    indexes = task.get("task_indexes")
+    if isinstance(indexes, list) and index in indexes and len(goals) == len(indexes) and index >= len(goals):
+        return goals[indexes.index(index)]
+    return goals[index] if 0 <= index < len(goals) else goals[0]
 
 
 # ── In-memory registry queries ──────────────────────────────────────────────

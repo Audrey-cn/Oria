@@ -57,6 +57,36 @@ export function notifyBotEventWhenUnfocused(
   return true;
 }
 
+const LEDGER_RECENT_MS = 60_000;
+
+/**
+ * Ledger-tracked tasks are announced by the main process (BotTaskNotifier), the single
+ * owner for them. A thread counts as ledger-owned while it has an unsettled task, or one
+ * that settled moments ago, so this hook does not announce the same event twice.
+ */
+export function hasLedgerTaskForThread(
+  tasks: ReadonlyArray<{
+    sessionId?: string;
+    groupId?: string;
+    status: string;
+    finishedAt?: number;
+    updatedAt: number;
+  }>,
+  sessionId?: string | null,
+  groupId?: string | null,
+  now: number = Date.now()
+): boolean {
+  return tasks.some((task) => {
+    const sameThread = groupId
+      ? task.groupId === groupId
+      : !!sessionId && task.sessionId === sessionId;
+    if (!sameThread) return false;
+    if (task.status === 'cancelled') return false;
+    const terminal = task.status === 'completed' || task.status === 'failed';
+    return !terminal || now - (task.finishedAt ?? task.updatedAt) < LEDGER_RECENT_MS;
+  });
+}
+
 /**
  * Watches active Bot turn completion & pending approvals to trigger native desktop
  * notifications when the app window is in the background.
@@ -68,6 +98,7 @@ export function useBotDesktopNotifications({
   running,
   lastAssistantText,
   pendingApprovalCount,
+  ledgerOwnsThread = false,
 }: {
   language: BotLanguage;
   botName: string;
@@ -75,14 +106,18 @@ export function useBotDesktopNotifications({
   running: boolean;
   lastAssistantText?: string;
   pendingApprovalCount: number;
+  /** The main-process ledger notifier owns this thread's events; stay silent. */
+  ledgerOwnsThread?: boolean;
 }): void {
+  const ledgerOwnsRef = useRef(ledgerOwnsThread);
+  ledgerOwnsRef.current = ledgerOwnsThread;
   const prevRunningRef = useRef(running);
   const prevApprovalsRef = useRef(pendingApprovalCount);
 
   useEffect(() => {
     const wasRunning = prevRunningRef.current;
     prevRunningRef.current = running;
-    if (wasRunning && !running && lastAssistantText?.trim()) {
+    if (wasRunning && !running && lastAssistantText?.trim() && !ledgerOwnsRef.current) {
       notifyBotEventWhenUnfocused(
         {
           kind: 'task-complete',
@@ -98,7 +133,7 @@ export function useBotDesktopNotifications({
   useEffect(() => {
     const prevCount = prevApprovalsRef.current;
     prevApprovalsRef.current = pendingApprovalCount;
-    if (pendingApprovalCount > prevCount) {
+    if (pendingApprovalCount > prevCount && !ledgerOwnsRef.current) {
       notifyBotEventWhenUnfocused(
         {
           kind: 'approval-request',

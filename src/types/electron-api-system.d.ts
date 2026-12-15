@@ -151,6 +151,13 @@ declare global {
         listener: (navigation: { kind: 'open-session'; sessionId: string }) => void
       ) => () => void;
       onSwitchMode?: (listener: (mode: 'workbench' | 'bots') => void) => () => void;
+      setBotTaskViewing?: (viewing: {
+        sessionId?: string | null;
+        groupId?: string | null;
+      }) => void;
+      onOpenTaskInbox?: (
+        listener: (navigation: { kind: 'open-task-inbox'; taskId?: string }) => void
+      ) => () => void;
     };
     usageTracker?: {
       getRecords: (

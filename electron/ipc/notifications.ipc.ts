@@ -168,7 +168,8 @@ function routeNotificationClick(
 
 async function routeNotification(
   options: NotificationOptions,
-  targetWebContentsId?: number
+  targetWebContentsId?: number,
+  onClick?: () => void
 ): Promise<boolean> {
   const deliveredToCompanion = await deliverCompanionNotification(options);
   if (!deliveredToCompanion && !Notification.isSupported()) return false;
@@ -198,10 +199,10 @@ async function routeNotification(
     targetWindow.once('focus', () => liveNotifications.clearUnread());
   }
   notification?.once('click', () =>
-    routeNotificationClick(targetWebContentsId, options.sessionId, false)
+    onClick ? onClick() : routeNotificationClick(targetWebContentsId, options.sessionId, false)
   );
   notification?.once('action', () =>
-    routeNotificationClick(targetWebContentsId, options.sessionId, true)
+    onClick ? onClick() : routeNotificationClick(targetWebContentsId, options.sessionId, true)
   );
   notification?.show();
   return true;
@@ -291,4 +292,14 @@ export async function showNotification(options: NotificationOptions): Promise<bo
     ? windowRegistryService.getBySessionId(parsed.data.sessionId)?.webContentsId
     : undefined;
   return routeNotification(parsed.data, targetWebContentsId);
+}
+
+/** Main-process producer whose click is handled in-process (e.g. open the task inbox). */
+export async function showNotificationWithClick(
+  options: NotificationOptions,
+  onClick: () => void
+): Promise<boolean> {
+  const parsed = notificationOptionsSchema.safeParse(options);
+  if (!parsed.success) return false;
+  return routeNotification(parsed.data, undefined, onClick);
 }

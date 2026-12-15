@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { readBotConnectors } from '../model/botCapabilityLoader';
+import { BotConnectorGapNotice, useMissingConnectors } from './BotConnectorGapNotice';
 import {
   ArrowUpRight,
   Check,
@@ -128,6 +130,13 @@ export function BotCustodyLaunchCard({
     : [];
   const selectedBot = specialists.find((card) => card.id === assigneeId) ?? bot;
   const delegated = selectedBot.id !== bot.id;
+  const formRef = useRef<HTMLFormElement>(null);
+  const missingConnectors = useMissingConnectors(
+    [launch.goalPrompt, acceptanceCriteria],
+    undefined,
+    delegated ? selectedBot.id : null,
+    () => readBotConnectors(selectedBot.profile ?? 'default')
+  );
   const tierHint =
     tier === 'overnight'
       ? zh
@@ -165,6 +174,7 @@ export function BotCustodyLaunchCard({
         </p>
 
         <form
+          ref={formRef}
           className="bot-custody-launch-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -318,6 +328,17 @@ export function BotCustodyLaunchCard({
                 </div>
               </div>
             </div>
+
+            {delegated && (
+              <BotConnectorGapNotice
+                language={language}
+                targetName={selectedBot.displayName}
+                targetProfile={selectedBot.profile ?? null}
+                missing={missingConnectors}
+                disabled={submitting}
+                onSendAnyway={() => formRef.current?.requestSubmit()}
+              />
+            )}
 
             {error && (
               <p role="alert" className="bot-error bot-onboarding-error">

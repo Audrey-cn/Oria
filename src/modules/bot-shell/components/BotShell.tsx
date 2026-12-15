@@ -1,3 +1,4 @@
+import { readBotConnectors, warmBotCapabilities } from '../model/botCapabilityLoader';
 import { useSwitchFrame } from '../../chat-shell';
 import type { BotHandoffReturnRef } from '../../../shared/lib/botHandoff';
 import type { BotTaskRecord } from '../../../../electron/modules/bot-task-ledger/types';
@@ -209,6 +210,13 @@ function BotShellInner({
   const pendingLaunchTask = useAppStore((state) => state.pendingLaunchTask);
   const { loading, selectBot } = c;
   const selectedCardId = c.selectedBot?.id;
+  const rosterKey = c.allCards
+    .flatMap((entry) => (entry.kind === 'direct' ? [entry.profile ?? 'default'] : []))
+    .join('\n');
+  useEffect(() => {
+    // Warm connector/model facts so a Chief send never waits on them.
+    if (rosterKey) void warmBotCapabilities(rosterKey.split('\n'));
+  }, [rosterKey]);
   const chief = c.allCards.find((entry) => entry.kind === 'direct' && entry.profile === null);
   const targetGroupId = pendingBotTarget?.groupId;
   const targetGroupExists = groups.groups.some((room) => room.room_id === targetGroupId);
@@ -594,6 +602,12 @@ function BotShellInner({
                       setForwardToast({ id: Date.now(), target });
                     }}
                     onOpenConversation={openForwardedTarget}
+                    loadTargetConnectors={(target) =>
+                      readBotConnectors(
+                        target.profile ??
+                          (target.id.startsWith('profile:') ? target.id.slice(8) : 'default')
+                      )
+                    }
                     onDeliver={async (target, text, id): Promise<BotMaterialDeliveryOutcome> => {
                       if (target.kind === 'group') {
                         if (!groups.available)

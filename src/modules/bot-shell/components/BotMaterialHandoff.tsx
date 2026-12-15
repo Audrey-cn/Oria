@@ -8,6 +8,8 @@ import { ArrowUpRight, Check, Forward, Search, Users } from 'lucide-react';
 import { shouldSubmitMultilineInput, type ParsedMaterialHandoff } from '@/shared/utils';
 import { readBotBackendConfig } from '../model/botBackendConfig';
 import type { BotLanguage } from '../model/types';
+import type { BotCapabilityConnector } from '../../../shared/lib/botCapabilityManifest';
+import { BotConnectorGapNotice, useMissingConnectors } from './BotConnectorGapNotice';
 import { BotGlassModal } from './BotGlassModal';
 import { BotOrb } from './BotOrb';
 
@@ -22,6 +24,8 @@ export interface BotMaterialSource {
   slug?: string | null;
   /** Optional contiguous selection captured when the user highlights part of a bubble. */
   selectedExcerpt?: string;
+  /** Connector ids the origin thread's recent tool calls or cards used (optional host hint). */
+  connectorHints?: readonly string[];
 }
 
 export interface BotMaterialTarget {
@@ -214,6 +218,7 @@ export function BotMaterialHandoff({
   onDeliver,
   onAccepted,
   onOpenConversation,
+  loadTargetConnectors,
   onClose,
 }: {
   source: BotMaterialSource;
@@ -227,6 +232,10 @@ export function BotMaterialHandoff({
   /** When supplied by the host shell, accepted sends close the sheet and surface a quiet toast. */
   onAccepted?: (target: BotMaterialTarget) => void;
   onOpenConversation?: (target: BotMaterialTarget) => void;
+  /** Connector facts for a direct Bot target; undefined means unknown, which shows no notice. */
+  loadTargetConnectors?: (
+    target: BotMaterialTarget
+  ) => Promise<readonly BotCapabilityConnector[] | undefined>;
   onClose: () => void;
 }) {
   const zh = language === 'zh';
@@ -258,6 +267,13 @@ export function BotMaterialHandoff({
   const valid = !!destination && destination.available !== false && !!excerpt.trim();
   const locked = status === 'sending' || status === 'accepted';
   const isLongQuote = excerpt.length > 140 || excerpt.split('\n').length > 3;
+
+  const missingConnectors = useMissingConnectors(
+    [excerpt, trimmedNote],
+    source.connectorHints,
+    destination?.kind === 'bot' && destination.available !== false ? target : null,
+    loadTargetConnectors && destination ? () => loadTargetConnectors(destination) : undefined
+  );
 
   const filteredTargets = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -531,6 +547,17 @@ export function BotMaterialHandoff({
               </p>
             </div>
           </div>
+
+          {destination && status !== 'accepted' && (
+            <BotConnectorGapNotice
+              language={language}
+              targetName={destination.name}
+              targetProfile={resolveTargetProfile(destination)}
+              missing={missingConnectors}
+              disabled={locked}
+              onSendAnyway={() => void submitForward()}
+            />
+          )}
 
           {status === 'failed' && failure && (
             <p role="alert" className="bot-forward-status bot-forward-status--error">

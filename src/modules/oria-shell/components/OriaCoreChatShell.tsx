@@ -441,7 +441,7 @@ function ChatShellContent() {
       const connector = view === 'mcp' && detail.connectorId;
       if (!connector) clearPendingConnectorInspect();
       startTransition(() => {
-        setConnectorProfile(connector ? detail.profile : undefined);
+        setConnectorProfile(view === 'mcp' ? detail.profile : undefined);
         setIsSettingsOpen(true);
         if (view && view in settingsCapabilitySection) {
           setSettingsSection(settingsCapabilitySection[view as CapabilityCenterPage]);

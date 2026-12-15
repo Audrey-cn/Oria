@@ -750,6 +750,10 @@
   font-size: var(--oria-text-caption, 12px);
   line-height: 1.5;
 }
+[data-bot-forward-connector-notice] > span {
+  flex: 1;
+  min-width: 0;
+}
 .bot-forward-status--ok {
   color: var(--oria-text-primary-bot);
 }

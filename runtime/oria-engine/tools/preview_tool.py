@@ -47,6 +47,9 @@ _READ_FAILURES = {
     "page_protected": "Read permission was granted. Oria's page protection blocked the read.",
     "gmail_composer": "Open one Gmail compose window or draft and check that all fields are visible.",
     "gmail_recipient": "Expand To in Gmail and check that it is empty or has one accepted address.",
+    "gmail_subject": "The Gmail subject is not visible or editable.",
+    "gmail_body": "The Gmail message body cannot be safely identified or is covered.",
+    "gmail_attachment": "Complete drafts with attachments, quotes or signatures manually in Gmail.",
     "gmail_editor": "Gmail needs a visible subject and a simple plain-text message without attachments.",
     "read_unavailable": "Read permission was granted. The browser could not complete the read.",
 }

@@ -104,6 +104,27 @@ describe('Gmail compose-only access', () => {
     await expect(commit(checked.nonce)).rejects.toThrow();
     expect(events).toEqual([]);
   });
+  it('preserves a plain Gmail direction wrapper and ignores the empty uploader', async () => {
+    const { editor, inspect, field, commit, to } = fixture();
+    editor.innerHTML = '<div dir="ltr">Prior line<br></div>';
+    to.insertAdjacentHTML('afterend', '<input type="file"><input type="hidden" name="to">');
+    const wrapper = editor.firstElementChild;
+    await inspect();
+    await commit((await field(3, 'Replacement')).nonce);
+    expect(editor.firstElementChild).toBe(wrapper);
+    expect(wrapper?.textContent).toBe('Replacement');
+  });
+  it.each([
+    ['<div hidden>Hidden text</div>', 'gmail_editor'],
+    ['<div>First</div><div>Second</div>', 'gmail_editor'],
+    ['<span style="display:none">Hidden</span>', 'gmail_editor'],
+    ['<div class="gmail_signature">Do not touch</div>', 'gmail_attachment'],
+    ['<a download href="#">File</a>', 'gmail_attachment'],
+  ])('rejects non-plain content %s', async (html, reason) => {
+    const { editor, inspect } = fixture();
+    editor.innerHTML = html;
+    await expect(inspect()).rejects.toMatchObject({ reason });
+  });
   it('cannot treat unaccepted text as a recipient', async () => {
     const { inspect, field, commit, to, review } = fixture();
     await inspect();

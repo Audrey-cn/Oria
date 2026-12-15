@@ -35083,7 +35083,7 @@
     {
       "path": "tools/preview_tool.py",
       "upstreamSha256": "945d655f0287aeaa8563101e31b4f6b76e1992e565a7e6468c9f59e804091fb3",
-      "currentSha256": "fe726d6dbcbabe57b9730d829cb3f3a1de235b80543bd402f37e0f2c02579c50",
+      "currentSha256": "17756bae701037d464848be60cc5af363ed784172097f97bcfa69554386f0eeb",
       "reason": "newcc-runtime-integration"
     },
     {

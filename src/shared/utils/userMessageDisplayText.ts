@@ -1,3 +1,5 @@
+
+import { stripHandoffHeader, stripHandoffReturnHeader } from '../lib/botHandoff';
 import {
   parseProposalDecisionPrompt,
   readProposalDecision,
@@ -104,7 +106,8 @@ function stripAnnotations(
 }
 
 /** Work on display text only. Keep authored whitespace and the original transport payload. */
-function sanitizeUserMessage(text: string, language: string) {
+function sanitizeUserMessage(rawText: string, language: string) {
+  const text = stripHandoffReturnHeader(stripHandoffHeader(rawText));
   const attachments = new Set<string>();
   const imagePaths = new Set<string>();
   const screenshot = language === 'zh' ? '屏幕截图' : 'Screenshot';

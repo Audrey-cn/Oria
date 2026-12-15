@@ -7,6 +7,7 @@ import {
   useOptionalBotRuntime,
 } from '../context/BotRuntimeContext';
 import { botTaskAttentionCount, useBotTasks } from '../hooks/useBotTasks';
+import { useBotHandoffReturns } from '../hooks/useBotHandoffReturns';
 import type { BotShellTarget } from '../hooks/useBotShellMode';
 import {
   useCallback,
@@ -124,6 +125,12 @@ function BotShellInner({
   const isVisible = useContext(BotSurfaceVisibleContext);
   const { selectGroup } = groups;
   const tasks = useBotTasks(language);
+  useBotHandoffReturns({
+    tasks: tasks.tasks,
+    cards: c.allCards,
+    language,
+    send: c.sendHandoff,
+  });
   const [materialSource, setMaterialSource] = useState<BotMaterialSource | null>(null);
   const [forwardToast, setForwardToast] = useState<{
     id: number;

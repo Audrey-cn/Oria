@@ -1297,7 +1297,7 @@ export function useBotShell(
     );
   }, []);
   const sendHandoff = useCallback(
-    (botId: string, text: string, receiptId: string) => {
+    (botId: string, text: string, receiptId: string, sessionOverride?: string) => {
       const card = projectBotCards({
         profiles: profilesRef.current,
         sessions: sessionsRef.current,
@@ -1307,7 +1307,10 @@ export function useBotShell(
       if (!card) return Promise.resolve(false);
       const backend = readBotBackendConfig(card.profile);
       if (backend.engine !== 'oriaCore') return Promise.resolve(false);
-      const sessionId = resolveSessionIdForBot(card);
+      const sessionId =
+        sessionOverride && sessionsRef.current.some((entry) => entry.sessionId === sessionOverride)
+          ? sessionOverride
+          : resolveSessionIdForBot(card);
       return sendToBot(
         {
           key: card.id,

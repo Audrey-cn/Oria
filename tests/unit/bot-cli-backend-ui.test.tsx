@@ -271,7 +271,7 @@ describe('CLI Bot conversation eligibility', () => {
     expect(context).toEqual({
       version: 1,
       guidance: expect.arrayContaining([expect.any(String)]),
-      memoryStarmap: expect.stringContaining('Settings → Memory & context'),
+      memoryStarmap: expect.stringContaining('Settings → Memory & Data'),
     });
     expect(context).not.toHaveProperty('bots');
   });

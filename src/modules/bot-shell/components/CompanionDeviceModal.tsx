@@ -512,6 +512,7 @@ export function CompanionDeviceModal({
       const outcome = await trust({
         host: hostKey.host,
         port: hostKey.port,
+        hostKeyAlias: hostKey.hostKeyAlias,
         fingerprints: hostKey.keys.map((key) => key.fingerprint),
       });
       if (!outcome.ok) {

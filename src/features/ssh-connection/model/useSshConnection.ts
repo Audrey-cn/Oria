@@ -24,13 +24,14 @@ const emptyForm: SshFormState = {
 export interface SshHostKeyInfo {
   host: string;
   port: number;
+  hostKeyAlias?: string;
   keyType: string;
   fingerprint: string;
   keys: Array<{ keyType: string; fingerprint: string }>;
 }
 
 export type SshTestResult =
-  | { ok: true }
+  | { ok: true; hostKeyWarning?: boolean }
   | { ok: false; errorClass: string; message: string; hostKey?: SshHostKeyInfo };
 
 export function useSshConnection({
@@ -315,6 +316,7 @@ export function useSshConnection({
       const outcome = await api.trustHostKey({
         host: hostKey.host,
         port: hostKey.port,
+        hostKeyAlias: hostKey.hostKeyAlias,
         fingerprints: hostKey.keys.map((key) => key.fingerprint),
       });
       if (!outcome.ok) {

@@ -4,6 +4,10 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setSshConfigDumpForTests } from '../../electron/modules/ssh/host-keys';
+
+// Deterministic: never read the developer's real ssh config.
+setSshConfigDumpForTests(() => undefined);
 
 const { connectSocket } = vi.hoisted(() => ({ connectSocket: vi.fn() }));
 vi.mock('node:net', async (load) => ({

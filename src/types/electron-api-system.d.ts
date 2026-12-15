@@ -151,6 +151,13 @@ declare global {
         listener: (navigation: { kind: 'open-session'; sessionId: string }) => void
       ) => () => void;
       onSwitchMode?: (listener: (mode: 'workbench' | 'bots') => void) => () => void;
+      setBotTaskViewing?: (viewing: {
+        sessionId?: string | null;
+        groupId?: string | null;
+      }) => void;
+      onOpenTaskInbox?: (
+        listener: (navigation: { kind: 'open-task-inbox'; taskId?: string }) => void
+      ) => () => void;
     };
     usageTracker?: {
       getRecords: (
@@ -558,7 +565,7 @@ declare global {
         remoteDirectory?: string;
         useSshConfig?: boolean;
       }) => Promise<
-        | { ok: true }
+        | { ok: true; hostKeyWarning?: boolean }
         | {
             ok: false;
             errorClass: string;
@@ -566,6 +573,7 @@ declare global {
             hostKey?: {
               host: string;
               port: number;
+              hostKeyAlias?: string;
               keyType: string;
               fingerprint: string;
               keys: Array<{ keyType: string; fingerprint: string }>;
@@ -575,6 +583,7 @@ declare global {
       trustHostKey: (request: {
         host: string;
         port: number;
+        hostKeyAlias?: string;
         fingerprints: string[];
       }) => Promise<
         { ok: true } | { ok: false; reason: 'unavailable' | 'changed' | 'invalid' | 'failed' }

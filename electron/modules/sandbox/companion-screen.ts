@@ -14,7 +14,7 @@ import {
   companionVncPort,
   managedVncPort,
 } from '../../shared/companion-screen';
-import { knownHostsOption } from '../ssh/host-keys';
+import { hostKeyOptions } from '../ssh/host-keys';
 import { resolveSshRoute, wslCommand, type WslRoute } from '../ssh/target';
 import { listLocalSshConfigHosts } from './companion-ssh-config';
 import { companionScreenOptionsSchema, companionVncBootstrapSchema } from './ipc-schemas';
@@ -111,6 +111,13 @@ async function probeRfb(port: number, signal: AbortSignal): Promise<boolean> {
 }
 
 function sshArgs(options: CompanionScreenOptions) {
+  // Target-only args so `ssh -G` resolves the user's own known_hosts / StrictHostKeyChecking.
+  const resolveArgs = [
+    ...(options.port !== undefined ? ['-p', String(options.port)] : []),
+    ...(options.keyPath ? ['-i', options.keyPath] : []),
+    '--',
+    options.user ? `${options.user}@${options.host}` : options.host,
+  ];
   const args = [
     '-T',
     '-S',
@@ -121,10 +128,7 @@ function sshArgs(options: CompanionScreenOptions) {
     'ForkAfterAuthentication=no',
     '-o',
     'BatchMode=yes',
-    '-o',
-    'StrictHostKeyChecking=yes',
-    '-o',
-    knownHostsOption(),
+    ...hostKeyOptions(resolveArgs),
     '-o',
     'ConnectTimeout=10',
     '-o',

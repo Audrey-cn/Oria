@@ -45,13 +45,14 @@ export type SshErrorClass =
 export interface SshHostKeyInfo {
   host: string;
   port: number;
+  hostKeyAlias?: string;
   keyType: string;
   fingerprint: string;
   keys: Array<{ keyType: string; fingerprint: string }>;
 }
 
 export type SshProbeResult =
-  | { ok: true }
+  | { ok: true; hostKeyWarning?: boolean }
   | { ok: false; errorClass: SshErrorClass; message: string; hostKey?: SshHostKeyInfo };
 
 export type SshTrustHostKeyResult =
@@ -126,7 +127,12 @@ export function createSshApi(ipcRenderer: IpcRenderer) {
     connect: (id: string) => ipcRenderer.invoke(ch('ssh:connect'), id),
     test: (conn: TestSshConnectionRequest) =>
       ipcRenderer.invoke(ch('ssh:test'), conn) as Promise<SshProbeResult>,
-    trustHostKey: (request: { host: string; port: number; fingerprints: string[] }) =>
+    trustHostKey: (request: {
+      host: string;
+      port: number;
+      hostKeyAlias?: string;
+      fingerprints: string[];
+    }) =>
       ipcRenderer.invoke(ch('ssh:trust-host-key'), request) as Promise<SshTrustHostKeyResult>,
     disconnect: (id: string) => ipcRenderer.invoke(ch('ssh:disconnect'), id),
     onStatusChanged: (callback: (data: SshStatusChangedEvent) => void) =>

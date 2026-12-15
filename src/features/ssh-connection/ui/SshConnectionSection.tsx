@@ -66,7 +66,10 @@ interface SshConnectionSectionProps {
   setForm: Dispatch<SetStateAction<SshFormState>>;
   isActioning: boolean;
   isTesting: boolean;
-  testResult: { ok: true } | { ok: false; errorClass: string; message: string } | null;
+  testResult:
+    | { ok: true; hostKeyWarning?: boolean }
+    | { ok: false; errorClass: string; message: string }
+    | null;
   /** Fingerprint waiting for an explicit trust decision (form test when `id` is null). */
   pendingHostKey?: { id: string | null; hostKey: SshHostKeyPromptInfo } | null;
   isTrusting?: boolean;
@@ -639,6 +642,11 @@ export function SshConnectionSection({
                   {testResult.ok
                     ? t.sshTestOk
                     : `${t.sshTestFailed}: ${probeMessage(testResult.errorClass, form.authMethod === 'password')}`}
+                  {testResult.ok && testResult.hostKeyWarning && (
+                    <p data-ssh-host-key-warning className="mt-1 text-warning">
+                      {t.sshHostKeyCheckDisabled}
+                    </p>
+                  )}
                 </div>
               )}
               {pendingHostKey?.id === null && trustHostKey && dismissHostKey && (

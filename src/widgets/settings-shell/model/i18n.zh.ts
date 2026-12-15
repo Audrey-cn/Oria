@@ -404,6 +404,7 @@ export const i18nZh = {
   sshTestFailed: '连接测试失败',
   sshErrorUnreachable: '无法到达主机',
   sshErrorAuthFailed: '认证失败',
+  sshHostKeyCheckDisabled: '此主机在你的 SSH 配置中关闭了主机密钥校验（StrictHostKeyChecking no），Oria 沿用该设置，不会校验其指纹。',
   sshErrorHostKeyUnknown: '主机指纹未确认',
   sshErrorHostKeyChanged: '主机密钥已变更，已拒绝连接（可能存在中间人攻击）',
   sshErrorTimeout: '连接超时',

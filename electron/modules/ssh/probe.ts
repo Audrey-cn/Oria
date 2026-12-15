@@ -12,7 +12,12 @@
 
 import { spawn } from 'node:child_process';
 
-import { discoverHostKey, knownHostsOption, type HostKeyInfo } from './host-keys';
+import {
+  discoverHostKey,
+  hostKeyOptions,
+  userDisabledHostKeyChecking,
+  type HostKeyInfo,
+} from './host-keys';
 import { resolveSshRoute, wslCommand, type WslRoute } from './target';
 import type { SshConnection, SshErrorClass } from './types';
 
@@ -26,7 +31,11 @@ export interface SshProbeTarget {
 }
 
 export type SshProbeResult =
-  | { ok: true }
+  | {
+      ok: true;
+      /** The user's ssh config disables host-key checking for this host; Oria respects it. */
+      hostKeyWarning?: boolean;
+    }
   | {
       ok: false;
       errorClass: SshErrorClass;
@@ -54,33 +63,35 @@ export const sshPipe = process.platform === 'win32' ? 'overlapped' : 'pipe';
 
 const PROBE_TIMEOUT_MS = 15_000;
 
+/** Target-only args (no Oria -o overrides): what `ssh -G` needs to resolve the user's config. */
+export function sshResolveArgs(target: SshProbeTarget): string[] {
+  if (target.useSshConfig) return ['--', target.host];
+  const args: string[] = [];
+  if (target.port && target.port !== 22) args.push('-p', String(target.port));
+  if (target.authMethod === 'key' && target.keyPath) args.push('-i', target.keyPath);
+  return [...args, '--', `${target.username}@${target.host}`];
+}
+
 export function buildSshDestinationArgs(
   target: SshProbeTarget,
   options: readonly string[] = []
 ): string[] {
+  const resolveArgs = sshResolveArgs(target);
+  const operands = resolveArgs.slice(resolveArgs.indexOf('--'));
   const args = [
     '-o',
     'BatchMode=yes',
     '-o',
     'ConnectTimeout=10',
     // Explicit trust: an unknown key fails (the UI shows its fingerprint and asks), a changed
-    // key fails harder. Oria never writes known_hosts from ssh itself.
-    '-o',
-    'StrictHostKeyChecking=yes',
-    '-o',
-    knownHostsOption(),
+    // key fails harder. Oria never writes known_hosts from ssh itself. Every known_hosts file
+    // the user's own config would consult stays in play; a user-configured
+    // StrictHostKeyChecking=no is left alone (hostKeyOptions returns nothing then).
+    ...hostKeyOptions(resolveArgs),
+    // OpenSSH resolves User, Port, IdentityFile, and ProxyJump for an alias itself.
+    ...resolveArgs.slice(0, resolveArgs.indexOf('--')),
   ];
-  if (target.useSshConfig) {
-    // OpenSSH resolves User, Port, IdentityFile, and ProxyJump for the alias.
-    return [...args, ...options, '--', target.host];
-  }
-  if (target.port && target.port !== 22) {
-    args.push('-p', String(target.port));
-  }
-  if (target.authMethod === 'key' && target.keyPath) {
-    args.push('-i', target.keyPath);
-  }
-  return [...args, ...options, '--', `${target.username}@${target.host}`];
+  return [...args, ...options, ...operands];
 }
 
 /** Build the argv for a one-shot non-interactive probe. */
@@ -238,7 +249,11 @@ export async function probeSshConnection(
     child.once('exit', (code: number | null) => {
       if (settled) return;
       if (code === 0) {
-        finish({ ok: true });
+        finish(
+          userDisabledHostKeyChecking(sshResolveArgs(target))
+            ? { ok: true, hostKeyWarning: true }
+            : { ok: true }
+        );
         return;
       }
       if (route && code === 125) {

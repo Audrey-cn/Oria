@@ -113,7 +113,12 @@ function DiscoveredHosts({
   const [scanning, setScanning] = useState(initialDiscovery === undefined);
   const [scanFailed, setScanFailed] = useState(false);
   const [testingKey, setTestingKey] = useState<string>();
-  const [testResult, setTestResult] = useState<{ key: string; message: string; ok: boolean }>();
+  const [testResult, setTestResult] = useState<{
+    key: string;
+    message: string;
+    ok: boolean;
+    warning?: string;
+  }>();
   const [pendingTrust, setPendingTrust] = useState<{
     key: string;
     host: DiscoveredHost;
@@ -198,6 +203,7 @@ function DiscoveredHosts({
       const outcome = await api.trustHostKey({
         host: info.host,
         port: info.port,
+        hostKeyAlias: info.hostKeyAlias,
         fingerprints: info.keys.map((key) => key.fingerprint),
       });
       if (!outcome.ok) {
@@ -245,6 +251,7 @@ function DiscoveredHosts({
         key: hostKey(host),
         message: result.ok ? t.sshTestOk : `${t.sshTestFailed} · ${detail}`,
         ok: result.ok,
+        ...(result.ok && result.hostKeyWarning ? { warning: t.sshHostKeyCheckDisabled } : {}),
       });
     } catch {
       setTestResult({ key: hostKey(host), message: t.sshTestFailed, ok: false });
@@ -404,6 +411,11 @@ function DiscoveredHosts({
                       className={`mt-1 text-xs ${testResult.ok ? 'text-success' : 'text-danger'}`}
                     >
                       {testResult.message}
+                    </p>
+                  )}
+                  {testResult?.key === key && testResult.warning && (
+                    <p data-ssh-host-key-warning className="mt-1 text-xs text-warning">
+                      {testResult.warning}
                     </p>
                   )}
                   {pendingTrust?.key === key && (

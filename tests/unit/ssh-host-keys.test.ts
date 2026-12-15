@@ -10,6 +10,12 @@ import {
   configureOriaKnownHosts,
   fingerprintOf,
   HostKeyTrustError,
+  hostKeyOptions,
+  isStrictCheckingDisabled,
+  parseSshConfigDump,
+  resolveSshEffectiveConfig,
+  setSshConfigDumpForTests,
+  splitSshPaths,
   knownHostsOption,
   parseKeyscan,
   resolveHostKeyLookup,
@@ -57,19 +63,80 @@ describe('host key parsing', () => {
   });
 });
 
+describe('ssh -G parsing', () => {
+  it('splits quoted and multiple paths', () => {
+    expect(splitSshPaths('/a/kh "/b c/kh" /d/kh2')).toEqual(['/a/kh', '/b c/kh', '/d/kh2']);
+    expect(splitSshPaths('')).toEqual([]);
+  });
+
+  it('reads files, port, alias and strictness; first occurrence wins', () => {
+    const config = parseSshConfigDump(
+      'hostname build.example.test\nport 2222\nhostkeyalias pinned\nstricthostkeychecking ask\n' +
+        'userknownhostsfile /a/kh "/b c/kh"\nuserknownhostsfile /ignored\n'
+    );
+    expect(config).toEqual({
+      hostname: 'build.example.test',
+      port: 2222,
+      hostKeyAlias: 'pinned',
+      strictHostKeyChecking: 'ask',
+      userKnownHostsFiles: ['/a/kh', '/b c/kh'],
+    });
+  });
+
+  it('treats false/no/off as a user opt-out', () => {
+    for (const value of ['false', 'no', 'off'])
+      expect(isStrictCheckingDisabled(parseSshConfigDump(`stricthostkeychecking ${value}\n`))).toBe(true);
+    expect(isStrictCheckingDisabled(parseSshConfigDump('stricthostkeychecking accept-new\n'))).toBe(false);
+    expect(isStrictCheckingDisabled(undefined)).toBe(false);
+  });
+});
+
+describe('host key options per destination', () => {
+  afterEach(() => setSshConfigDumpForTests());
+
+  it('adds yes + every user file, caches per destination, and falls back when ssh -G fails', () => {
+    let runs = 0;
+    setSshConfigDumpForTests(() => {
+      runs += 1;
+      return 'userknownhostsfile /u/kh "/u/my hosts/kh"\n';
+    });
+    const args = ['--', 'u@build'];
+    const options = hostKeyOptions(args);
+    expect(options.slice(0, 3)).toEqual(['-o', 'StrictHostKeyChecking=yes', '-o']);
+    expect(options[3]).toContain('"/u/kh" "/u/my hosts/kh"');
+    hostKeyOptions(args);
+    expect(runs).toBe(1);
+    expect(resolveSshEffectiveConfig(args)?.userKnownHostsFiles).toHaveLength(2);
+
+    setSshConfigDumpForTests(() => undefined);
+    expect(hostKeyOptions(['--', 'x'])[3]).toBe(
+      'UserKnownHostsFile="~/.ssh/known_hosts" "~/.ssh/known_hosts2"'
+    );
+  });
+
+  it('uses ask for interactive terminals and nothing when the user disabled checking', () => {
+    setSshConfigDumpForTests(() => 'userknownhostsfile /u/kh\n');
+    expect(hostKeyOptions(['--', 'a'], 'ask')[1]).toBe('StrictHostKeyChecking=ask');
+    setSshConfigDumpForTests(() => 'stricthostkeychecking no\nuserknownhostsfile /u/kh\n');
+    expect(hostKeyOptions(['--', 'a'])).toEqual([]);
+  });
+});
+
 describe('known_hosts option', () => {
   it('lists the Oria file first and the user default second, quoting spaces', () => {
     const env: NodeJS.ProcessEnv = {};
     const dir = tmp();
     const file = configureOriaKnownHosts(path.join(dir, 'App Support'), env);
     expect(env.ORIA_SSH_KNOWN_HOSTS_FILE).toBe(file);
-    expect(knownHostsOption(env)).toBe(
-      `UserKnownHostsFile="${file.replaceAll('\\', '/')}" "~/.ssh/known_hosts"`
+    expect(knownHostsOption(['/h/a b/kh', '~/.ssh/known_hosts'], env)).toBe(
+      `UserKnownHostsFile="${file.replaceAll('\\', '/')}" "/h/a b/kh" "~/.ssh/known_hosts"`
     );
   });
 
   it('falls back to the user file alone without a managed path', () => {
-    expect(knownHostsOption({})).toBe('UserKnownHostsFile="~/.ssh/known_hosts"');
+    expect(knownHostsOption(undefined, {})).toBe(
+      'UserKnownHostsFile="~/.ssh/known_hosts" "~/.ssh/known_hosts2"'
+    );
   });
 });
 
@@ -93,11 +160,11 @@ describe('host key discovery', () => {
     expect(calls[1][1]).toEqual(['-T', '5', '-p', '2222', '--', 'build.example.test']);
   });
 
-  it('prefers HostKeyAlias and yields undefined when unresolved or unreadable', async () => {
+  it('keeps HostKeyAlias separate from the scanned name and yields undefined when unresolved or unreadable', async () => {
     const lookup = await resolveHostKeyLookup(['x'], {
       capture: capture('hostname a\nhostkeyalias pinned\nport 22\n'),
     });
-    expect(lookup).toEqual({ lookupName: 'pinned', port: 22 });
+    expect(lookup).toEqual({ lookupName: 'a', port: 22, hostKeyAlias: 'pinned' });
     expect(await discoverHostKey(['x'], { capture: capture('', 255) })).toBeUndefined();
     const failing: CaptureFn = async () => {
       throw new Error('spawn ssh ENOENT');
@@ -115,6 +182,27 @@ describe('trustHostKey', () => {
     );
     expect(result.written).toBe(1);
     expect(readFileSync(file, 'utf8')).toBe(`[box.example]:2222 ssh-ed25519 ${BLOB}\n`);
+  });
+
+  it('keys the entry by HostKeyAlias alone, even on a non-22 port', async () => {
+    const file = path.join(tmp(), 'known_hosts');
+    await trustHostKey(
+      { host: 'box.example', port: 2222, hostKeyAlias: 'pinned', fingerprints: [FINGERPRINT] },
+      { file, capture: capture(scanOutput(BLOB)) }
+    );
+    expect(readFileSync(file, 'utf8')).toBe(`pinned ssh-ed25519 ${BLOB}\n`);
+  });
+
+  it('scans the real HostName but reports the alias to be written', async () => {
+    const run: CaptureFn = async (file) =>
+      file === 'ssh'
+        ? { code: 0, stdout: 'hostname box.example\nport 2222\nhostkeyalias pinned\n', stderr: '' }
+        : { code: 0, stdout: scanOutput(BLOB), stderr: '' };
+    expect(await discoverHostKey(['--', 'x'], { capture: run })).toMatchObject({
+      host: 'box.example',
+      port: 2222,
+      hostKeyAlias: 'pinned',
+    });
   });
 
   it('is idempotent and keeps pre-existing lines', async () => {

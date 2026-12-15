@@ -1284,7 +1284,7 @@ describe('Chief Bot delegation routing', () => {
     expect(JSON.parse(match![1])).toEqual({
       version: 1,
       guidance: expect.arrayContaining([expect.stringContaining('Communicate naturally')]),
-      memoryStarmap: expect.stringContaining('Settings → Memory & context'),
+      memoryStarmap: expect.stringContaining('Settings → Memory & Data'),
     });
   });
 

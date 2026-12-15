@@ -415,6 +415,7 @@ export const i18nEn = {
   sshTestFailed: 'Connection test failed',
   sshErrorUnreachable: 'Unreachable host',
   sshErrorAuthFailed: 'Authentication failed',
+  sshHostKeyCheckDisabled: 'Your SSH config disables host-key checking for this host (StrictHostKeyChecking no). Oria keeps your setting and will not verify its fingerprint.',
   sshErrorHostKeyUnknown: 'Host key not trusted yet',
   sshErrorHostKeyChanged: 'Host key changed. Connection refused (possible interception)',
   sshErrorTimeout: 'Connection timed out',

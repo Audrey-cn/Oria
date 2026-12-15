@@ -242,6 +242,7 @@ export function registerSshIpc(): void {
     .object({
       host: z.string().min(1).max(255),
       port: z.number().int().min(1).max(65535),
+      hostKeyAlias: z.string().min(1).max(255).optional(),
       fingerprints: z.array(z.string().max(64)).min(1).max(8),
     })
     .strict();

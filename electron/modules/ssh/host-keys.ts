@@ -8,7 +8,7 @@
  * `accept-new` run) already trusted therefore keep working with no prompt.
  */
 
-import { execFile, type ExecFileException } from 'node:child_process';
+import { execFile, spawnSync, type ExecFileException } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -22,9 +22,11 @@ export interface HostKeyEntry {
 }
 
 export interface HostKeyInfo {
-  /** Name the user recognises (resolved HostName). */
+  /** Name the user recognises and that is scanned (resolved HostName). */
   host: string;
   port: number;
+  /** Set when the user's config pins `HostKeyAlias`: known_hosts is keyed by it, not host:port. */
+  hostKeyAlias?: string;
   /** Primary entry shown first (ed25519 preferred). */
   keyType: string;
   fingerprint: string;
@@ -64,11 +66,122 @@ export function oriaKnownHostsFile(env: NodeJS.ProcessEnv = process.env): string
   return value && !value.includes('"') ? value : undefined;
 }
 
-/** The `UserKnownHostsFile=` option: Oria-managed file first, then the user's read-only default. */
-export function knownHostsOption(env: NodeJS.ProcessEnv = process.env): string {
+/** Used only when `ssh -G` cannot be read: OpenSSH's own default user files. */
+export const FALLBACK_USER_KNOWN_HOSTS = ['~/.ssh/known_hosts', '~/.ssh/known_hosts2'];
+
+/** Split an ssh path list (`a "b c" d`): whitespace-separated, double quotes group, no escapes. */
+export function splitSshPaths(value: string): string[] {
+  const out: string[] = [];
+  for (const match of value.matchAll(/"([^"]*)"|(\S+)/g)) out.push(match[1] ?? match[2]);
+  return out.filter(Boolean);
+}
+
+/**
+ * The `UserKnownHostsFile=` option: Oria-managed file first, then every user-configured file
+ * (read-only: strict checking never writes), deduplicated, each quoted so spaces survive.
+ */
+export function knownHostsOption(
+  userFiles: readonly string[] = FALLBACK_USER_KNOWN_HOSTS,
+  env: NodeJS.ProcessEnv = process.env
+): string {
   const managed = oriaKnownHostsFile(env);
-  const files = [...(managed ? [managed.replaceAll('\\', '/')] : []), '~/.ssh/known_hosts'];
-  return `UserKnownHostsFile=${files.map((file) => `"${file}"`).join(' ')}`;
+  const files = [...(managed ? [managed] : []), ...userFiles]
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => file && !file.includes('"'));
+  return `UserKnownHostsFile=${[...new Set(files)].map((file) => `"${file}"`).join(' ')}`;
+}
+
+export interface SshEffectiveConfig {
+  hostname?: string;
+  port: number;
+  hostKeyAlias?: string;
+  /** Raw lowercase value of `stricthostkeychecking` (`true`, `false`, `ask`, `accept-new`...). */
+  strictHostKeyChecking?: string;
+  userKnownHostsFiles: string[];
+}
+
+/** Parse `ssh -G` output (first occurrence of each key wins, as ssh itself resolves it). */
+export function parseSshConfigDump(stdout: string): SshEffectiveConfig {
+  const config = new Map<string, string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const space = line.indexOf(' ');
+    if (space > 0 && !config.has(line.slice(0, space).toLowerCase()))
+      config.set(line.slice(0, space).toLowerCase(), line.slice(space + 1).trim());
+  }
+  const port = Number(config.get('port') ?? 22);
+  return {
+    hostname: config.get('hostname') || undefined,
+    port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 22,
+    hostKeyAlias: config.get('hostkeyalias') || undefined,
+    strictHostKeyChecking: config.get('stricthostkeychecking')?.toLowerCase(),
+    userKnownHostsFiles: splitSshPaths(config.get('userknownhostsfile') ?? ''),
+  };
+}
+
+/** True when the user's own ssh config turns host-key checking off for this destination. */
+export function isStrictCheckingDisabled(config: SshEffectiveConfig | undefined): boolean {
+  return ['false', 'no', 'off'].includes(config?.strictHostKeyChecking ?? '');
+}
+
+export type SshConfigDumpFn = (destinationArgs: readonly string[]) => string | undefined;
+
+const defaultConfigDump: SshConfigDumpFn = (destinationArgs) => {
+  try {
+    const result = spawnSync('ssh', ['-G', ...destinationArgs], {
+      encoding: 'utf8',
+      timeout: 3_000,
+      windowsHide: true,
+    });
+    return result.status === 0 ? result.stdout : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+let configDump: SshConfigDumpFn = defaultConfigDump;
+const configCache = new Map<string, SshEffectiveConfig | null>();
+
+/** Test hook: replace the `ssh -G` runner (and reset the per-session cache). */
+export function setSshConfigDumpForTests(fn?: SshConfigDumpFn): void {
+  configDump = fn ?? defaultConfigDump;
+  configCache.clear();
+}
+
+/**
+ * Effective user config for a destination (alias-aware, `~` and %-tokens already expanded by
+ * ssh). Cached per destination for the session; undefined when `ssh -G` fails.
+ * `destinationArgs` must NOT carry Oria's own -o overrides, or they would be echoed back.
+ */
+export function resolveSshEffectiveConfig(
+  destinationArgs: readonly string[]
+): SshEffectiveConfig | undefined {
+  const key = destinationArgs.join('\0');
+  const cached = configCache.get(key);
+  if (cached !== undefined) return cached ?? undefined;
+  const stdout = configDump(destinationArgs);
+  const parsed = stdout === undefined ? null : parseSshConfigDump(stdout);
+  configCache.set(key, parsed);
+  return parsed ?? undefined;
+}
+
+/**
+ * The `-o` pairs Oria adds for a destination. Empty when the user's own config disables
+ * checking (their choice is respected; the host card shows a warning instead).
+ */
+export function hostKeyOptions(
+  destinationArgs: readonly string[],
+  mode: 'yes' | 'ask' = 'yes'
+): string[] {
+  const config = resolveSshEffectiveConfig(destinationArgs);
+  if (isStrictCheckingDisabled(config)) return [];
+  const userFiles = config?.userKnownHostsFiles.length
+    ? config.userKnownHostsFiles
+    : FALLBACK_USER_KNOWN_HOSTS;
+  return ['-o', `StrictHostKeyChecking=${mode}`, '-o', knownHostsOption(userFiles)];
+}
+
+export function userDisabledHostKeyChecking(destinationArgs: readonly string[]): boolean {
+  return isStrictCheckingDisabled(resolveSshEffectiveConfig(destinationArgs));
 }
 
 export function fingerprintOf(blobBase64: string): string {
@@ -93,11 +206,17 @@ export function parseKeyscan(stdout: string): ScannedKey[] {
   return [...found.values()].sort((a, b) => rank(a.keyType) - rank(b.keyType));
 }
 
-export function toHostKeyInfo(host: string, port: number, keys: ScannedKey[]): HostKeyInfo {
+export function toHostKeyInfo(
+  host: string,
+  port: number,
+  keys: ScannedKey[],
+  hostKeyAlias?: string
+): HostKeyInfo {
   const [primary] = keys;
   return {
     host,
     port,
+    ...(hostKeyAlias ? { hostKeyAlias } : {}),
     keyType: primary.keyType,
     fingerprint: primary.fingerprint,
     keys: keys.map(({ keyType, fingerprint }) => ({ keyType, fingerprint })),
@@ -121,8 +240,9 @@ export const defaultCapture: CaptureFn = (file, args, { timeoutMs, signal }) =>
   });
 
 export interface HostKeyLookup {
-  /** Name OpenSSH stores/looks up in known_hosts (HostKeyAlias, else HostName). */
+  /** Real HostName: what ssh-keyscan connects to. */
   lookupName: string;
+  hostKeyAlias?: string;
   port: number;
 }
 
@@ -137,16 +257,11 @@ export async function resolveHostKeyLookup(
     { timeoutMs: 5_000, signal: deps.signal }
   );
   if (code !== 0) return undefined;
-  const config = new Map<string, string>();
-  for (const line of stdout.split(/\r?\n/)) {
-    const space = line.indexOf(' ');
-    if (space > 0 && !config.has(line.slice(0, space)))
-      config.set(line.slice(0, space), line.slice(space + 1).trim());
-  }
-  const lookupName = config.get('hostkeyalias') || config.get('hostname');
-  const port = Number(config.get('port') ?? 22);
-  if (!lookupName || !Number.isInteger(port) || port < 1 || port > 65535) return undefined;
-  return { lookupName, port };
+  const config = parseSshConfigDump(stdout);
+  const lookupName = config.hostname;
+  return lookupName
+    ? { lookupName, port: config.port, hostKeyAlias: config.hostKeyAlias }
+    : undefined;
 }
 
 export async function scanHostKeys(
@@ -170,13 +285,15 @@ export async function discoverHostKey(
     const lookup = await resolveHostKeyLookup(destinationArgs, deps);
     if (!lookup) return undefined;
     const keys = await scanHostKeys(lookup, deps);
-    return keys.length ? toHostKeyInfo(lookup.lookupName, lookup.port, keys) : undefined;
+    return keys.length ? toHostKeyInfo(lookup.lookupName, lookup.port, keys, lookup.hostKeyAlias) : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function knownHostsToken(host: string, port: number): string {
+/** OpenSSH keys known_hosts by the alias alone (never bracketed), else `host` / `[host]:port`. */
+export function knownHostsToken(host: string, port: number, hostKeyAlias?: string): string {
+  if (hostKeyAlias) return hostKeyAlias;
   return port === 22 ? host : `[${host}]:${port}`;
 }
 
@@ -198,12 +315,18 @@ const FINGERPRINT_PATTERN = /^SHA256:[A-Za-z0-9+/]{43}$/;
  * fingerprint must still be offered, so a key swapped between "show" and "trust" is refused.
  */
 export async function trustHostKey(
-  request: { host: string; port: number; fingerprints: readonly string[] },
+  request: {
+    host: string;
+    port: number;
+    hostKeyAlias?: string;
+    fingerprints: readonly string[];
+  },
   deps: { file: string; capture?: CaptureFn; signal?: AbortSignal }
 ): Promise<{ written: number }> {
-  const { host, port, fingerprints } = request;
+  const { host, port, fingerprints, hostKeyAlias } = request;
   if (
     !HOST_PATTERN.test(host) ||
+    (hostKeyAlias !== undefined && (!HOST_PATTERN.test(hostKeyAlias) || hostKeyAlias.startsWith('-'))) ||
     host.startsWith('-') ||
     !Number.isInteger(port) ||
     port < 1 ||
@@ -222,7 +345,7 @@ export async function trustHostKey(
         ? 'The host key changed since it was shown. Nothing was trusted.'
         : 'Could not read the host key.'
     );
-  const token = knownHostsToken(host, port);
+  const token = knownHostsToken(host, port, hostKeyAlias);
   mkdirSync(path.dirname(deps.file), { recursive: true, mode: 0o700 });
   const existing = existsSync(deps.file) ? readFileSync(deps.file, 'utf8') : '';
   const lines = confirmed

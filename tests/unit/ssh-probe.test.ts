@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
+import { setSshConfigDumpForTests } from '../../electron/modules/ssh/host-keys';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseWslRoute } from '../../electron/modules/ssh/target';
 vi.mock('../../electron/modules/ssh/target', async (original) => ({
   ...(await original<typeof import('../../electron/modules/ssh/target')>()),
@@ -55,6 +56,9 @@ const KEY_TARGET = {
   keyPath: '/home/u/.ssh/id_ed25519',
 };
 
+beforeEach(() => setSshConfigDumpForTests(() => undefined));
+afterAll(() => setSshConfigDumpForTests());
+
 describe('buildProbeArgs', () => {
   it('builds a non-interactive one-shot probe with TOFU host keys', () => {
     const args = buildProbeArgs(KEY_TARGET);
@@ -62,7 +66,7 @@ describe('buildProbeArgs', () => {
     expect(args).toContain('ConnectTimeout=10');
     expect(args).toContain('StrictHostKeyChecking=yes');
     expect(args).not.toContain('StrictHostKeyChecking=accept-new');
-    expect(args).toContain('UserKnownHostsFile="~/.ssh/known_hosts"');
+    expect(args).toContain('UserKnownHostsFile="~/.ssh/known_hosts" "~/.ssh/known_hosts2"');
     expect(args).toEqual(expect.arrayContaining(['-p', '2222', '-i', '/home/u/.ssh/id_ed25519']));
     expect(args.slice(-3)).toEqual(['deploy@box.example', 'exit', '0']);
   });
@@ -207,6 +211,27 @@ describe('probeSshConnection', () => {
     });
     const result = await probeSshConnection(KEY_TARGET, { spawn: spawn as never });
     expect(result).toMatchObject({ ok: false, errorClass: 'host-key-changed' });
+  });
+
+  it('keeps every user-configured known_hosts file after the Oria one', () => {
+    setSshConfigDumpForTests(
+      () => 'userknownhostsfile /home/u/.ssh/known_hosts "/home/u/My Hosts/kh" /home/u/.ssh/known_hosts\n'
+    );
+    expect(buildProbeArgs(KEY_TARGET)).toContain(
+      'UserKnownHostsFile="/home/u/.ssh/known_hosts" "/home/u/My Hosts/kh"'
+    );
+  });
+
+  it('leaves a user-configured StrictHostKeyChecking no alone and flags it on success', async () => {
+    setSshConfigDumpForTests(() => 'stricthostkeychecking false\n');
+    const args = buildProbeArgs(KEY_TARGET);
+    expect(args.some((arg) => arg.startsWith('StrictHostKeyChecking'))).toBe(false);
+    expect(args.some((arg) => arg.startsWith('UserKnownHostsFile'))).toBe(false);
+    const { spawn } = spawnFactory({ exitCode: 0 });
+    expect(await probeSshConnection(KEY_TARGET, { spawn: spawn as never })).toEqual({
+      ok: true,
+      hostKeyWarning: true,
+    });
   });
 
   it('reports an unknown host key with its fingerprint instead of failing generically', async () => {

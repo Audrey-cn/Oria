@@ -3,6 +3,7 @@ import { useId } from 'react';
 export interface SshHostKeyPromptInfo {
   host: string;
   port: number;
+  hostKeyAlias?: string;
   keyType: string;
   fingerprint: string;
   keys: ReadonlyArray<{ keyType: string; fingerprint: string }>;

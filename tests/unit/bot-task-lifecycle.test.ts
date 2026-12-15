@@ -300,7 +300,11 @@ describe('bot task lifecycle composition', () => {
         worktree: { mode: 'worktree' },
         oriaCore: expect.objectContaining({ mode: 'oriaCore', start: expect.any(Function) }),
       },
-      { waitForStartup: expect.any(Function) }
+      {
+        waitForStartup: expect.any(Function),
+        resolveExecutionTarget: expect.any(Function),
+        probeAdmission: expect.any(Function),
+      }
     );
     expect(h.configureTaskIpc).toHaveBeenCalledWith(h.ledger, {
       start: h.runnerStart,

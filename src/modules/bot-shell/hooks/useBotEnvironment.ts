@@ -326,6 +326,19 @@ type EnvironmentSnapshot = Pick<
 >;
 const environmentSnapshots = new WeakMap<OriaCoreApi, Map<string | null, EnvironmentSnapshot>>();
 
+// Another surface (Settings "Use for a Bot") can rebind a Bot's host; drop stale caches.
+// A dedicated event keeps this out of the hook's own write/read ordering.
+if (typeof window !== 'undefined') {
+  window.addEventListener('oria:bot-companion-rebound', (event) => {
+    const detail = (event as CustomEvent<string | null>).detail;
+    const api = window.electronAPI?.oriaCoreRuntime;
+    if (!api) return;
+    invalidateCompanionConfigCache(detail);
+    if (detail === null) environmentSnapshots.get(api)?.clear();
+    else environmentSnapshots.get(api)?.delete(detail);
+  });
+}
+
 const INITIAL: EnvironmentState = {
   terminal: null,
   ownConfig: DEFAULT_CONFIG,

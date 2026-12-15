@@ -134,12 +134,10 @@ import { RoutedBotTaskExecutor } from '../modules/bot-task-runner/routing-adapte
 import { cliAgentBotService } from '../modules/cli-agent-bot';
 import { commandExecutorService } from '../modules/command-executor';
 import { configureCommandOutputRedaction } from '../modules/command-executor/service';
-import {
-  BotGoalStore,
-  BotTaskLedgerService,
-  BotTaskNotifier,
-  createBotNameResolver,
-} from '../modules/bot-task-ledger';
+import { BotGoalStore, BotTaskLedgerService } from '../modules/bot-task-ledger';
+import { createBotNameResolver } from '../modules/bot-task-ledger/bot-names';
+import { BotTaskNotifier } from '../modules/bot-task-ledger/notifications';
+import { resolveBotExecutionTarget } from '../modules/bot-task-ledger/execution-target';
 import {
   AgentTaskProposalStore,
   createAgentTaskPort,
@@ -529,6 +527,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
                 probeAdmission: (task) => probeOriaCoreAdmission(oriaCoreRuntimeService!, task),
               }
             : {}),
+          resolveExecutionTarget: (task) => resolveBotExecutionTarget(oriaCoreRuntimeService, task),
         }
       );
       const agentTaskProposals = new AgentTaskProposalStore();
@@ -544,99 +543,110 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         botGoalStore,
         { port: agentTaskPort, proposals: agentTaskProposals }
       );
-      const botNameResolver = createBotNameResolver({
-        loadProfiles: async () => (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
-        onProfilesChanged: (listener) =>
-          oriaCoreRuntimeService?.onProfilesChanged?.(listener) ?? (() => undefined),
-      });
-      // Single owner of OS notifications for ledger-tracked tasks (see notifications.ts).
-      const botTaskNotifier = new BotTaskNotifier({
-        ledger: botTaskLedgerService,
-        show: (payload, onClick) => showNotificationWithClick(payload, onClick),
-        isEnabled: () => sessionStore.getSettings()?.systemNotifications !== false,
-        getLanguage: () => {
-          const stored = (sessionStore.getSettings() as { language?: string } | undefined)
-            ?.language;
-          return (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
-            .toLowerCase()
-            .startsWith('zh')
-            ? 'zh'
-            : 'en';
-        },
-        isWindowFocused: () => {
-          const win = getMainWindow();
-          return Boolean(
-            win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
-          );
-        },
-        resolveBotName: (botId) => botNameResolver.resolve(botId),
-        openTaskInbox: (taskId) => {
-          hideCompanionWindow();
-          const existing = getMainWindow();
-          const win = existing ?? createMainWindow();
-          if (existing) {
-            if (win.isMinimized()) win.restore();
-            win.show();
-            win.focus();
-          }
-          const send = () => {
-            if (!win.isDestroyed()) {
-              win.webContents.send('notifications:navigate', { kind: 'open-task-inbox', taskId });
+      let disposeBotTaskNotifications = (): void => undefined;
+      // Notifications are best-effort: boot must never fail because they cannot initialise.
+      try {
+        const botNameResolver = createBotNameResolver({
+          loadProfiles: async () =>
+            (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
+          onProfilesChanged: (listener) =>
+            oriaCoreRuntimeService?.onProfilesChanged?.(listener) ?? (() => undefined),
+        });
+        // Single owner of OS notifications for ledger-tracked tasks (see notifications.ts).
+        const botTaskNotifier = new BotTaskNotifier({
+          ledger: botTaskLedgerService,
+          show: (payload, onClick) => showNotificationWithClick(payload, onClick),
+          isEnabled: () => sessionStore.getSettings()?.systemNotifications !== false,
+          getLanguage: () => {
+            const stored = (sessionStore.getSettings() as { language?: string } | undefined)
+              ?.language;
+            return (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
+              .toLowerCase()
+              .startsWith('zh')
+              ? 'zh'
+              : 'en';
+          },
+          isWindowFocused: () => {
+            const win = getMainWindow();
+            return Boolean(
+              win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+            );
+          },
+          resolveBotName: (botId) => botNameResolver.resolve(botId),
+          openTaskInbox: (taskId) => {
+            hideCompanionWindow();
+            const existing = getMainWindow();
+            const win = existing ?? createMainWindow();
+            if (existing) {
+              if (win.isMinimized()) win.restore();
+              win.show();
+              win.focus();
             }
-          };
-          if (!existing || win.webContents.isLoadingMainFrame()) {
-            win.webContents.once('did-finish-load', send);
-          } else {
-            send();
-          }
-        },
-      });
-      botTaskNotifier.start();
-      // The Agent can only propose a task start/cancel; make sure the user notices when away.
-      const announcedAgentProposals = new Set<string>();
-      const unsubscribeAgentProposals = agentTaskProposals.subscribe((pending) => {
-        for (const proposal of pending) {
-          if (announcedAgentProposals.has(proposal.id)) continue;
-          announcedAgentProposals.add(proposal.id);
-          const win = getMainWindow();
-          const focused = Boolean(
-            win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
-          );
-          if (focused || sessionStore.getSettings()?.systemNotifications === false) continue;
-          const stored = (sessionStore.getSettings() as { language?: string } | undefined)
-            ?.language;
-          const zh = (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
-            .toLowerCase()
-            .startsWith('zh');
-          void showNotificationWithClick(
-            {
-              type: 'approval-request',
-              title: zh ? 'Oria 请求你确认' : 'Oria needs your confirmation',
-              body:
-                proposal.kind === 'cancel'
-                  ? zh
-                    ? `确认是否取消任务：${proposal.taskTitle ?? ''}`
-                    : `Confirm cancelling task: ${proposal.taskTitle ?? ''}`
-                  : zh
-                    ? `确认是否开始托管任务：${proposal.title ?? proposal.prompt?.slice(0, 40) ?? ''}`
-                    : `Confirm starting a custody task: ${proposal.title ?? proposal.prompt?.slice(0, 40) ?? ''}`,
-            },
-            () => {
-              hideCompanionWindow();
-              const existing = getMainWindow() ?? createMainWindow();
-              if (existing.isMinimized()) existing.restore();
-              existing.show();
-              existing.focus();
+            const send = () => {
+              if (!win.isDestroyed()) {
+                win.webContents.send('notifications:navigate', { kind: 'open-task-inbox', taskId });
+              }
+            };
+            if (!existing || win.webContents.isLoadingMainFrame()) {
+              win.webContents.once('did-finish-load', send);
+            } else {
+              send();
             }
-          ).catch(() => undefined);
-        }
-      });
-      const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
+          },
+        });
+        botTaskNotifier.start();
+        // The Agent can only propose a task start/cancel; make sure the user notices when away.
+        const announcedAgentProposals = new Set<string>();
+        const unsubscribeAgentProposals = agentTaskProposals.subscribe((pending) => {
+          for (const proposal of pending) {
+            if (announcedAgentProposals.has(proposal.id)) continue;
+            announcedAgentProposals.add(proposal.id);
+            const win = getMainWindow();
+            const focused = Boolean(
+              win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+            );
+            if (focused || sessionStore.getSettings()?.systemNotifications === false) continue;
+            const stored = (sessionStore.getSettings() as { language?: string } | undefined)
+              ?.language;
+            const zh = (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
+              .toLowerCase()
+              .startsWith('zh');
+            const subject = proposal.title ?? proposal.prompt?.slice(0, 40) ?? '';
+            void showNotificationWithClick(
+              {
+                type: 'approval-request',
+                title: zh ? 'Oria 请求你确认' : 'Oria needs your confirmation',
+                body:
+                  proposal.kind === 'cancel'
+                    ? zh
+                      ? `确认是否取消任务：${proposal.taskTitle ?? ''}`
+                      : `Confirm cancelling task: ${proposal.taskTitle ?? ''}`
+                    : zh
+                      ? `确认是否开始托管任务：${subject}`
+                      : `Confirm starting a custody task: ${subject}`,
+              },
+              () => {
+                hideCompanionWindow();
+                const existing = getMainWindow() ?? createMainWindow();
+                if (existing.isMinimized()) existing.restore();
+                existing.show();
+                existing.focus();
+              }
+            ).catch(() => undefined);
+          }
+        });
+        const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
+        disposeBotTaskNotifications = () => {
+          botTaskNotifier.dispose();
+          unsubscribeAgentProposals();
+          botNameResolver.dispose();
+          unregisterBotTaskViewingIpc();
+        };
+      } catch (error) {
+        console.warn('[BotTaskNotifier] Notifications unavailable:', error);
+      }
       unconfigureBotTaskLedgerIpc = () => {
-        botTaskNotifier.dispose();
-        unsubscribeAgentProposals();
-        botNameResolver.dispose();
-        unregisterBotTaskViewingIpc();
+        disposeBotTaskNotifications();
         setAgentTaskPort(undefined);
         unconfigureLedgerIpcBase();
       };

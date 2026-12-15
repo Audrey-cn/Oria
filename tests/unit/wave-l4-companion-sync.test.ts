@@ -89,6 +89,8 @@ function setupIpc() {
           companionMissionBridge.update(snapshot);
       }
     ),
+    // Fire-and-forget preload sends (e.g. the Bot viewing hint) need no main-side handler here.
+    send: vi.fn(),
   });
   const contents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,

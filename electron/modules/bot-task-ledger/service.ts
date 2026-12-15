@@ -254,6 +254,15 @@ function nonNegative(value: number | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+function sanitizeExecutionTarget(value: BotTaskTransitionMeta['executionTarget']) {
+  if (!value || typeof value.backend !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(value.backend))
+    return undefined;
+  const alias = typeof value.hostAlias === 'string' ? value.hostAlias.trim() : '';
+  // Alias only: anything shaped like user@host, an address or a path is dropped.
+  const safe = alias && alias.length <= 64 && !/[@/\\:\s]/.test(alias) && !/^[\d.]+$/.test(alias);
+  return { backend: value.backend, ...(safe ? { hostAlias: alias } : {}) };
+}
+
 export class BotTaskLedgerService {
   private readonly store: BotTaskLedgerStore;
   private readonly powerSave: PowerSaveGuard;
@@ -1138,6 +1147,8 @@ export class BotTaskLedgerService {
     if (from === 'awaiting_approval') delete task.interruptedByRestart;
     if (next === 'running') {
       task.startedAt ??= at;
+      const target = sanitizeExecutionTarget(meta.executionTarget);
+      if (target) task.executionTarget = target;
       delete task.resumeReason;
       delete task.resumeHint;
       delete task.interruptedByRestart;

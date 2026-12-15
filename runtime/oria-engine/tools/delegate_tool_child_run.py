@@ -820,6 +820,7 @@ class _ChildRun:
     parent_task_id: Optional[str] = None
     wall_start: float = 0.0
     parent_reads_snapshot: list = field(default_factory=list)
+    deferred_future: Any = None
     turn_exit_reason: Optional[str] = None  # the child turn's own exit reason (who stopped it)
     final_entry: Optional[dict[str, Any]] = None
 
@@ -1210,16 +1211,28 @@ class _ChildRun:
 
         _detach_child(self.parent_agent, child)
 
-        # Close tool resources (terminal sandboxes, browser daemons, background
-        # processes, httpx clients) so subagent subprocesses don't outlive the delegation.
-        if not close_deferred:
-            _close_child(child, "Failed to close child agent after delegation")
         with _quiet("Durable subagent stop record failed: %s"):
             from tools.delegate_tool_resumable import record_stop, release_unstarted
             record_stop(self, self.final_entry)
             release_unstarted(child)  # a continue that failed before record_start: its claim goes back
-        if self.subagent_id:
-            _mark_subagent_resumable(self.subagent_id, retained)
+
+        # All session/task cleanup must finish before the same IDs can be reused by continue.
+        def finish():
+            self.close_resources()
+            if self.subagent_id:
+                _mark_subagent_resumable(self.subagent_id, retained)
+
+        if close_deferred:  # a timed-out worker still owns the child: the whole tail waits for it to exit
+            _defer_close_after_timeout(child, self.deferred_future, cleanup=finish)
+        else:
+            finish()
+
+    def close_resources(self) -> None:
+        """Close only after the worker exits; continuation stays blocked through the entire tail."""
+        child = self.child
+        # Close tool resources (terminal sandboxes, browser daemons, background
+        # processes, httpx clients) so subagent subprocesses don't outlive the delegation.
+        _close_child(child, "Failed to close child agent after delegation")
         # The child's execute_code kernels live exactly as long as the child (pinned against the LRU
         # cap while it runs); dispose them here so they never squat the cap after the child is gone.
         with _quiet("Failed to dispose child execute_code kernels: %s"):

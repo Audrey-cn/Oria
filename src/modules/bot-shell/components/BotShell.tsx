@@ -201,11 +201,15 @@ function BotShellInner({
   );
   // Tell main which thread is on screen; ledger notifications skip it while focused.
   useEffect(() => {
-    window.electronAPI?.notifications?.setBotTaskViewing?.(
-      isVisible
-        ? { sessionId: c.activeSessionId ?? null, groupId: groups.activeGroupId ?? null }
-        : { sessionId: null, groupId: null }
-    );
+    try {
+      window.electronAPI?.notifications?.setBotTaskViewing?.(
+        isVisible
+          ? { sessionId: c.activeSessionId ?? null, groupId: groups.activeGroupId ?? null }
+          : { sessionId: null, groupId: null }
+      );
+    } catch {
+      // Best-effort hint for main-process notifications.
+    }
   }, [isVisible, c.activeSessionId, groups.activeGroupId]);
   const pendingLaunchTask = useAppStore((state) => state.pendingLaunchTask);
   const { loading, selectBot } = c;

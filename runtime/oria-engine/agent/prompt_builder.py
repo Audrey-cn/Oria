@@ -633,9 +633,9 @@ def hud_surface_note(valid_tool_names: set[str] | None = None,
         ("computer_use" in names,
          "Prefer carrying the work out in that same app — computer_use "
          "takes its name in `app` — over pulling the task into a surface of your own."),
-        ("computer_use" in names and "browser_navigate" in names,
+        ("computer_use" in names and "browser_exec" in names,
          "When the app underneath is a browser, that means driving the "
-         "user's browser rather than opening yours with browser_navigate."),
+         "user's browser rather than opening your own automation browser with browser_exec."),
         (True, "This is a prior, not a rule: when the request names its own target, follow the request."),
     )
     note = " ".join(text for ok, text in gated if ok)

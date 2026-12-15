@@ -19,7 +19,7 @@ metadata:
 
 **Desktop Companion (3D 伴侣 / HUD) & Quick Window**: Closing or minimizing the main window can dock Oria into the edge-mounted 3D Desktop Companion (`closeToCompanion`) for one-click approvals, live background progress, screen lookup, and quick voice chat. A global Quick Window shortcut opens lightweight ask-anywhere capture.
 
-**Built-in browser & Computer Use**: The built-in browser shows a page the user can see and interact with (`desktop_preview` open/read/close) and drives live Chromium via Playwright/CDP for visual browsing, local dev server previews, JS-rendered pages, or forms. For static lookups, use background search or extraction. Background Computer Use (`cua-driver`) controls desktop apps without stealing the user's cursor or focus.
+**Built-in browser & Computer Use**: The built-in browser pane shows a page the user can see and interact with. The agent reaches it only through `desktop_preview` (open/read/close; plus inspect_page/fill_draft/submit_form for connector websites), including local dev server previews. `browser_exec` is a different, separate automation browser (headless by default, not the visible pane) for multi-step interaction with public JS-rendered sites; never use it for account sites. For static lookups, use background search or extraction (`web_search`, `web_extract`). Background Computer Use (`cua-driver`) controls desktop apps without stealing the user's cursor or focus.
 
 **Remote companion screen & Docker Bot-Computer**:
 

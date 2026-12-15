@@ -30,7 +30,7 @@ const MAX_FIELD = 40;
 
 const ENGINE_LABEL: Record<BotCapabilityEngine, string> = {
   oriaCore: 'Oria Core',
-  'codex-cli': 'Codex CLI',
+  'codex-cli': 'OpenAI CLI',
   'claude-code': 'Claude Code CLI',
 };
 

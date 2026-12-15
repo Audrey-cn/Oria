@@ -6,7 +6,6 @@ import {
   type BotCapabilityConnector,
 } from '../../../shared/lib/botCapabilityManifest';
 import { openConnectorInSettings } from '../../../shared/lib/connectorNavigation';
-import { readBotConnectors } from '../model/botCapabilityLoader';
 import type { BotLanguage } from '../model/types';
 
 /** Connectors the target lacks for work that obviously needs them; empty while unknown. */

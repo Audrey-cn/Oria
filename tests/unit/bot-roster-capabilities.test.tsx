@@ -125,7 +125,7 @@ describe('Chief delegation context roster', () => {
   it('includes CLI Bots marked as cli and attaches capability summaries', () => {
     const context = roster({
       ops: 'Oria Core; connectors: gmail',
-      cx: 'Codex CLI (CLI); no connectors',
+      cx: 'OpenAI CLI (CLI); no connectors',
     });
     expect(context.bots.find((bot) => bot.slug === 'ops')).toMatchObject({
       capabilities: 'Oria Core; connectors: gmail',

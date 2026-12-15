@@ -4664,7 +4664,7 @@ details[open] > .bot-disclosure-summary::after {
   font-size: var(--oria-text-ui, 13px);
 }
 .bot-handoff-return[data-bot-handoff-return='failed'] svg:first-child {
-  color: var(--oria-danger, currentColor);
+  color: var(--oria-status-danger);
 }
 .bot-handoff-return-text {
   flex: 1 1 auto;

@@ -125,7 +125,6 @@ def prepare_token_request(context, request) -> None:
         return
     if is_workspace(context):
         _require_origin(request.url, "oauth2.googleapis.com")
-        _add_google_desktop_secret(context, request)
     elif context.server_url == _GITHUB:
         _require_origin(request.url, "github.com")
         # GitHub defaults to application/x-www-form-urlencoded.
@@ -140,37 +139,48 @@ def _require_origin(url, host: str) -> None:
         raise ValueError(f"Expected OAuth endpoint on https://{host}. Check the server metadata.")
 
 
-def _add_google_desktop_secret(context, request) -> None:
-    """client_secret_post for the publisher's Google desktop client only; PKCE stays in place.
-
-    The value comes from the launch-only environment, never from profile config
-    or disk, and is never logged or put in an error message.
-    """
+def google_desktop_secret(client_id: str | None) -> str | None:
+    """The launch-only installed-app secret, only for the publisher's own desktop client."""
     import os
-    from urllib.parse import parse_qsl, urlencode
 
     secret = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", "")
-    client = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_ID", "")
-    if not GOOGLE_DESKTOP_SECRET.fullmatch(secret) or not GOOGLE_DESKTOP_ID.fullmatch(client):
-        return
+    desktop = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_ID", "")
+    if (
+        client_id
+        and client_id == desktop
+        and GOOGLE_DESKTOP_ID.fullmatch(desktop)
+        and GOOGLE_DESKTOP_SECRET.fullmatch(secret)
+    ):
+        return secret
+    return None
+
+
+def apply_google_desktop_secret(context) -> None:
+    """In-memory only: let the SDK send client_secret_post next to PKCE. Never persisted."""
     info = getattr(context, "client_info", None)
-    if getattr(info, "client_id", None) != client:
+    if (
+        info is None
+        or context.server_url not in _GOOGLE
+        or info.client_secret
+        or info.token_endpoint_auth_method not in (None, "none", "")
+    ):
         return
-    request.read()
-    fields = parse_qsl(request.content.decode("utf-8"), keep_blank_values=True)
-    if dict(fields).get("client_id") != client or any(k in ("client_secret", "client_assertion") for k, _ in fields):
-        return
-    if dict(fields).get("grant_type") not in ("authorization_code", "refresh_token"):
-        return
-    fields.append(("client_secret", secret))
-    body = urlencode(fields).encode("ascii")
-    request.headers.pop("authorization", None)
-    request.headers["Content-Length"] = str(len(body))
-    request._content = body
-    request.stream = _byte_stream(body)
+    secret = google_desktop_secret(info.client_id)
+    if secret:
+        context.client_info = info.model_copy(
+            update={"client_secret": secret, "token_endpoint_auth_method": "client_secret_post"}
+        )
 
 
-def _byte_stream(body: bytes):
-    import httpx
-
-    return httpx.ByteStream(body)
+def strip_public_google_secret(data: dict) -> bool:
+    """Remove an installed-app secret from a client record about to be (or already) on disk."""
+    secret = data.get("client_secret")
+    if (
+        isinstance(secret, str)
+        and GOOGLE_DESKTOP_ID.fullmatch(str(data.get("client_id") or ""))
+        and GOOGLE_DESKTOP_SECRET.fullmatch(secret)
+    ):
+        del data["client_secret"]
+        data["token_endpoint_auth_method"] = "none"
+        return True
+    return False

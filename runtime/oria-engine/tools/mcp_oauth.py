@@ -647,13 +647,25 @@ class OriaCoreTokenStorage:
         info = self._load_model(
             self._client_info_path(), "OAuthClientInformationFull", "client info",
             lambda data: coerced.append(self._coerce_secret_auth_method(data)))
+        if info is not None and info.client_secret:
+            from tools import oria_direct_oauth
+
+            data = _model_json(info)
+            if oria_direct_oauth.strip_public_google_secret(data):
+                info = type(info).model_validate(data)
+                _write_json(self._client_info_path(), data)
+                return info
         if info is not None and coerced[0]:
             _write_json(self._client_info_path(), _model_json(info))  # persist so later flows skip the coercion
         return info
 
     async def set_client_info(self, client_info: "OAuthClientInformationFull") -> None:
         data = _model_json(client_info)
-        self._coerce_secret_auth_method(data)
+        from tools import oria_direct_oauth
+
+        # The publisher's installed-app secret is injected from the launch env, never stored.
+        if not oria_direct_oauth.strip_public_google_secret(data):
+            self._coerce_secret_auth_method(data)
         _write_json(self._client_info_path(), data)
         logger.debug("OAuth client info saved for %s", self._server_name)
 

@@ -69,6 +69,30 @@ describe('native desktop OAuth client IDs', () => {
     expect(config.renderer?.define?.__ORIA_DESKTOP_CLIENT_IDS__).toBeUndefined();
   });
 
+  it('carries the Oria CIMD URL only when it is a clean https URL with a path', () => {
+    const url = 'https://audrey-cn.github.io/Oria/oauth/client-metadata.json';
+    expect(publicDesktopClientIds({ ORIA_OAUTH_CLIENT_METADATA_URL: url })).toEqual({
+      ORIA_OAUTH_CLIENT_METADATA_URL: url,
+    });
+    expect(resolveDesktopClientIds({ ORIA_OAUTH_CLIENT_METADATA_URL: url }, false)).toEqual({
+      ORIA_OAUTH_CLIENT_METADATA_URL: url,
+    });
+    for (const bad of [
+      '',
+      'http://example.com/a.json',
+      'https://example.com',
+      'https://example.com/',
+      'https://example.com/a.json#x',
+      'https://example.com/a.json?x=1',
+      'https://u:p@example.com/a.json',
+      'https://example.com/../a.json',
+      'https://example.com/a b.json',
+      'not a url',
+    ]) {
+      expect(publicDesktopClientIds({ ORIA_OAUTH_CLIENT_METADATA_URL: bad })).toEqual({});
+    }
+  });
+
   it('ignores unrelated settings, paths, JSON and malformed IDs independently', () => {
     expect(publicDesktopClientIds({})).toEqual({});
     expect(publicDesktopClientIds(unsafe)).toEqual({});

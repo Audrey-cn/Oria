@@ -124,6 +124,29 @@
 .ncc-proposal-card .ncc-proposal-primary:hover:not(:disabled) {
   background: var(--oria-accent-hover);
 }
+.ncc-connector-website {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--oria-text-secondary);
+  font-size: var(--oria-text-caption, 12px);
+}
+.ncc-connector-website button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--oria-card-action-height);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.ncc-connector-website button:hover {
+  color: var(--oria-accent);
+}
+.ncc-connector-website [role='status'] {
+  display: block;
+}
 .ncc-document-review-primary {
   flex-shrink: 0;
   border: 1px solid var(--oria-cta-border);

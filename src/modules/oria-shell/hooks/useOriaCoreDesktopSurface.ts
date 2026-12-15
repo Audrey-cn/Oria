@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { readActiveTerminal } from '../../../widgets/terminal';
 import {
@@ -136,6 +136,7 @@ function mirrorPreviewTab(
 
 export interface UseOriaCoreDesktopSurfaceInput {
   activeSessionId: string | null;
+  assistanceVisible?: boolean;
   activeProfile?: string | null;
   sessionOwnershipPending?: boolean;
   ownedSessionIds: readonly string[];
@@ -225,8 +226,9 @@ export async function readMatchingBrowserPreview(
 ) {
   try {
     const expectedIdentity = normalizePreviewUrl(expectedUrl);
-    if (!expectedIdentity) return null;
-    const input = { scopeId: previewScopeId, ...options };
+    if (!expectedIdentity || (isCurrent && !isCurrent())) return null;
+    // A model request must never opt into the user's manual Copy page action.
+    const input = { scopeId: previewScopeId, start: options.start, count: options.count };
     let result = await api.read(input);
     // The workspace dispatch precedes native mount and the first loadURL commit.
     // Only an absent value can be transient. The controller owns the read deadline.
@@ -250,7 +252,19 @@ export async function readMatchingBrowserPreview(
     ) {
       return null;
     }
-    return result.value;
+    // Compare the complete navigation identities first. Do not relay credentials,
+    // OAuth returns, signed queries or fragments to the assistant.
+    const publicUrl = (raw: string) => {
+      const url = new URL(raw);
+      url.username = url.password = url.search = url.hash = '';
+      return url.href;
+    };
+    return {
+      ...result.value,
+      requested_url: publicUrl(result.value.requested_url),
+      current_url: publicUrl(currentIdentity),
+      url: publicUrl(currentIdentity),
+    };
   } catch {
     return null;
   }
@@ -352,6 +366,7 @@ export function applyOriaCoreDesktopSurfaceAction(
 export function useOriaCoreDesktopSurface({
   activeSessionId,
   activeProfile,
+  assistanceVisible = false,
   sessionOwnershipPending = false,
   ownedSessionIds,
   workspaceKindBySessionId,
@@ -381,6 +396,7 @@ export function useOriaCoreDesktopSurface({
   const workspaceStateRef = useRef(workspaceState);
   const topologiesRef = useRef(topologies);
   const activeSessionIdRef = useRef(activeSessionId);
+  const assistanceProfileRef = useRef<string | null | undefined>(undefined);
   const activeCwdRef = useRef(activeCwd);
   const workspaceKindBySessionIdRef = useRef(workspaceKindBySessionId);
   const callbacksRef = useRef({
@@ -397,6 +413,13 @@ export function useOriaCoreDesktopSurface({
   const pendingTabNavigationIdsRef = useRef(new Map<string, string>());
 
   activeSessionIdRef.current = activeSessionId;
+  assistanceProfileRef.current =
+    assistanceVisible &&
+    activeSessionId &&
+    !sessionOwnershipPending &&
+    ownedSessionIds.includes(activeSessionId)
+      ? activeProfile
+      : undefined;
   activeCwdRef.current = activeCwd;
   workspaceKindBySessionIdRef.current = workspaceKindBySessionId;
   callbacksRef.current = {
@@ -425,6 +448,7 @@ export function useOriaCoreDesktopSurface({
       if (next === current) return next;
       const all = { ...topologiesRef.current, [sessionId]: next };
       topologiesRef.current = all;
+      controllerRef.current?.revalidatePreviewAction();
       setTopologies(all);
       writeOriaCoreWorkspaceTopology(sessionId, oriaCoreWorkspaceTopology(next));
       return next;
@@ -493,6 +517,7 @@ export function useOriaCoreDesktopSurface({
         onRevealWorkspace: (view) => callbacksRef.current.onRevealWorkspace(view),
       });
       workspaceStateRef.current = next;
+      controllerRef.current?.revalidatePreviewAction();
       setWorkspaceState(next);
       if (action.type === 'preview.open') {
         setErrors((current) =>
@@ -718,8 +743,6 @@ export function useOriaCoreDesktopSurface({
                 (candidate) => candidate.id === tabId
               );
               if (!api || !tab) return null;
-              const wasActive = activeSessionIdRef.current === scopedSessionId;
-              const selectedId = topologiesRef.current[scopedSessionId]?.activeTabId;
               return readMatchingBrowserPreview(
                 api,
                 scopeId(scopedSessionId, tabId),
@@ -730,8 +753,8 @@ export function useOriaCoreDesktopSurface({
                   // Reopening the same URL can reuse the scope, but never the tab payload.
                   return (
                     isCurrent() &&
-                    (!wasActive || activeSessionIdRef.current === scopedSessionId) &&
-                    topologiesRef.current[scopedSessionId]?.activeTabId === selectedId &&
+                    activeSessionIdRef.current === scopedSessionId &&
+                    topologiesRef.current[scopedSessionId]?.activeTabId === tabId &&
                     session?.activePreviewId === tabId &&
                     session.previewTabs.includes(tab)
                   );
@@ -739,6 +762,54 @@ export function useOriaCoreDesktopSurface({
               );
             }
           ),
+        bindPreviewAction: (sessionId, requestId, operation) => {
+          const api = window.electronAPI.browserView;
+          const profile = assistanceProfileRef.current;
+          const tabId = topologiesRef.current[sessionId]?.activeTabId;
+          const tab = workspaceStateRef.current[sessionId]?.previewTabs.find((t) => t.id === tabId);
+          if (
+            profile === undefined ||
+            !tabId ||
+            tab?.target.kind !== 'url' ||
+            !isOriaCoreHttpPreviewTarget(tab.target.url) ||
+            typeof api?.assist !== 'function' ||
+            typeof api.cancelAssist !== 'function'
+          )
+            return null;
+          const expectedUrl = tab.target.url;
+          const target = { sessionId, requestId, scopeId: scopeId(sessionId, tabId) };
+          const isCurrent = () => {
+            const session = workspaceStateRef.current[sessionId];
+            const topology = topologiesRef.current[sessionId];
+            return (
+              document.visibilityState === 'visible' &&
+              assistanceProfileRef.current === profile &&
+              activeSessionIdRef.current === sessionId &&
+              topology?.activeTabId === tabId &&
+              topology.tabs.some((t) => t.id === tabId && t.kind === 'preview') &&
+              session?.activePreviewId === tabId &&
+              session.previewTabs.includes(tab)
+            );
+          };
+          return {
+            isCurrent,
+            async run(signal) {
+              const cancel = async () => {
+                try {
+                  await api.cancelAssist(target);
+                } catch {
+                  // Cancellation is terminal even if the original view has already gone.
+                }
+              };
+              // The controller keeps this signal for the lifetime of the native draft.
+              signal.addEventListener('abort', cancel, { once: true });
+              const result = await api.assist({ ...target, expectedUrl, operation });
+              return result.ok === true && !result.error && typeof result.value === 'string'
+                ? result.value
+                : null;
+            },
+          };
+        },
         readWindowBelow: () => window.electronAPI.oriaCore.readWindowBelow(),
         // Preview authority belongs to main, including managed session scratch files.
         resolvePreviewTarget: resolveSessionPreviewTarget,
@@ -778,12 +849,19 @@ export function useOriaCoreDesktopSurface({
     return bindingQueueRef.current;
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    controllerRef.current?.revalidatePreviewAction();
+  }, [activeSessionId, activeProfile, assistanceVisible, ownedSessionIds, sessionOwnershipPending]);
+
+  useLayoutEffect(() => {
     const controller = ensureController();
+    const checkVisibility = () => controller.revalidatePreviewAction();
+    document.addEventListener('visibilitychange', checkVisibility);
     const unsubscribe = window.electronAPI.oriaCore.onEvent((event) => {
       void controller.handle(event as OriaCoreHostEventView);
     });
     return () => {
+      document.removeEventListener('visibilitychange', checkVisibility);
       unsubscribe();
       fileReloadRef.current = null;
       controller.dispose();
@@ -939,6 +1017,7 @@ export function useOriaCoreDesktopSurface({
     return view === base.activeView ? base : { ...base, activeView: view };
   }, [activeSessionId, activeTopology, workspaceState, restoredFileUnavailable]);
   const hidePreview = useCallback(() => {
+    controllerRef.current?.cancelPreviewAction();
     const sessionId = activeSessionIdRef.current;
     if (!sessionId) return Promise.resolve(undefined);
     return hideOriaCorePreviewViews(

@@ -279,6 +279,8 @@ export const INVOKE_CHANNELS = {
   'browser-view:hit-test': { type: 'invoke' as const, preloadParamCount: 1 },
   'browser-view:start-element-picker': { type: 'invoke' as const, preloadParamCount: 1 },
   'browser-view:stop-element-picker': { type: 'invoke' as const, preloadParamCount: 1 },
+  'browser-view:assist': { type: 'invoke' as const, preloadParamCount: 1 },
+  'browser-view:cancel-assist': { type: 'invoke' as const, preloadParamCount: 1 },
   'browser-view:read': { type: 'invoke' as const, preloadParamCount: 1 },
 
   // ── Change Tracker / Checkpoint ──────────────────────────────────────
@@ -768,6 +770,7 @@ export const INVOKE_CHANNELS = {
   'oria-engine:get-profile-context': { type: 'invoke' as const, preloadParamCount: 0 },
   'oria-engine:set-active-profile': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:get-profile-catalog': { type: 'invoke' as const, preloadParamCount: 0 },
+  'oria-engine:messaging-onboarding': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:list-messaging-platforms': {
     type: 'invoke' as const,
     preloadParamCount: 1,

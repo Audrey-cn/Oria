@@ -587,6 +587,8 @@ def _compute_host_turn_frame(
         attached_images = list(image_paths if image_paths is not None else session.get("attached_images", []))
     return {
         "type": "turn.start", "sid": sid, "request_id": rid,
+        "interactive_preview": (_current_rpc_method.get() == "prompt.submit" and not display_kind
+                                and session.get("transport") is _stdio_transport),
         "session_key": session.get("session_key") or sid, "text": text,
         **({"display_kind": display_kind} if display_kind else {}), "history": history,
         **({"display_metadata": display_metadata} if display_metadata else {}),
@@ -835,7 +837,10 @@ def _start_agent_build(sid, session):
     return result
 
 
-def _run_prompt_submit(rid, sid, session, text, *, defer_durable_queue_terminal_control=False, **kwargs):
+def _run_prompt_submit(rid, sid, session, text, *, defer_durable_queue_terminal_control=False,
+                       interactive_preview=False, **kwargs):
+    # Wakeups, durable queues, goal continuations and crash recovery never inherit foreground consent.
+    session["_oria_interactive_preview"] = interactive_preview
     session["_newcc_defer_terminal_control"] = bool(defer_durable_queue_terminal_control or session.get("_compute_host_child_turn"))
     return _newcc_upstream_run_prompt_submit(rid, sid, session, text, **kwargs)
 

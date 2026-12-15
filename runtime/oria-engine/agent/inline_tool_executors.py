@@ -188,12 +188,13 @@ _read_preview = _callback_tool(
 
 
 def _desktop_preview(agent, args: dict, ctx: InlineToolContext) -> Any:
-    # action=read needs the GUI callback (agent-level); open/close go through the
-    # registry handler like any other tool.
-    if (args.get("action") or "").strip() == "read":
+    action = args.get("action")
+    if isinstance(action, str) and action.strip() == "read":
         return _read_preview(agent, args, ctx)
-    from tools.preview_tool import _handle_preview
+    from tools.preview_tool import ASSISTED_ACTIONS, _handle_preview, assisted_preview
 
+    if action in ASSISTED_ACTIONS:
+        return assisted_preview(agent, args)
     return _handle_preview(args)
 
 

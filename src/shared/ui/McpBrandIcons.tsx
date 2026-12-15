@@ -1599,6 +1599,7 @@ const sharedMarks = [
   'vercel',
   'discord',
   'telegram',
+  'x',
 ] as const;
 
 const capabilityMarks = {
@@ -1616,7 +1617,7 @@ const capabilityMarks = {
   productivity: ClipboardList,
 } satisfies Record<string, LucideIcon>;
 
-type BrandKey = keyof typeof nativeMarks | (typeof sharedMarks)[number] | 'x';
+type BrandKey = keyof typeof nativeMarks | (typeof sharedMarks)[number];
 type CapabilityKey = keyof typeof capabilityMarks;
 type IconKey = BrandKey | CapabilityKey;
 
@@ -1672,7 +1673,7 @@ function makeLookup<Key extends string>(keys: Key[], aliases: Partial<Record<Key
 }
 
 const brands = makeLookup<BrandKey>(
-  [...(Object.keys(nativeMarks) as Array<keyof typeof nativeMarks>), ...sharedMarks, 'x'],
+  [...(Object.keys(nativeMarks) as Array<keyof typeof nativeMarks>), ...sharedMarks],
   brandedAliases
 );
 const capabilities = makeLookup(Object.keys(capabilityMarks) as CapabilityKey[], capabilityAliases);
@@ -1988,20 +1989,6 @@ export function McpBrandIcon({
         }
         src={native}
       />
-    );
-  }
-  if (key === 'x') {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
-        fill="currentColor"
-        data-brand-icon="x"
-        aria-hidden="true"
-      >
-        <path d="M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z" />
-      </svg>
     );
   }
   const CapabilityIcon = key && capabilityMarks[key as CapabilityKey];

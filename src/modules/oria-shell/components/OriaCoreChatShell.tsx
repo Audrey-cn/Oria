@@ -1,4 +1,11 @@
+import { WorkspaceSitePreview } from './WorkspaceSitePreview';
 import { McpProfileContext } from '../../../shared/lib/mcpProfile';
+import {
+  ConnectorBrowserContext,
+  connectorWebsite,
+  type ConnectorBrowserActions,
+} from '../../../shared/lib/connectorBrowser';
+import { clearPendingConnectorInspect } from '../../../shared/lib/connectorNavigation';
 import { AppUpdateNotice } from '@/shared/ui/AppUpdateNotice';
 import { Butterbar, useButterbarItems } from '@/shared/ui/Butterbar';
 import Modal from '../../../shared/ui/Modal';
@@ -423,9 +430,18 @@ function ChatShellContent() {
   }, []);
   useEffect(() => {
     const onOpenSettingsEvent = (event: Event) => {
-      const detail = (event as CustomEvent<{ view?: string }>).detail;
+      const detail = (
+        event as CustomEvent<{
+          view?: string;
+          connectorId?: string;
+          profile?: string | null;
+        }>
+      ).detail;
       const view = detail?.view || undefined;
+      const connector = view === 'mcp' && detail.connectorId;
+      if (!connector) clearPendingConnectorInspect();
       startTransition(() => {
+        setConnectorProfile(connector ? detail.profile : undefined);
         setIsSettingsOpen(true);
         if (view && view in settingsCapabilitySection) {
           setSettingsSection(settingsCapabilitySection[view as CapabilityCenterPage]);
@@ -455,6 +471,15 @@ function ChatShellContent() {
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
+  // A Bot card can target a different profile from the Workbench composer.
+  // An explicit null means the default profile. Ordinary navigation follows
+  // the composer again, including after closing before a lazy drawer loads.
+  const [connectorProfile, setConnectorProfile] = useState<string | null>();
+  useEffect(() => {
+    if (isSettingsOpen && settingsSection === 'mcp') return;
+    clearPendingConnectorInspect();
+    setConnectorProfile(undefined);
+  }, [isSettingsOpen, settingsSection]);
   useEffect(() => {
     const openDictation = () => {
       startTransition(() => {
@@ -755,6 +780,7 @@ function ChatShellContent() {
     [turnQueue.snapshots]
   );
   const { desktop, workspacePanel, revealSessionWorkspace } = useOriaCoreShellWorkspace({
+    allowBrowserAssistance: !activeNewConversationDraft && !isSettingsOpen,
     sessions,
     chat,
     layout,
@@ -1221,6 +1247,52 @@ function ChatShellContent() {
     return () => window.removeEventListener('oria:close-settings', closeSettings);
   }, [isSettingsOpen, refreshComposerModels]);
 
+  const settingsPartner =
+    isSettingsOpen && settingsSection === 'mcp' && connectorProfile !== undefined
+      ? connectorProfile
+      : composerProfile;
+  const canUseComposer =
+    !isBotsMode &&
+    !memoryStarmapOpen &&
+    settingsPartner === composerProfile &&
+    (activeNewConversationDraft || (activeSession && chat.ownedSessionId === activeSession.id));
+  const browserSession =
+    !isBotsMode &&
+    !memoryStarmapOpen &&
+    !activeNewConversationDraft &&
+    layout.rightPanelFits !== false &&
+    activeSession?.id === chat.ownedSessionId &&
+    activeSession?.id === projection.activeSessionId
+      ? projection.activeSessionId
+      : null;
+  const [sitePreview, setSitePreview] = useState<string>();
+  const browserSessionRef = useRef(browserSession);
+  browserSessionRef.current = browserSession;
+  const connectorBrowser: ConnectorBrowserActions = {
+    open: window.electronAPI?.browserView
+      ? async (service) => {
+          const home = connectorWebsite(service);
+          if (!home || browserSessionRef.current !== browserSession)
+            throw new Error('Workspace unavailable');
+          if (!browserSession) {
+            setSitePreview(home);
+            setIsSettingsOpen(false);
+            return;
+          }
+          await desktop.openPreview(home);
+          if (browserSessionRef.current !== browserSession) throw new Error('Workspace changed');
+          revealSessionWorkspace();
+          setIsSettingsOpen(false);
+        }
+      : undefined,
+    prepare:
+      canUseComposer && !composerText && !goalArmed
+        ? (text) => {
+            updateComposerText(text);
+            setIsSettingsOpen(false);
+          }
+        : undefined,
+  };
   const settingsOverlay = renderOriaCoreSettingsOverlay({
     isSettingsOpen,
     settings,
@@ -1901,77 +1973,88 @@ function ChatShellContent() {
           {butterbarItems.length > 0 && (
             <style>{`[data-companion-shell][data-butterbar-active] [data-shell-surface], [data-companion-shell][data-butterbar-active] [data-oria-core-chat-shell] { height: calc(100vh - 24px); }`}</style>
           )}
-          <Suspense
-            fallback={<div aria-busy="true" className="h-screen bg-[var(--oria-surface-canvas)]" />}
-          >
-            {cloneElement(
-              botsSurface,
-              undefined,
-              <>
-                <WorkspaceReady
-                  bots={showBotsSurface}
-                  ready={
-                    runtimeState === 'ready' &&
-                    (chat.sessionsAreAuthoritative || !!chat.error) &&
-                    !chat.loadingSessionId &&
-                    projectsController.loadState !== 'loading' &&
-                    !oriaCoreProfiles.loading &&
-                    !!(composerModelController.catalog || composerModelController.error)
-                  }
-                />
-                <BotSurfaceVisibleContext.Provider value={!showBotsSurface}>
-                  <div
-                    className="shell-mode-surface h-screen overflow-hidden"
-                    data-shell-surface="workbench"
-                    aria-hidden={showBotsSurface}
-                    inert={showBotsSurface}
-                  >
-                    {workbenchSurface}
-                    <Modal
-                      isOpen={hygieneOpen}
-                      onClose={() => setHygieneOpen(false)}
-                      title={
-                        settings.language === 'zh'
-                          ? '上下文卫生 · 冷却池'
-                          : 'Context Hygiene · Cooling Pool'
-                      }
-                      closeLabel={settings.language === 'zh' ? '关闭' : 'Close'}
+          <ConnectorBrowserContext.Provider value={connectorBrowser}>
+            <Suspense
+              fallback={
+                <div aria-busy="true" className="h-screen bg-[var(--oria-surface-canvas)]" />
+              }
+            >
+              {cloneElement(
+                botsSurface,
+                undefined,
+                <>
+                  <WorkspaceReady
+                    bots={showBotsSurface}
+                    ready={
+                      runtimeState === 'ready' &&
+                      (chat.sessionsAreAuthoritative || !!chat.error) &&
+                      !chat.loadingSessionId &&
+                      projectsController.loadState !== 'loading' &&
+                      !oriaCoreProfiles.loading &&
+                      !!(composerModelController.catalog || composerModelController.error)
+                    }
+                  />
+                  <BotSurfaceVisibleContext.Provider value={!showBotsSurface}>
+                    <div
+                      className="shell-mode-surface h-screen overflow-hidden"
+                      data-shell-surface="workbench"
+                      aria-hidden={showBotsSurface}
+                      inert={showBotsSurface}
                     >
-                      {coolingPoolUnavailable && (
-                        <p role="status" className="text-sm text-text-300">
-                          {settings.language === 'zh'
-                            ? '无法刷新冷却池。'
-                            : 'Could not refresh the cooling pool.'}
-                        </p>
-                      )}
-                      {coolingAssets.length > 0 ? (
-                        <ul className="max-h-80 space-y-3 overflow-auto">
-                          {coolingAssets.map((asset) => (
-                            <li key={JSON.stringify([asset.kind, asset.id])}>
-                              <p className="text-sm font-medium text-text-100">{asset.name}</p>
-                              <p className="text-sm text-text-300">{asset.summary}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        !coolingPoolUnavailable && (
-                          <p className="text-sm text-text-300">
+                      {workbenchSurface}
+                      <Modal
+                        isOpen={hygieneOpen}
+                        onClose={() => setHygieneOpen(false)}
+                        title={
+                          settings.language === 'zh'
+                            ? '上下文卫生 · 冷却池'
+                            : 'Context Hygiene · Cooling Pool'
+                        }
+                        closeLabel={settings.language === 'zh' ? '关闭' : 'Close'}
+                      >
+                        {coolingPoolUnavailable && (
+                          <p role="status" className="text-sm text-text-300">
                             {settings.language === 'zh'
-                              ? '冷却池为空。'
-                              : 'The cooling pool is empty.'}
+                              ? '无法刷新冷却池。'
+                              : 'Could not refresh the cooling pool.'}
                           </p>
-                        )
-                      )}
-                    </Modal>
-                  </div>
-                </BotSurfaceVisibleContext.Provider>
-                {botsSurface.props.children}
-              </>
-            )}
-          </Suspense>
-          <McpProfileContext.Provider value={composerProfile}>
-            <Suspense fallback={null}>{settingsOverlay}</Suspense>
-          </McpProfileContext.Provider>
+                        )}
+                        {coolingAssets.length > 0 ? (
+                          <ul className="max-h-80 space-y-3 overflow-auto">
+                            {coolingAssets.map((asset) => (
+                              <li key={JSON.stringify([asset.kind, asset.id])}>
+                                <p className="text-sm font-medium text-text-100">{asset.name}</p>
+                                <p className="text-sm text-text-300">{asset.summary}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          !coolingPoolUnavailable && (
+                            <p className="text-sm text-text-300">
+                              {settings.language === 'zh'
+                                ? '冷却池为空。'
+                                : 'The cooling pool is empty.'}
+                            </p>
+                          )
+                        )}
+                      </Modal>
+                    </div>
+                  </BotSurfaceVisibleContext.Provider>
+                  {botsSurface.props.children}
+                </>
+              )}
+            </Suspense>
+            <McpProfileContext.Provider value={settingsPartner}>
+              <Suspense fallback={null}>{settingsOverlay}</Suspense>
+            </McpProfileContext.Provider>
+          </ConnectorBrowserContext.Provider>
+          {sitePreview && (
+            <WorkspaceSitePreview
+              home={sitePreview}
+              language={settings.language === 'zh' ? 'zh' : 'en'}
+              onClose={() => setSitePreview(undefined)}
+            />
+          )}
           {historyOverlay}
           {worktreeMergeToast}
           {isMainWorkspaceWindow() && (

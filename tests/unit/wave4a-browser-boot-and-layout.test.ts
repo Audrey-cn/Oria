@@ -355,6 +355,24 @@ describe('Wave 4A browser routing and built-in debugger bridge', () => {
     }
   });
 
+  it('never switches to a different browser or gives debugger access to a shared connector site', async () => {
+    const { CDPClient } = await import('../../electron/modules/browser/CDPClient');
+    const fixture = nativeTarget();
+    const client = new CDPClient({ resolveBuiltinTarget: async () => fixture.target as never });
+    const url = 'https://mail.google.com/';
+    await client.connect();
+    await expect(client.navigate(url)).rejects.toThrow('connector card');
+    expect(fixture.target.webContents.loadURL).not.toHaveBeenCalled();
+    await fixture.target.webContents.loadURL(url);
+    await expect(client.sendCDPCommand('Page.captureScreenshot')).rejects.toThrow('connector card');
+    await expect(client.getPage()!.keyboard.type('no')).rejects.toThrow('connector card');
+    await client.disconnect();
+    fixture.debuggerApi.attach.mockClear();
+    await expect(client.connect()).rejects.toThrow('connector card');
+    expect(fixture.debuggerApi.attach).not.toHaveBeenCalled();
+    expect(browserHarness.launch).not.toHaveBeenCalled();
+  });
+
   it('drives the existing native view and detaches without closing that view', async () => {
     const { CDPClient } = await import('../../electron/modules/browser/CDPClient');
     const fixture = nativeTarget();

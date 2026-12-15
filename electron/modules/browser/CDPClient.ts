@@ -1,10 +1,15 @@
+import { isConnectorWebsite } from '../../shared/connector-websites';
 import { hasOriaEnvFlag, readOriaEnv } from '../../shared/oria-env';
 import type { Browser, BrowserContext, Page, CDPSession } from 'playwright';
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir, platform } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { arch, homedir, platform } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { loggerService } from '../logger';
-import { createBuiltinPage, type BuiltinBrowserTarget } from './builtin-page';
+import {
+  createBuiltinPage,
+  requireGeneralBrowserPage,
+  type BuiltinBrowserTarget,
+} from './builtin-page';
 import {
   discoverSystemCdpEndpoint,
   resolveBrowserPolicy,
@@ -48,6 +53,32 @@ export interface CDPClientConfig {
   };
 }
 
+function isChromiumCandidate(executable: string): boolean {
+  if (!existsSync(executable)) return false;
+  if (platform() !== 'darwin') return true;
+
+  // The macOS launcher can survive a partial install without the library it loads.
+  // Only apply the bundle layout check to known Playwright apps, not custom wrappers.
+  const name = basename(executable);
+  if (name !== 'Google Chrome for Testing' && name !== 'Chromium') return true;
+  if (!executable.endsWith(join(`${name}.app`, 'Contents', 'MacOS', name))) return true;
+
+  const library = `${name} Framework`;
+  const framework = join(dirname(dirname(executable)), 'Frameworks', `${library}.framework`);
+  const hasLibrary = (dir: string) => {
+    const file = statSync(join(dir, library), { throwIfNoEntry: false });
+    return file?.isFile() && file.size > 0;
+  };
+  try {
+    if (hasLibrary(framework)) return true;
+    const versions = join(framework, 'Versions');
+    return readdirSync(versions).some((version) => hasLibrary(join(versions, version)));
+  } catch {
+    // An inaccessible or incomplete bundle must not hide another installed revision.
+    return false;
+  }
+}
+
 function chromiumExecutableCandidates(defaultPath: string): string[] {
   const explicit = readOriaEnv('PLAYWRIGHT_EXECUTABLE_PATH');
   const candidates = explicit ? [explicit] : [];
@@ -74,7 +105,7 @@ function chromiumExecutableCandidates(defaultPath: string): string[] {
         candidates.push(
           join(
             root,
-            'chrome-mac-arm64',
+            arch() === 'arm64' ? 'chrome-mac-arm64' : 'chrome-mac-x64',
             'Google Chrome for Testing.app',
             'Contents',
             'MacOS',
@@ -91,7 +122,7 @@ function chromiumExecutableCandidates(defaultPath: string): string[] {
     // A missing or unreadable Playwright cache is handled by the normal launch error.
   }
 
-  return [...new Set(candidates)].filter((candidate) => existsSync(candidate));
+  return [...new Set(candidates)].filter(isChromiumCandidate);
 }
 
 /** Checks installed runtime files only; capability inspection never launches Chromium. */
@@ -163,6 +194,8 @@ export class CDPClient {
       return false;
     }
     if (!target || target.webContents.isDestroyed()) return false;
+    // Do not treat an account page as a missing browser and switch profiles.
+    requireGeneralBrowserPage(target.webContents.getURL());
     const debuggerApi = target.webContents.debugger;
     try {
       if (!debuggerApi.isAttached()) {
@@ -171,6 +204,8 @@ export class CDPClient {
       }
       this.builtinTarget = target;
       const onMessage = (_event: unknown, method: string, params: Record<string, unknown>) => {
+        if (target?.isCurrent?.() === false || target?.webContents.isDestroyed()) return;
+        if (target && isConnectorWebsite(target.webContents.getURL())) return;
         this.handleEvent({ method, params });
         if (method === 'Runtime.consoleAPICalled') {
           const args = (params.args as Array<{ value?: unknown; description?: string }>) ?? [];
@@ -247,8 +282,17 @@ export class CDPClient {
       const defaultExecutable = chromium.executablePath();
       let candidates = chromiumExecutableCandidates(defaultExecutable);
       if (candidates.length === 0 && this.getPolicy().allowPlaywrightAutoDownload) {
-        await this.installPlaywrightChromium();
+        // Playwright trusts its installation marker even if the framework went missing.
+        const repair = platform() === 'darwin' && existsSync(defaultExecutable);
+        await this.installPlaywrightChromium(repair);
         candidates = chromiumExecutableCandidates(defaultExecutable);
+      }
+      // Without a path, headed Playwright would reuse the rejected default launcher.
+      // Headless Playwright can still use its separately installed headless shell.
+      if (!candidates.length && !this.config.headless && platform() === 'darwin') {
+        throw new Error(
+          'No complete Playwright Chromium bundle found. Reinstall Chromium or enable automatic download.'
+        );
       }
       let launchError: unknown;
       for (const executablePath of candidates.length ? candidates : [undefined]) {
@@ -298,19 +342,19 @@ export class CDPClient {
     }
   }
 
-  private async installPlaywrightChromium(): Promise<void> {
+  private async installPlaywrightChromium(repair: boolean): Promise<void> {
     // This path is reachable only after an explicit allowPlaywrightAutoDownload.
-    const [{ createRequire }, { dirname }, { execFile }, { promisify }, electron] =
-      await Promise.all([
-        import('node:module'),
-        import('node:path'),
-        import('node:child_process'),
-        import('node:util'),
-        import('electron'),
-      ]);
+    const [{ createRequire }, { execFile }, { promisify }, electron] = await Promise.all([
+      import('node:module'),
+      import('node:child_process'),
+      import('node:util'),
+      import('electron'),
+    ]);
     const requireRuntime = createRequire(join(electron.app.getAppPath(), 'package.json'));
     const cli = join(dirname(requireRuntime.resolve('playwright/package.json')), 'cli.js');
-    await promisify(execFile)(process.execPath, [cli, 'install', 'chromium'], {
+    const args = [cli, 'install', 'chromium'];
+    if (repair) args.push('--force', '--no-shell', '--no-remove');
+    await promisify(execFile)(process.execPath, args, {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       windowsHide: true,
       timeout: 120_000,
@@ -384,6 +428,7 @@ export class CDPClient {
       throw new Error('CDPClient is not connected. Call connect() first.');
     }
 
+    if (this.builtinTarget) requireGeneralBrowserPage(url);
     console.info(`[CDPClient] Navigating to: ${url}`);
 
     try {
@@ -642,7 +687,13 @@ export class CDPClient {
         this.builtinTarget.isCurrent?.() === false
       )
         throw new Error('Built-in browser target ownership changed.');
-      return this.builtinTarget.webContents.debugger.sendCommand(method, params);
+      const contents = this.builtinTarget.webContents;
+      requireGeneralBrowserPage(contents.getURL());
+      if (method === 'Page.navigate' && typeof params?.url === 'string')
+        requireGeneralBrowserPage(params.url);
+      const result = await contents.debugger.sendCommand(method, params);
+      requireGeneralBrowserPage(contents.getURL());
+      return result;
     }
     if (!this.cdpSession) {
       throw new Error('CDPClient is not connected. Call connect() first.');

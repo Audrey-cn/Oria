@@ -160,6 +160,7 @@ interface PublicOriaCoreMessagingPlatform {
   gatewayRunning: boolean;
   errorMessage: string | null;
   restartGeneration: string | null;
+  qrAvailable?: boolean;
   fields: PublicOriaCoreMessagingField[];
 }
 
@@ -706,6 +707,7 @@ interface PublicOriaCoreMcpOAuthFlow {
   serverName: string;
   status: 'starting' | 'authorization_required' | 'approved' | 'error';
   authorizationUrl: string | null;
+  userCode?: string;
   error: string | null;
   tools: PublicOriaCoreMcpToolInfo[] | null;
 }
@@ -721,6 +723,7 @@ interface PublicOriaCoreMcpCatalogInstallResult {
 interface PublicOriaCoreHubMcpInstallInput extends PublicOriaCoreCapabilityHubProfileInput {
   name: string;
   env: Record<string, string>;
+  browserSignIn?: true;
 }
 
 interface PublicOriaCoreHubMcpOAuthFlowInput extends PublicOriaCoreCapabilityHubProfileInput {
@@ -850,6 +853,9 @@ interface PublicOriaCoreCronJob {
 interface PublicOriaCoreMcpServer {
   name: string;
   transport: string;
+  auth?: string;
+  browserSignInUnavailable?: boolean;
+  matchesLocalTemplate?: true;
   command: string | null;
   args: string[];
   url: string | null;
@@ -859,6 +865,7 @@ interface PublicOriaCoreMcpServer {
 
 interface PublicOriaCoreMcpCatalogEntry {
   name: string;
+  browserSignIn?: 'google' | 'microsoft' | 'github' | 'x';
   description: string;
   source: string;
   transport: string;
@@ -1041,7 +1048,7 @@ interface PublicOriaCoreHistoryMessage {
 
 interface PublicOriaCoreDesktopReadResponse {
   sessionId: string;
-  kind: 'terminal' | 'preview' | 'window';
+  kind: 'terminal' | 'preview' | 'previewAct' | 'window';
   requestId: string;
   text: string;
 }
@@ -2235,6 +2242,27 @@ declare global {
       configureProfile: (
         input: PublicOriaCoreProfileConfigureInput
       ) => Promise<PublicOriaCoreProfileConfigureResult>;
+      messagingOnboarding?: (input: {
+        profile: string | null;
+        platformId: 'telegram' | 'weixin' | 'whatsapp' | 'feishu' | 'dingtalk' | 'wecom' | 'qqbot';
+        action: 'start' | 'status' | 'apply' | 'cancel' | 'open';
+        attempt: string;
+      }) => Promise<{
+        attempt: string;
+        status:
+          | 'starting'
+          | 'waiting'
+          | 'scanned'
+          | 'ready'
+          | 'saved'
+          | 'failed'
+          | 'bridge_missing'
+          | 'expired'
+          | 'cancelled';
+        expiresAt: number;
+        qr: string;
+        identity: string;
+      }>;
       listMessagingPlatforms: (input: {
         profile: string | null;
       }) => Promise<PublicOriaCoreMessagingCatalog>;

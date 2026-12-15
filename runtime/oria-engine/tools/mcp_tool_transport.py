@@ -148,7 +148,27 @@ def _connect_inputs(server_name: str, config: dict) -> tuple[list, set]:
         url, headers = _http_endpoint(server_name, config)
         configured_header_names = {key.lower() for key in headers}
         return [url, _apply_identity_header(server_name, config, headers)], configured_header_names
-    return list(_stdio_launch(config)), set()
+    from oria_core_cli.mcp_stdio_credentials import stdio_launch_config
+    launch = stdio_launch_config(server_name, config)
+    command, env, cwd = _stdio_launch(launch)
+    if config.get("browser_sign_in") == "microsoft":
+        from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER
+        from oria_connectors import graph_auth
+        from oria_core_cli.mcp_microsoft import client_id
+
+        # External secret sources are normally forwarded to stdio. The native
+        # Graph adapters need only their own profile-bound connection.
+        session = (launch.get("env") or {}).get(graph_auth.SESSION, "").split(".")
+        if (server_name not in graph_auth.SCOPES or len(session) != 4 or session[1] != client_id()
+                or command != _config._interpolate_env_vars(graph_auth.COMMAND)
+                or launch.get("args") != _config._interpolate_env_vars(graph_auth.args(server_name))):
+            raise ValueError(graph_auth.UNAVAILABLE)
+        reserved = {"ORIA_CORE_HOME", graph_auth.SESSION, DELEGATED_CHILD_ENV_MARKER,
+                    "ORIA_CORE_KANBAN_BOARD", "ORIA_CORE_KANBAN_DB"}
+        env = {key: value for key, value in env.items()
+               if key in _config._SAFE_ENV_KEYS or key.upper() in _config._SAFE_ENV_KEYS_CASE_INSENSITIVE
+               or key in reserved}
+    return [command, env, cwd], set()
 
 
 class MCPServerTransportMixin:

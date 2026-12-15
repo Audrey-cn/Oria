@@ -29,6 +29,7 @@ const harness = vi.hoisted(() => {
     });
     isDestroyed = vi.fn(() => this.destroyed);
     isLoading = vi.fn(() => this.loading);
+    isLoadingMainFrame = vi.fn(() => this.loading);
     private audioMuted = false;
     setAudioMuted = vi.fn((muted: boolean) => {
       this.audioMuted = muted;
@@ -73,6 +74,7 @@ const harness = vi.hoisted(() => {
       this.emit('did-stop-loading');
     }
     executeJavaScript = vi.fn(async () => ({ url: this.currentUrl, title: '', text: '' }));
+    executeJavaScriptInIsolatedWorld = vi.fn(async () => ({ title: '', text: '' }));
     getURL = vi.fn(() => this.currentUrl);
     loadURL = vi.fn(async (url: string) => {
       const failure = nextLoadError;
@@ -114,7 +116,11 @@ const harness = vi.hoisted(() => {
   class FakeView {
     webContents = new FakeContents();
     setBounds = vi.fn();
-    setVisible = vi.fn();
+    private visible = false;
+    setVisible = vi.fn((visible: boolean) => {
+      this.visible = visible;
+    });
+    getVisible = vi.fn(() => this.visible);
     constructor() {
       createdViews.push(this);
     }
@@ -197,6 +203,9 @@ function parentWindow() {
   return {
     children,
     isDestroyed: vi.fn(() => false),
+    isVisible: vi.fn(() => true),
+    isFocused: vi.fn(() => true),
+    isMinimized: vi.fn(() => false),
     getContentBounds: vi.fn(() => ({ x: 0, y: 0, width: 1000, height: 700 })),
     on: vi.fn((name: string, listener: () => void) => {
       if (name === 'resize') resizeListeners.push(listener);
@@ -204,6 +213,9 @@ function parentWindow() {
     off: vi.fn(),
     resize: () => resizeListeners.forEach((listener) => listener()),
     contentView: {
+      get children() {
+        return [...children];
+      },
       addChildView: vi.fn((view: unknown) => children.add(view)),
       removeChildView: vi.fn((view: unknown) => children.delete(view)),
     },
@@ -497,8 +509,15 @@ describe('Browser view service', () => {
       'oria-core-preview:s1',
       'https://read.test'
     );
-    harness.createdViews[0].webContents.executeJavaScript.mockResolvedValue({
-      url: 'https://read.test/final',
+    browserViewService.setBounds(renderer as never, 'oria-core-preview:s1', {
+      x: 0,
+      y: 0,
+      width: 500,
+      height: 300,
+    });
+    const contents = harness.createdViews[0].webContents;
+    contents.currentUrl = 'https://redirect.test/final';
+    contents.executeJavaScriptInIsolatedWorld.mockResolvedValue({
       title: 'Readable page',
       text: longText,
     });
@@ -511,17 +530,121 @@ describe('Browser view service', () => {
     expect(value).toMatchObject({
       kind: 'url',
       requested_url: 'https://read.test',
-      current_url: 'https://read.test',
-      url: 'https://read.test/final',
+      current_url: 'https://redirect.test/final',
+      url: 'https://redirect.test/final',
       title: 'Readable page',
       start: 10,
       end: 24_010,
       total_chars: longText.length,
     });
     expect(value?.text).toHaveLength(24_000);
-    expect(harness.createdViews[0].webContents.executeJavaScript).toHaveBeenCalledWith(
-      expect.stringContaining('document.body?.innerText')
-    );
+    expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledWith(1002, [
+      { code: expect.stringContaining('document.createTreeWalker') },
+    ]);
+    expect(contents.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  async function readFixture(url = 'https://dev.test/') {
+    const { browserViewService: service } = await import('@electron/modules/browser-view/service');
+    const renderer = owner(480) as never;
+    const parent = parentWindow();
+    await service.open(renderer, parent as never, 'fixture', url);
+    const view = harness.createdViews.at(-1)!;
+    const bounds = { x: 0, y: 0, width: 480, height: 320 };
+    service.setBounds(renderer, 'fixture', bounds);
+    return {
+      parent,
+      view,
+      contents: view.webContents,
+      hide: () => service.setBounds(renderer, 'fixture', null),
+      show: () => service.setBounds(renderer, 'fixture', bounds),
+      close: () => service.close(renderer, 'fixture'),
+      read: () => service.read(renderer, 'fixture'),
+      copy: () => service.read(renderer, 'fixture', { manualCopy: true }),
+    };
+  }
+
+  const denied = 'Preview unavailable for automatic reading. Share selected text manually.';
+  it.each([
+    'https://mail.google.com/mail/u/0/',
+    'https://github.com./inbox',
+    'https://accounts.example.test/',
+    'https://dev.test/#/sign-in',
+    'https://dev.test/%6cogin',
+    'https://dev.test/return?%63ode=private-marker',
+    'https://dev.test/#access_token=private-marker',
+    'https://dev.test/oauth2/callback',
+    'https://dev.test/checkout',
+    'https://www.paypal.com/order',
+    'https://challenges.cloudflare.com/',
+  ])(
+    'guards requested URLs and redirected destinations at %s, but permits user copy',
+    async (url) => {
+      const f = await readFixture(url);
+      try {
+        f.contents.currentUrl = 'https://public.test/';
+        await expect(f.read()).rejects.toThrow(denied);
+        expect(f.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+        await expect(f.copy()).resolves.toMatchObject({ requested_url: url });
+      } finally {
+        f.close();
+      }
+      const other = await readFixture();
+      try {
+        other.contents.currentUrl = url;
+        await expect(other.read()).rejects.toThrow(denied);
+        expect(other.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+      } finally {
+        other.close();
+      }
+    }
+  );
+
+  it.each(['redirect', 'same-document'])(
+    'keeps protection when a %s erases a private URL',
+    async (kind) => {
+      const f = await readFixture();
+      const url = 'https://dev.test/?code=private-marker';
+      if (kind === 'redirect')
+        f.contents.emitDetails('did-redirect-navigation', { isMainFrame: true, url });
+      else f.contents.emit('did-navigate-in-page', url, true);
+      f.contents.emit('did-navigate-in-page', f.contents.currentUrl, true);
+      await expect(f.read()).rejects.toThrow(denied);
+      f.close();
+    }
+  );
+
+  it.each([
+    'close',
+    'hide and restore',
+    'detach',
+    'blur',
+    'minimize',
+    'navigate',
+    'same URL reload',
+    'in-page navigation',
+    'script error',
+  ])('drops an in-flight read on %s without page details', async (change) => {
+    const f = await readFixture();
+    f.contents.executeJavaScriptInIsolatedWorld.mockImplementationOnce(async () => {
+      if (change === 'close') f.close();
+      if (change === 'hide and restore') {
+        f.hide();
+        f.show();
+      }
+      if (change === 'detach') f.parent.children.delete(f.view);
+      if (change === 'blur') f.parent.isFocused.mockReturnValue(false);
+      if (change === 'minimize') f.parent.isMinimized.mockReturnValue(true);
+      if (change === 'navigate') f.contents.currentUrl = 'https://other.test/';
+      if (change === 'same URL reload')
+        f.contents.emit('did-start-navigation', f.contents.currentUrl, false, true);
+      if (change === 'in-page navigation')
+        f.contents.emit('did-navigate-in-page', f.contents.currentUrl, true);
+      if (change === 'script error') throw new Error('private-marker');
+      return { title: 'private-marker', text: 'private-marker' };
+    });
+    await expect(f.read()).rejects.toEqual(new Error(denied));
+    f.close();
   });
 
   it('keeps the same scoped URL instance and its page state across a preview reopen', async () => {
@@ -664,6 +787,12 @@ describe('Browser view service', () => {
       ['https://b.test/'],
       ['https://a.test/'],
     ]);
+    browserViewService.setBounds(renderer as never, 'oria-core-preview:s1', {
+      x: 0,
+      y: 0,
+      width: 500,
+      height: 300,
+    });
     await expect(
       browserViewService.read(renderer as never, 'oria-core-preview:s1')
     ).resolves.toMatchObject({

@@ -323,6 +323,7 @@ class ComputeHost:
             session["_compute_host_child_turn"] = True
             server._run_prompt_submit(
                 request_id, sid, session, text, display_kind=frame.get("display_kind") or None,
+                interactive_preview=frame.get("interactive_preview") is True,
                 display_metadata=(frame.get("display_metadata")
                                   if isinstance(frame.get("display_metadata"), dict) else None))
             run_thread = session.get("_run_thread")

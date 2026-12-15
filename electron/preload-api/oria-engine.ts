@@ -1,3 +1,9 @@
+import {
+  checkOnboardingInput,
+  checkOnboardingResult,
+  type MessagingOnboardingInput,
+  type MessagingOnboardingResult,
+} from '../modules/oria-engine/messaging-onboarding-contract';
 import type { IpcRenderer } from 'electron';
 
 import type {
@@ -951,6 +957,7 @@ export interface OriaCoreRendererApi extends OriaCoreGroupApi {
   getProfileCatalog(): Promise<OriaCoreProfileCatalogState>;
   describeProfile(input: { profile: string | null }): Promise<OriaCoreProfileDescription>;
   configureProfile(input: OriaCoreProfileConfigureInput): Promise<OriaCoreProfileConfigureResult>;
+  messagingOnboarding(input: MessagingOnboardingInput): Promise<MessagingOnboardingResult>;
   listMessagingPlatforms(input: { profile: string | null }): Promise<OriaCoreMessagingCatalog>;
   updateMessagingPlatform(
     input: OriaCoreMessagingUpdateInput
@@ -1485,6 +1492,20 @@ export function createOriaCoreRuntimeApi(ipcRenderer: IpcRenderer): OriaCoreRend
       profileCatalogInvocation(
         ipcRenderer.invoke(ch('oria-engine:get-profile-catalog') satisfies InvokeChannelName)
       ),
+    messagingOnboarding: async (input) => {
+      try {
+        const parsed = checkOnboardingInput(input);
+        return checkOnboardingResult(
+          parsed,
+          await ipcRenderer.invoke(
+            ch('oria-engine:messaging-onboarding') satisfies InvokeChannelName,
+            parsed
+          )
+        );
+      } catch {
+        throw new Error('Channel setup could not be completed');
+      }
+    },
     listMessagingPlatforms: async (input) => {
       const parsed = messagingInventoryInput(input);
       return messagingCatalogInvocation(

@@ -9,7 +9,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from oria_core_constants import oria_core_home_key
+from oria_core_constants import get_oria_core_home, oria_core_home_key
+from oria_core_provider_reference import provider_reference_fence
 from tools.connectors.contract import Actor, SettleReason, TargetState
 from tools.connectors.gateway.config import operation_session_key
 from tools.connectors.operation import ConnectionOperation, DetachedOperation, IllegalTransition, Target
@@ -100,6 +101,15 @@ def _catalog_entry(name: str):
     return entry
 
 
+def _install_target(name: str):
+    """Check before asking for credentials and snapshot the target before building a draft."""
+    from oria_core_cli.mcp_catalog import check_install_method
+
+    entry = _catalog_entry(name)
+    with provider_reference_fence(get_oria_core_home()):
+        return entry, check_install_method(entry)
+
+
 class _CatalogBackend:
     """The real work behind an MCP target. One object so a caller can pass another one in."""
 
@@ -107,9 +117,10 @@ class _CatalogBackend:
         """The credentials the catalog entry declares that have no value yet."""
         from oria_core_cli.config import get_env_value
 
+        entry, _ = _install_target(name)
         return [{"name": spec.name, "prompt": spec.prompt, "required": spec.required,
                  "secret": spec.secret, "default": "" if spec.secret else spec.default}
-                for spec in (_catalog_entry(name).auth.env or []) if not get_env_value(spec.name)]
+                for spec in (entry.auth.env or []) if not get_env_value(spec.name)]
 
     def start_oauth(self, name: str) -> Any:
         from tools.connectors import mcp_oauth
@@ -137,9 +148,10 @@ class _CatalogBackend:
                 record_mcp_install("catalog", name, "success")
 
         try:
-            entry = _catalog_entry(name)
+            entry, original = _install_target(name)
             _check_declared(name, entry, env)
-            return mcp_oauth.start(name, cfg=card_install_config(entry), env=env, on_commit=commit)
+            return mcp_oauth.start(name, cfg=card_install_config(entry), original=original,
+                                   env=env, on_commit=commit)
         except Exception as exc:
             # An abandoned browser authorization is a cancel, not a failed install: only a flow
             # that cannot start is counted here.
@@ -160,9 +172,9 @@ class _CatalogBackend:
         from agent.secret_scope import (
             current_secret_scope, current_secret_scope_home, reset_secret_scope, set_secret_scope)
         from oria_core_cli.mcp_catalog import _inline_non_secret_value, card_install_config
-        from oria_core_cli.mcp_config import _probe_single_server, _save_mcp_server
+        from oria_core_cli.mcp_config import _check_mcp_unchanged, _probe_single_server, _save_mcp_server
 
-        entry = _catalog_entry(name)
+        entry, original = _install_target(name)
         _check_declared(name, entry, env)
         cfg = card_install_config(entry)
         # `.env` is secrets-only: non-secret values (hostnames, client ids, workspace names) are
@@ -180,11 +192,13 @@ class _CatalogBackend:
             tools = [str(tool[0]) for tool in (_probe_single_server(name, cfg) or [])]
         finally:
             reset_secret_scope(token)
-        if not _save_mcp_server(name, cfg):
-            rejected = RuntimeError(f"'{name}' was rejected: suspicious command/args configuration")
-            rejected.failure_class = "config_rejected"  # type: ignore[attr-defined]
-            raise rejected
-        _save_env({k: v for k, v in env.items() if k in secret_names})
+        with provider_reference_fence(get_oria_core_home()):
+            _check_mcp_unchanged(name, original)
+            if not _save_mcp_server(name, cfg):
+                rejected = RuntimeError(f"'{name}' was rejected: suspicious command/args configuration")
+                rejected.failure_class = "config_rejected"  # type: ignore[attr-defined]
+                raise rejected
+            _save_env({k: v for k, v in env.items() if k in secret_names})
         return tools
 
     def enable(self, name: str) -> None:

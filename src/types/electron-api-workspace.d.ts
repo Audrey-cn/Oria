@@ -1,6 +1,7 @@
 // Auto-extracted from vite-env.d.ts — domain-specific ElectronAPI declarations.
 // Merges with other electron-api-*.d.ts files via TypeScript interface merging.
 
+import type { BrowserAssistanceRequest, BrowserAssistanceTarget } from '../../electron/shared/browser-assistance';
 import type {
   ContextCoolingAsset,
   ContextHygieneApplyRequest,
@@ -737,6 +738,8 @@ declare global {
       showBrowserWindow?: () => Promise<{ ok: boolean; error?: string }>;
     };
     browserView?: {
+      assist: (input: BrowserAssistanceRequest) => Promise<{ok:boolean;value?:string;error?:string}>;
+      cancelAssist: (input: BrowserAssistanceTarget) => Promise<{ok:boolean}>;
       open: (input: { scopeId: string; url: string }) => Promise<{ ok: boolean; error?: string }>;
       close: (input: { scopeId: string }) => Promise<{ ok: boolean; error?: string }>;
       navigate: (input: {
@@ -797,7 +800,12 @@ declare global {
         bounds: { x: number; y: number; width: number; height: number } | null;
         viewport?: { width: number; height: number; offsetX: number; offsetY: number };
       }) => Promise<{ ok: boolean; error?: string }>;
-      read: (input: { scopeId: string; start?: number; count?: number }) => Promise<{
+      read: (input: {
+        scopeId: string;
+        start?: number;
+        count?: number;
+        manualCopy?: true;
+      }) => Promise<{
         ok: boolean;
         value?: {
           kind: 'url';

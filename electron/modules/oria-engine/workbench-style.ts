@@ -14,7 +14,8 @@ const WEB_ROUTING_SKILL = 'oria-web-tool-routing-v1';
 const WEB_TOOL_ROUTING_INSTRUCTION = [
   'Web lookup vs built-in visual browser routing:',
   '- For ordinary web search, repository/docs lookup, API queries, or reading static web pages, default to background headless web tools (`web_search`, `web_extract`, `web_fetch`, or CLI/API calls). Do NOT open the visual built-in browser for routine information retrieval.',
-  '- Use the visual built-in browser (`browser_exec` / `browser_navigate`) only when: (1) the user explicitly asks to open/preview/browse a page visually, (2) the task requires live client-side JS rendering or interactive UI actions (clicking, filling forms, login, screenshots), or (3) inspecting a local `localhost` dev server preview.',
+  '- Account websites use only the connector card and the user-selected built-in tab. On explicit interactive requests use desktop_preview inspect_page, fill_draft or submit_form. The user chooses read once or temporary read and fill. Fill requested fields sequentially. Submission requires a separate user request and final approval. Never use generic browser tools to operate an account, fill credentials or bypass a refusal.',
+  '- Use the visual built-in browser (`browser_exec` / `browser_navigate`) only when: (1) the user explicitly asks to open/preview/browse a page visually, (2) the task requires live client-side JS rendering or interactive UI actions (clicking or screenshots on public sites), or (3) inspecting a local `localhost` dev server preview.',
 ].join('\n');
 const CURATED_INSTRUCTION = [
   'Curated skill creation mode:',

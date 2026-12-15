@@ -5,6 +5,7 @@ MCPs retain the SDK's discovery and scope negotiation.
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 
@@ -15,13 +16,63 @@ _GOOGLE = frozenset(
 _GITHUB = "https://api.githubcopilot.com/mcp/readonly"
 _X = "https://api.x.com/mcp?read_only=true"
 _DIRECT = _GOOGLE | {_GITHUB, _X}
+GOOGLE_DESKTOP_ID = re.compile(r"[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com")
+# OAuth Apps have case-sensitive client IDs. Exclude GitHub App IDs (Iv1./Iv23...).
+GITHUB_DESKTOP_ID = re.compile(r"(?:Ov23li[A-Za-z0-9]{14}|[A-Fa-f0-9]{20})")
+GITHUB_DEVICE_SCOPE = "read:user"
+GITHUB_DEVICE_ENDPOINT = "https://github.com/login/device/code"
+GITHUB_ISSUER = "https://github.com/login/oauth"
+GITHUB_TOKEN_ENDPOINT = GITHUB_ISSUER + "/access_token"
+
+
+def check_granted_scope(server_url: str, requested: str | None, granted: str | None) -> None:
+    """An explicit X or Feishu grant must not exceed the original consent request."""
+    from tools.oria_feishu_oauth import RESOURCE as FEISHU
+
+    if server_url in (_X, FEISHU) and requested and granted:
+        if not set(granted.split()).issubset(requested.split()):
+            from mcp.client.auth.oauth2 import OAuthTokenError
+            raise OAuthTokenError("Additional permissions returned. Reconnect with only the requested permissions.")
+
+
+def is_github_device(server_url: str, cfg: dict) -> bool:
+    client_id = cfg.get("client_id")
+    return (
+        server_url == _GITHUB
+        and isinstance(client_id, str)
+        and GITHUB_DESKTOP_ID.fullmatch(client_id) is not None
+        and cfg == {"client_id": client_id, "token_endpoint_auth_method": "none",
+                    "flow": "device", "scope": GITHUB_DEVICE_SCOPE}
+    )
+
+
+def valid_github_grant(tokens) -> bool:
+    # Reject malformed header values before httpx could echo them in an
+    # exception. GitHub bearer tokens use the RFC 6750 b64token alphabet.
+    return bool(
+        tokens and tokens.scope == GITHUB_DEVICE_SCOPE
+        and re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", tokens.access_token)
+        and (tokens.refresh_token is None or re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", tokens.refresh_token))
+    )
 
 
 def validate_credentials(server_url: str, cfg: dict) -> None:
     """An unresolved profile reference must never become a client registration."""
+    if server_url == _GITHUB and cfg.get("flow") == "device":
+        if not is_github_device(server_url, cfg):
+            raise ValueError("Invalid GitHub device configuration. Reconnect the GitHub OAuth App in Oria.")
+        return
     if server_url not in _DIRECT or not cfg.get("scope"):
         return
-    for field in ("client_id",) if server_url == _X else ("client_id", "client_secret"):
+    # Only an explicitly public desktop client can omit the secret. A
+    # missing/unresolved Web client secret must still stop before consent.
+    public_google = (
+        server_url in _GOOGLE
+        and cfg.get("token_endpoint_auth_method") == "none"
+        and "client_secret" not in cfg
+        and GOOGLE_DESKTOP_ID.fullmatch(str(cfg.get("client_id") or ""))
+    )
+    for field in ("client_id",) if server_url == _X or public_google else ("client_id", "client_secret"):
         value = cfg.get(field)
         if not isinstance(value, str) or not value.strip() or "${" in value:
             error = ValueError(f"Configure the OAuth {field} in the active profile before authorizing.")

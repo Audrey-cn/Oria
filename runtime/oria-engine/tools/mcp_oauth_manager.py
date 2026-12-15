@@ -342,6 +342,9 @@ class MCPOAuthManager:
     @staticmethod
     def _key(server_name: str, oria_core_home: str | Path | None = None) -> tuple[str, str]:
         from oria_core_constants import get_oria_core_home
+        from tools.mcp_dashboard_oauth import oauth_staging_home
+        if oria_core_home is None:
+            oria_core_home = oauth_staging_home(server_name)
         home = Path(oria_core_home) if oria_core_home is not None else get_oria_core_home()
         return (str(home.expanduser().resolve(strict=False)), server_name)
 

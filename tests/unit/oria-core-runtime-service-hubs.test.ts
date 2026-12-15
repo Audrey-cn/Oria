@@ -970,6 +970,20 @@ describe('OriaCoreRuntimeService capability hubs', () => {
       const polled = await service.getMcpOAuthFlow(1, { profile: null, flowId: 'flow-1' });
       expect(polled.status).toBe('approved');
       expect((fetchImpl.mock.calls[4][0] as URL).pathname).toBe('/api/mcp/oauth/flows/flow-1');
+      await service.installHubMcpEntry(1, {
+        profile: 'work',
+        name: 'gmail',
+        env: {},
+        browserSignIn: true,
+      });
+      const [target, init] = fetchImpl.mock.calls[5];
+      expect((target as URL).searchParams.get('profile')).toBe('work');
+      expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({
+        name: 'gmail',
+        env: {},
+        browser_sign_in: true,
+        enable: true,
+      });
     } finally {
       globalThis.fetch = originalFetch;
     }

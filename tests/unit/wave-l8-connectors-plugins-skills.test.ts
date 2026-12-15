@@ -13,6 +13,31 @@ afterEach(() => {
 });
 
 describe('Wave L8 capability catalogs', () => {
+  it('keeps only the boolean sign-in restriction for managed Graph services', () => {
+    const row = {
+      name: 'onedrive',
+      transport: 'stdio',
+      auth: 'oauth',
+      browser_sign_in_unavailable: true,
+      env: { ORIA_GRAPH_CONNECTION: 'private' },
+    };
+    const [drive, mail, manual, unrelated, malformed] = parseOriaCoreMcpServerListPayload({
+      servers: [
+        row,
+        { ...row, name: 'microsoft-365' },
+        { ...row, auth: null },
+        { ...row, name: 'other' },
+        { ...row, browser_sign_in_unavailable: 'true' },
+      ],
+    });
+    for (const server of [drive, mail]) {
+      expect(server).toMatchObject({ auth: 'oauth', browserSignInUnavailable: true });
+      expect(server).not.toHaveProperty('env');
+    }
+    for (const server of [manual, unrelated, malformed])
+      expect(server).not.toHaveProperty('browserSignInUnavailable');
+  });
+
   it('accepts an empty MCP tool filter and preserves header auth', () => {
     expect(
       parseOriaCoreMcpServerListPayload({

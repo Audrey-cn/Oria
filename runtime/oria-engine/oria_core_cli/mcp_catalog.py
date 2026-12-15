@@ -6,6 +6,7 @@ approval (no community tier, no other trust signals). Manifests pin transport de
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -94,8 +95,7 @@ class ToolsSpec:
 class SuggestSpec:
     """Composer-suggestion metadata (desktop "brand pill" triggers).
 
-    GitHub is intentionally NOT in the catalog and must not be suggested here: its hosted MCP needs a
-    per-host OAuth app (generic DCR 404s) and the bundled github/* skills are far more capable.
+    GitHub uses a pre-registered application or a separately configured user token.
     """
 
     keywords: list[str] = field(default_factory=list)  # lowercase whole-word/phrase triggers
@@ -139,6 +139,96 @@ class CatalogError(Exception):
 def _catalog_root() -> Path:
     """The optional-mcps/ dir: env-var override / packaged location, else the source checkout's."""
     return get_optional_mcps_dir(Path(__file__).parent.parent / "optional-mcps")
+
+
+_WORKSPACE_READ = {
+    "gmail": ("gmail", "gmail.readonly"),
+    "google-calendar": ("calendar", "calendar.calendarlist.readonly calendar.events.readonly calendar.events.freebusy"),
+    "google-drive": ("drive", "drive.readonly"),
+    "google-docs": ("docs", "documents.readonly"),
+    "google-sheets": ("sheets", "spreadsheets.readonly"),
+}
+
+
+def google_desktop_config(entry: CatalogEntry) -> Optional[dict]:
+    """Opt in only for the packaged read-only Workspace targets. No profile secrets or probes."""
+    if entry.name not in _WORKSPACE_READ:
+        return None
+    from tools.oria_direct_oauth import GOOGLE_DESKTOP_ID
+
+    client = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_ID", "")
+    if not GOOGLE_DESKTOP_ID.fullmatch(client):
+        return None
+    service, permissions = _WORKSPACE_READ[entry.name]
+    scopes = [f"https://www.googleapis.com/auth/{suffix}" for suffix in permissions.split()]
+    url = f"https://{service}mcp.googleapis.com/mcp/v1"
+    if (
+        entry.manifest_path is None
+        or entry.manifest_path.resolve() != Path(__file__).resolve().parents[1] / "optional-mcps" / entry.name / "manifest.yaml"
+        or entry.install is not None
+        or entry.transport.type != "http"
+        or entry.transport.url != url
+        or entry.auth.type != "oauth"
+        or entry.auth.scopes != scopes
+        or not entry.tools.default_enabled
+    ):
+        return None
+    return {
+        "url": url, "auth": "oauth",
+        "oauth": {
+            "client_id": client, "token_endpoint_auth_method": "none",
+            "redirect_host": "127.0.0.1", "redirect_port": 27891, "scope": " ".join(scopes),
+        },
+        "tools": {"include": list(entry.tools.default_enabled)},
+    }
+
+
+_SOCIAL_LOGIN = {
+    "github": ("https://api.githubcopilot.com/mcp/readonly", "read:user"),
+    "x": ("https://api.x.com/mcp?read_only=true", "tweet.read users.read offline.access"),
+}
+
+
+def _social_login_config(name: str) -> Optional[dict]:
+    from tools.oria_direct_oauth import GITHUB_DESKTOP_ID
+
+    url, scope = _SOCIAL_LOGIN[name]
+    client = os.environ.get(f"ORIA_{name.upper()}_DESKTOP_CLIENT_ID", "")
+    if name == "github":
+        if not GITHUB_DESKTOP_ID.fullmatch(client):
+            return None
+        params = {"flow": "device"}
+    else:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{16,96}", client):
+            return None
+        params = {"redirect_host": "127.0.0.1", "redirect_port": 27891}
+    return {
+        "url": url, "auth": "oauth", "browser_sign_in": name,
+        "oauth": {"client_id": client, "token_endpoint_auth_method": "none", "scope": scope, **params},
+    }
+
+
+def desktop_http_login(entry: CatalogEntry) -> Optional[dict]:
+    """Only the bundled manifest may select a publisher's public app. Build a fresh config."""
+    if entry.name not in _SOCIAL_LOGIN:
+        return google_desktop_config(entry)
+    expected_url, scope = _SOCIAL_LOGIN[entry.name]
+    manifest = Path(__file__).resolve().parents[1] / "optional-mcps" / entry.name / "manifest.yaml"
+    if (not entry.manifest_path or entry.manifest_path.resolve() != manifest
+            or entry.install is not None or entry.transport.type != "http"
+            or entry.transport.url != expected_url or entry.auth.type != "oauth"
+            or entry.auth.scopes != scope.split()):
+        return None
+    return _social_login_config(entry.name)
+
+
+def social_login_unavailable(name: str, cfg: dict) -> bool:
+    """Never reauthorize a saved installation using a different publisher or target."""
+    if cfg.get("browser_sign_in") not in ("github", "x"):
+        return False
+    expected = _social_login_config(name) if name in _SOCIAL_LOGIN else None
+    return (not expected or any(cfg.get(k) != v for k, v in expected.items())
+            or bool(cfg.keys() - expected.keys() - {"enabled", "tools"}))
 
 
 def _parse_env_spec(raw: Any) -> EnvVarSpec:
@@ -489,20 +579,22 @@ def _expand_install_dir(value: str, install_dir: Optional[Path]) -> str:
     return value.replace(_INSTALL_DIR_VAR, str(install_dir))
 
 
-def _prompt_env_vars(specs: list[EnvVarSpec], preloaded: Optional[dict[str, str]] = None) -> dict[str, str]:
+def _prompt_env_vars(specs: list[EnvVarSpec], preloaded: dict[str, str],
+                     pending_secrets: dict[str, str]) -> dict[str, str]:
     """Prompt for each env spec.
 
-    Secrets persist to ~/.oria-core/.env. Non-secrets are only collected and
+    New secrets are staged until the target is rechecked. Non-secrets are collected and
     returned — the caller inlines them into the server config (config.yaml),
     since .env is secrets-only. Values already supplied by the caller
     (``preloaded``, e.g. from a dashboard form) skip the prompt.
     """
-    preloaded = preloaded or {}
     collected: dict[str, str] = {}
     for spec in specs:
         pre = preloaded.get(spec.name)
         if pre:
             collected[spec.name] = pre
+            if spec.secret:
+                pending_secrets[spec.name] = pre
             continue
         existing = get_env_value(spec.name) if spec.secret else None
         if existing:
@@ -512,7 +604,7 @@ def _prompt_env_vars(specs: list[EnvVarSpec], preloaded: Optional[dict[str, str]
         value = _prompt_input(spec.prompt, default=spec.default or None, password=spec.secret)
         if value:
             if spec.secret:
-                save_env_value(spec.name, value)
+                pending_secrets[spec.name] = value
             collected[spec.name] = value
         elif spec.required:
             raise CatalogError(f"{spec.name} is required but no value was provided",
@@ -615,6 +707,7 @@ def _write_tools_filter(name: str, mode: str, values: Optional[list[str]]) -> No
 def _apply_tool_selection(
     entry: CatalogEntry,
     *,
+    installed: dict,
     prior_selection: Optional[list[str]],
     prior_exclude: Optional[list[str]] = None) -> None:
     """Probe the server and let the user pick which tools to enable.
@@ -627,16 +720,24 @@ def _apply_tool_selection(
     name = entry.name
     configure_hint = f"`oria-core mcp configure {name}`"
 
+    def save_filter(mode, values):
+        from oria_core_cli.mcp_config import _check_mcp_unchanged
+        from oria_core_provider_reference import provider_reference_fence
+
+        with provider_reference_fence(get_oria_core_home()):
+            _check_mcp_unchanged(name, installed)
+            _write_tools_filter(name, mode, values)
+
     # Exclude-mode manifests never probe: the curated exclude list (names or globs) is written as-is
     # and everything else stays enabled, including tools the server adds later. A prior include
     # selection falls through to the checklist; a prior user-edited exclude list is kept verbatim.
     if entry.tools.default_excluded and prior_selection is None:
         edit_hint = f"Edit mcp_servers.{name}.tools.exclude in config.yaml or run {configure_hint} to change."
         if prior_exclude is not None:
-            _write_tools_filter(name, "exclude", prior_exclude)
+            save_filter("exclude", prior_exclude)
             _say(f"  Kept your existing exclude list ({len(prior_exclude)} entries). {edit_hint}")
             return
-        _write_tools_filter(name, "exclude", entry.tools.default_excluded)
+        save_filter("exclude", entry.tools.default_excluded)
         _say(
             f"  Applied manifest exclude list ({len(entry.tools.default_excluded)} entries); "
             f"everything else stays enabled. {edit_hint}"
@@ -666,7 +767,7 @@ def _apply_tool_selection(
                 "installed with no tool filter (all tools enabled when "
                 f"reachable). Run {configure_hint} after first connect to prune."
             )
-        _write_tools_filter(name, mode, values)
+        save_filter(mode, values)
         sep = ";" if values is None else "."
         _say(f"  Couldn't probe server{sep} {msg}", Colors.YELLOW)
         return
@@ -674,7 +775,7 @@ def _apply_tool_selection(
     if not probed:
         # Keep a prior explicit selection: "no tools today" must not widen ``include: []`` to
         # "all tools" the next time the server does advertise some.
-        _write_tools_filter(name, "include", prior_selection)
+        save_filter("include", prior_selection)
         _say("  Server reported no tools.", Colors.YELLOW)
         return
 
@@ -684,8 +785,8 @@ def _apply_tool_selection(
     import sys as _sys
     if not _sys.stdin.isatty():
         preferred = prior_selection if prior_selection is not None else (entry.tools.default_enabled or None)
-        _write_tools_filter(
-            name, "include", None if preferred is None else [n for n in preferred if n in tool_names]
+        save_filter(
+            "include", None if preferred is None else [n for n in preferred if n in tool_names]
         )
         return
 
@@ -703,20 +804,20 @@ def _apply_tool_selection(
     if not chosen_indices:
         # Everything unchecked: write an empty include so the server is installed but contributes
         # nothing until reconfigured.
-        _write_tools_filter(name, "include", [])
+        save_filter("include", [])
         _say(f"  No tools selected. Run {configure_hint} to change.", Colors.YELLOW)
         return
     if len(chosen_indices) == len(probed):
         # Clear the filter: tools the server adds later are auto-enabled too. To pin the current set,
         # re-run `hermes mcp configure <name>` and unselect a tool (switches to include-mode).
-        _write_tools_filter(name, "include", None)
+        save_filter("include", None)
         _say(
             f"  ✓ All {len(probed)} tools enabled (no filter — new tools "
             "the server adds later will be auto-enabled)."
         )
         return
     chosen_names = [tool_names[i] for i in sorted(chosen_indices)]
-    _write_tools_filter(name, "include", chosen_names)
+    save_filter("include", chosen_names)
     _say(f"  ✓ {len(chosen_names)}/{len(probed)} tools enabled.")
 
 
@@ -774,6 +875,24 @@ def install_entry(entry: CatalogEntry, *, enable: bool = True, preloaded_env: Op
         _install_entry(entry, enable=enable, preloaded_env=preloaded_env)
 
 
+def check_install_method(entry: CatalogEntry) -> Optional[dict]:
+    """Check before prompting or writing credentials, including non-dashboard installs."""
+    current = installed_servers().get(entry.name)
+    if current is None:
+        return None
+    oauth = current.get("oauth")
+    if (
+        current.get("browser_sign_in") in ("github", "x", "microsoft")
+        or (entry.name in _WORKSPACE_READ and isinstance(oauth, dict)
+            and oauth.get("token_endpoint_auth_method") == "none")
+        or entry.name == "feishu"
+        or (entry.auth.type == "oauth" and current.get("headers") and current.get("auth") != "oauth")
+    ):
+        raise CatalogError("Remove the existing connection before changing sign-in methods.",
+                           failure_class="config_rejected")
+    return current
+
+
 def _install_entry(entry: CatalogEntry, *, enable: bool, preloaded_env: Optional[dict[str, str]]) -> None:
     """Install a catalog entry end-to-end.
 
@@ -784,6 +903,11 @@ def _install_entry(entry: CatalogEntry, *, enable: bool, preloaded_env: Optional
     ``preloaded_env`` carries env values already supplied by the caller (e.g.
     the dashboard form); they skip the interactive prompt.
     """
+    from oria_core_cli.mcp_config import _check_mcp_unchanged, _save_mcp_server
+    from oria_core_provider_reference import provider_reference_fence
+
+    original = check_install_method(entry)
+    pending_secrets: dict[str, str] = {}
     print()
     _say(f"  Installing MCP '{entry.name}'", Colors.CYAN + Colors.BOLD)
     if entry.description:
@@ -798,7 +922,7 @@ def _install_entry(entry: CatalogEntry, *, enable: bool, preloaded_env: Optional
     if entry.auth.env:
         print()
         _say("  Configure credentials:", Colors.CYAN)
-        env_values = _prompt_env_vars(entry.auth.env, preloaded_env or {})
+        env_values = _prompt_env_vars(entry.auth.env, preloaded_env or {}, pending_secrets)
     if entry.auth.type == "oauth" and entry.auth.provider:
         # Provider-mediated OAuth relies on the existing `hermes auth <provider>` flow; surface
         # guidance rather than auto-running it to keep install decoupled from provider-auth lifecycle.
@@ -826,13 +950,17 @@ def _install_entry(entry: CatalogEntry, *, enable: bool, preloaded_env: Optional
             server_cfg = _inline_non_secret_value(server_cfg, spec.name, env_values[spec.name])
     server_cfg["enabled"] = enable
 
-    from oria_core_cli.mcp_config import _save_mcp_server
+    # Never keep the profile lock during a prompt, clone, or network probe.
+    with provider_reference_fence(get_oria_core_home()):
+        _check_mcp_unchanged(entry.name, original)
+        for key, value in pending_secrets.items():
+            save_env_value(key, value)
+        if not _save_mcp_server(entry.name, server_cfg):
+            raise CatalogError(f"catalog entry '{entry.name}' rejected: suspicious command/args configuration",
+                               failure_class="config_rejected")
+        installed = installed_servers()[entry.name]
 
-    if not _save_mcp_server(entry.name, server_cfg):
-        raise CatalogError(f"catalog entry '{entry.name}' rejected: suspicious command/args configuration",
-                           failure_class="config_rejected")
-
-    _apply_tool_selection(entry, prior_selection=prior_selection, prior_exclude=prior_exclude)
+    _apply_tool_selection(entry, installed=installed, prior_selection=prior_selection, prior_exclude=prior_exclude)
 
     print()
     _say(

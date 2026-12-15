@@ -113,12 +113,14 @@ export function createOriaCoreProfileService({
   supervisor,
   requestVoid,
   parseProfileListResponse,
+  selectMessagingProfile,
   notifyProfilesChanged = () => undefined,
   hubRest,
 }: {
   supervisor: OriaCoreSupervisorPort;
   requestVoid: (method: OriaCoreRpcMethod, params: Record<string, unknown>) => Promise<void>;
   parseProfileListResponse: (value: unknown) => OriaCoreUpstreamProfileSummary[];
+  selectMessagingProfile?: (ownerId: number, nextProfile: string) => void;
   notifyProfilesChanged?: () => void;
   hubRest?: OriaCoreHubRestRequest;
 }): OriaCoreProfileService {
@@ -154,6 +156,7 @@ export function createOriaCoreProfileService({
     setActiveProfile(ownerId, input) {
       return serializeProfileMutation(async () => {
         const requested = runtimeProfile(input.profile);
+        selectMessagingProfile?.(ownerId, requested);
         const ack = object(
           await supervisor.request('newcc.profiles.active.set', { profile: requested })
         );
@@ -303,6 +306,7 @@ export function createOriaCoreProfileService({
     },
     async listMessagingPlatforms(_ownerId, input) {
       const requested = runtimeProfile(input.profile);
+      selectMessagingProfile?.(_ownerId, requested);
       const [response, dependencies] = await Promise.all([
         supervisor.request('messaging.platforms.list', { profile: requested }).catch(() => {
           throw new Error('Could not load Agent channel inventory');

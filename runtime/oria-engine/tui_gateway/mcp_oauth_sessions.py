@@ -105,7 +105,7 @@ def start_flow(
             raise TimeoutError("Timed out waiting for MCP authorization URL")
     except Exception as exc:
         from tools.mcp_dashboard_oauth import exception_message
-        flow.mark_error(exception_message(exc))  # no-op when the worker already recorded the cause
+        flow.mark_error(exception_message(exc), cancelled=isinstance(exc, TimeoutError))
         _shutdown_listener(rec)
         raise
     # ``flow`` mirrors the provider-OAuth discriminator: open a URL then poll (no user_code).

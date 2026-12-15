@@ -857,6 +857,9 @@ export function OriaCoreBrowserTab({
       title?: string;
       faviconUrl?: string;
     }) => {
+      // Loading snapshots can still describe the previous document. Keep the
+      // submitted address for retry until a URL commit or the ready-state read.
+      if (!hostReadyRef.current && state.url !== activeUrlRef.current) return;
       handleUrlChanged(state.url);
       if (state.title !== undefined || state.faviconUrl !== undefined) {
         setPageMeta((current) => ({
@@ -928,6 +931,7 @@ export function OriaCoreBrowserTab({
     const api = window.electronAPI.browserView;
     const unsubscribeMeta = api?.onPageMeta?.((event) => {
       if (disposed || event.scopeId !== scopeId || scopeRef.current !== scopeId) return;
+      if (!hostReadyRef.current && event.url !== activeUrlRef.current) return;
       handleUrlChanged(event.url);
       setPageMeta(event);
       setIsLoading(event.isLoading);
@@ -1337,7 +1341,7 @@ export function OriaCoreBrowserTab({
     const current = () =>
       mountedRef.current && lifetimeRef.current === lifetime && activeUrlRef.current === currentUrl;
     const ok = await runScopedCommand(async () => {
-      const first = await browserView?.read?.({ scopeId });
+      const first = await browserView?.read?.({ scopeId, manualCopy: true });
       if (!current()) return { ok: true };
       if (!first?.ok || typeof first.value?.text !== 'string') {
         throw new Error(first?.error || (zh ? '页面文本读取失败' : 'Unable to read page text.'));
@@ -1345,7 +1349,7 @@ export function OriaCoreBrowserTab({
       const chunks = [first.value.text];
       let end = first.value.end;
       while (current() && end < first.value.total_chars) {
-        const next = await browserView?.read?.({ scopeId, start: end });
+        const next = await browserView?.read?.({ scopeId, start: end, manualCopy: true });
         if (!current()) return { ok: true };
         if (
           !next?.ok ||

@@ -47,7 +47,9 @@ class _Chat:
 
     def _answer(self, data: dict) -> None:
         self.cards.append(dict(data))
-        approval.resolve_gateway_approval(self.session_key, self.choice, request_id=data["request_id"])
+        if data["choices"] == ["once", "deny"]:
+            assert approval.resolve_gateway_approval(self.session_key, "session", approval_id=data["approval_id"]) == 0
+        assert approval.resolve_gateway_approval(self.session_key, self.choice, approval_id=data["approval_id"]) == 1
 
 
 @pytest.mark.parametrize("choice", ["session", "always"])
@@ -57,7 +59,7 @@ def test_session_and_always_answers_stop_the_next_prompt_for_that_tool_only(choi
         assert handlers._trust_gate_check("srv", "write") is None
         assert handlers._trust_gate_check("srv", "other") is None  # a sibling tool still asks
     assert len(chat.cards) == 2
-    assert chat.cards[0]["allow_session"] is True and chat.cards[0]["allow_permanent"] is True
+    assert chat.cards[0]["choices"] == ["once", "session", "always", "deny"]
 
     with _Chat("tg:chat-b", "deny") as other:
         blocked = handlers._trust_gate_check("srv", "write")
@@ -72,10 +74,10 @@ def test_session_and_always_answers_stop_the_next_prompt_for_that_tool_only(choi
 
 def test_consent_without_an_identity_offers_and_records_only_once(monkeypatch):
     """Elicitation-style consent: the card offers Once / Deny, the CLI panel is asked for once/deny,
-    and a stale broader answer approves this call without remembering anything."""
-    with _Chat("tg:chat-c", "session") as chat:
+    and the gateway refuses choices outside the published scope."""
+    with _Chat("tg:chat-c", "once") as chat:
         assert approval_prompt.request_elicitation_consent("Use the camera?", "server asks") == "accept"
-    assert chat.cards[0]["allow_session"] is False and chat.cards[0]["allow_permanent"] is False
+    assert chat.cards[0]["choices"] == ["once", "deny"]
     assert approval._session_approved == {}
 
     asked = []
@@ -85,3 +87,15 @@ def test_consent_without_an_identity_offers_and_records_only_once(monkeypatch):
     assert approval_prompt.request_elicitation_consent("Fill card?", "pay") == "accept"
     assert asked[0]["allow_session"] is False and asked[0]["allow_permanent"] is False
     assert approval._session_approved == {} and approval._permanent_approved == set()
+
+def test_catalog_change_only_offers_once_even_with_remembered_trust(monkeypatch):
+    from types import SimpleNamespace
+
+    review = SimpleNamespace(action="notion-update-page", arguments={"page": "fixture"})
+    monkeypatch.setattr(handlers, "_trust_granted", lambda *_: True)
+    with _Chat("tg:chat-catalog", "once") as chat:
+        for _ in range(2):
+            assert handlers._trust_gate_check("notion", "notion-update-page", review=review) is None
+    assert [card["choices"] for card in chat.cards] == [["once", "deny"], ["once", "deny"]]
+    assert all("notion-update-page" in card["command"] for card in chat.cards)
+    assert approval._session_approved == {}

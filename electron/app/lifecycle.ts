@@ -442,7 +442,13 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
             return electron.status === 'fulfilled' ? electron.value : undefined;
           }
         );
-        const stopSessionComputerUse = () => {
+        browserViewService.setAssistanceResolver(
+          (ownerId, request) =>
+            oriaCoreRuntimeService?.resolveBrowserAssistance(ownerId, request) ??
+            Promise.resolve(null)
+        );
+        const stopSessionComputerUse = (sessionId: string) => {
+          browserViewService.revokeSessionAssistance(sessionId);
           stopComputerUse();
           return browserRuntimeService.abortActiveAgentAction();
         };

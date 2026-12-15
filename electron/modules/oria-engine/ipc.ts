@@ -140,6 +140,7 @@ export const ORIA_CORE_RUNTIME_CHANNELS = {
   getProfileContext: 'oria-engine:get-profile-context',
   setActiveProfile: 'oria-engine:set-active-profile',
   getProfileCatalog: 'oria-engine:get-profile-catalog',
+  messagingOnboarding: 'oria-engine:messaging-onboarding',
   listMessagingPlatforms: 'oria-engine:list-messaging-platforms',
   updateMessagingPlatform: 'oria-engine:update-messaging-platform',
   restartMessagingPlatform: 'oria-engine:restart-messaging-platform',

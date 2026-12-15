@@ -43,6 +43,7 @@ export async function resolveFocusedBuiltinBrowserTarget(): Promise<BuiltinBrows
   const contents = view.webContents;
   const isCurrent = () => {
     if (
+      electron.BrowserWindow.getFocusedWindow() !== parent ||
       parent.isDestroyed() ||
       parent.webContents.isDestroyed() ||
       contents.isDestroyed() ||

@@ -31,6 +31,7 @@ from typing import Dict, Any, Literal, Optional, List, Tuple, Set
 import oria_core_yaml as yaml
 
 from oria_core_cli.cli_output import line_input
+from oria_core_constants import DESKTOP_OAUTH_CLIENT_KEYS
 from oria_core_cli.colors import Colors, color
 from oria_core_cli import managed_scope
 from oria_core_cli.default_soul import DEFAULT_SOUL_MD, is_legacy_template_soul
@@ -102,6 +103,7 @@ _ENV_VAR_NAME_DENY_PREFIXES: tuple[str, ...] = (
 )
 
 _ENV_VAR_NAME_DENYLIST: frozenset[str] = frozenset({
+    *DESKTOP_OAUTH_CLIENT_KEYS,
     # Loader / linker (the LD_/DYLD_ prefixes cover the family; kept name-by-name for clarity)
     "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "LD_DEBUG",
     "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH",

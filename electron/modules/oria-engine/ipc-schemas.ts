@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
+import { onboardingChannels } from './messaging-onboarding-contract';
 
 import { oriaCoreChatConfigPatchSchema } from './chat-config';
 import { oriaCoreWorkspaceConfigPatchSchema } from './workspace-config';
@@ -702,8 +703,10 @@ export const hubMcpInstallSchema = hubProfileInputSchema
   .extend({
     name: hubNameSchema,
     env: z.record(z.string(), z.string().max(16_384)),
+    browserSignIn: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.browserSignIn || !Object.keys(input.env).length);
 export const hubMcpFlowSchema = hubProfileInputSchema
   .extend({ flowId: z.string().trim().min(1).max(256) })
   .strict();
@@ -747,6 +750,14 @@ export const setProfileSoulSchema = z
   .object({ profile: publicProfileSchema, content: z.string().max(1_000_000) })
   .strict();
 export const exportProfileSchema = z.object({ profile: publicProfileSchema }).strict();
+export const messagingOnboardingSchema = z
+  .object({
+    profile: publicProfileSchema,
+    attempt: z.string().regex(/^[0-9a-f]{32}$/),
+    platformId: z.enum(onboardingChannels),
+    action: z.enum(['start', 'status', 'apply', 'cancel', 'open']),
+  })
+  .strict();
 export const listMessagingPlatformsSchema = z.object({ profile: publicProfileSchema }).strict();
 export const messagingPlatformIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);
 export const messagingFieldIdSchema = z.string().regex(/^[a-z][a-z0-9_]{0,127}$/);
@@ -900,7 +911,7 @@ export const approvalResponseSchema = z
 export const desktopReadResponseSchema = z
   .object({
     sessionId: sessionIdSchema,
-    kind: z.enum(['terminal', 'preview', 'window']),
+    kind: z.enum(['terminal', 'preview', 'previewAct', 'window']),
     requestId: requestIdSchema,
     text: z.string().max(1_000_000),
   })

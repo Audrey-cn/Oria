@@ -286,12 +286,20 @@ class WhatsAppBehaviorMixin(OwnAccessPolicyMixin):
         return result
 
 
+def packaged_bridge_node() -> str | None:
+    from gateway.whatsapp_runtime import packaged_bridge_node as resolve_node
+
+    return resolve_node(Path(__file__).resolve().parents[2])
+
+
 def resolve_whatsapp_bridge_dir() -> Path:
     """Bridge directory for CLI and adapter. A read-only install tree (e.g. Docker
     /opt/hermes) is mirrored to ORIA_CORE_HOME so npm install works."""
     import shutil
     from oria_core_constants import get_oria_core_home
     install_bridge = Path(__file__).resolve().parents[2] / "scripts" / "whatsapp-bridge"
+    if packaged_bridge_node():
+        return install_bridge
     oria_core_home_bridge = get_oria_core_home() / "scripts" / "whatsapp-bridge"
     try:
         (install_bridge / ".write_test").touch()

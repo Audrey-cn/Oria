@@ -99,11 +99,12 @@ def resolve(frame, *, transport=None, session_ok=lambda session_id, events: True
 
 
 def ask_viewer(events, session_id, method, params, *, cancelled=lambda: False, timeout=REQUEST_TIMEOUT_S,
-               replay=True) -> str:
+               replay=True, peer=None) -> str:
     """Send one one-string server→client request (``sudo``, ``secret``: ``ValueResult``) to the
     session's attached viewers and wait for its ``value``; "" on skip, interrupt, timeout or no viewer.
     ``replay=False``: a reconnecting viewer is not handed it again (``open_requests``)."""
-    pending = _ask(events, session_id, method, params, cancelled=cancelled, timeout=timeout, replay=replay)
+    pending = _ask(events, session_id, method, params, cancelled=cancelled, timeout=timeout,
+                   replay=replay and peer is None, peer=peer)
     return pending.value if pending is not None else ""
 
 
@@ -213,7 +214,9 @@ def _ask(events, session_id, method, params, *, cancelled, timeout, qids=None, r
             # answers survive a timeout"); sudo/secret have no question ids and stay unanswered.
             pending.result = settle_batch(pending.locked,
                                           ended="cancelled" if reason == "interrupted" else "timed_out")
-    if peer is not None:
+    # Native preview approvals need the same withdrawal as viewer requests.
+    # Only an opaque id is published. Drafts and answers stay on the target peer.
+    if peer is not None and method != "preview.act":
         return None if still_open else pending
     if still_open:
         # The same teardown main's renderers key on (``request.cancel``): the card closes and a

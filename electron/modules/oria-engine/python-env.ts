@@ -149,7 +149,14 @@ export function sanitizeOriaCorePythonEnvironment(
     removedEnvironmentNames.flatMap((name) => [name, name.replace('ORIA_CORE_', 'HERMES_')])
   );
   for (const name of Object.keys(env)) {
-    if (removed.has(name.toUpperCase())) delete env[name];
+    // Reserve the desktop OAuth namespace, including case aliases on Windows.
+    // Only gateway and REST spawns restore the two validated public IDs.
+    if (
+      removed.has(name.toUpperCase()) ||
+      /^ORIA_(GOOGLE|MICROSOFT|GITHUB|X)_DESKTOP_/i.test(name)
+    ) {
+      delete env[name];
+    }
   }
   env.PYTHONUTF8 = '1';
   env.PYTHONIOENCODING = 'utf-8';

@@ -28,12 +28,7 @@ export function OriaCoreChannelsSettingsSection({
   const api = typeof window === 'undefined' ? undefined : window.electronAPI?.oriaCore;
   const [profile, setProfile] = useState<string | null>(defaultProfile ?? null);
   const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
   const messaging = useOriaCoreMessaging(profile);
-
-  useEffect(() => {
-    setNotice('');
-  }, [profile]);
 
   useEffect(() => {
     setProfile(defaultProfile ?? null);
@@ -120,6 +115,7 @@ export function OriaCoreChannelsSettingsSection({
               </div>
               <ChannelPlatformPicker
                 platforms={platforms}
+                qrEnabled={Boolean(api.messagingOnboarding) && !messaging.stale}
                 selectedPlatformId={selectedPlatform?.id ?? null}
                 pendingCounts={pendingCounts}
                 copy={copy}
@@ -127,19 +123,16 @@ export function OriaCoreChannelsSettingsSection({
               />
               {selectedPlatform ? (
                 <ChannelPlatformDetail
+                  key={JSON.stringify([profile, selectedPlatform.id])}
                   catalog={messaging.catalog!}
                   platform={selectedPlatform}
                   controller={messaging}
                   copy={copy}
                   language={language}
-                  onNotice={setNotice}
                 />
               ) : (
                 <p className="text-xs text-text-500">{copy.noPlatformSelected}</p>
               )}
-              <div aria-live="polite" className="min-h-4 text-xs text-text-400">
-                {notice}
-              </div>
             </div>
           )}
         </SettingsCard>

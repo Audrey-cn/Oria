@@ -21,6 +21,7 @@ export const MESSAGING_SDK_PLATFORMS = [
   'feishu',
   'dingtalk',
   'wecom',
+  'qqbot',
   'wecom_callback',
   'weixin',
   'wechat',

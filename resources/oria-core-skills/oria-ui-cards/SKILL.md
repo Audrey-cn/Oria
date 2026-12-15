@@ -139,7 +139,9 @@ Omit status on the first request. The UI recognizes paused/incomplete/retry/retr
 
 ## oria-connector-action
 
-Use in Workbench or Bot chat after checking `oria_connectors_list` when an external account or MCP connector (such as Gmail, Google Workspace, GitHub, Notion, Linear, Slack, or Figma) needs to be installed, enabled, or authorized. Clicking the card opens **Settings → Skills & plugins** directly to that connector's configuration modal and automatically switches to a connected receipt once configured.
+Use in Workbench or Bot chat after checking `oria_connectors_list` when an account or MCP connector needs setup or verification. Use the returned connector ID. Clicking the card opens **Settings → Connections & Channels → MCP**. The user chooses whether to install, test or authorize. An `unverified` connector is installed. Confirm authorization, tool loading and successful data access separately. Keep credentials out of cards and chat.
+
+When `websiteAvailable` is true the client can offer a secondary button for manual use of that website. It resolves the destination locally. Never supply a URL, auto-open a page or retry a denied operation through the browser. The user chooses whether to open it and signs in manually. Only an explicit request for help on the selected Workbench website can use the desktop_preview assisted actions. A native prompt offers read once or temporary read and fill on this page. Only fill fields requested by the user. Submission requires an explicit request and a separate final confirmation. Browser sign-in is shared across partners, while connector permissions belong to the current partner.
 
 ```json
 {
@@ -156,7 +158,7 @@ Use in Workbench or Bot chat after checking `oria_connectors_list` when an exter
 ```
 
 ```oria-connector-action
-{"connectorId":"gmail","name":"Gmail","action":"connect","reason":"在扩展中心完成 Google OAuth 授权后即可收发和管理 Gmail 邮件。"}
+{"connectorId":"gmail","name":"Gmail","action":"connect","reason":"在设置中查看 Gmail 只读权限，确认后可搜索邮件和查看会话。"}
 ```
 
 ## Local file preview

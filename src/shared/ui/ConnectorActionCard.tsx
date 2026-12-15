@@ -1,12 +1,22 @@
 import './proposal-card.css';
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Plug } from 'lucide-react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Check, Globe, Plug } from 'lucide-react';
+import { ConnectorBrowserContext } from '../lib/connectorBrowser';
+import {
+  connectorInstallState,
+  websiteForConnector,
+  connectorRoute,
+  connectorVerificationHint,
+  type ConnectorRoute,
+} from '../../../electron/shared/connector-discovery';
+import { setupKind, setupLabels, type SetupKind } from '../../../electron/shared/connector-setup';
 import {
   CONNECTOR_STOREFRONT,
   type ConnectorStorefrontItem,
 } from '../../../electron/shared/connector-storefront-catalog';
 import { CAPABILITIES_CHANGED_EVENT, normalizeCapabilityId } from '../lib/capabilityLifecycle';
 import { openConnectorInSettings } from '../lib/connectorNavigation';
+import { ActivityProfileContext } from './OriaThinkingMascot';
 
 export interface ConnectorActionDraft {
   connectorId: string;
@@ -15,7 +25,14 @@ export interface ConnectorActionDraft {
   reason?: string;
 }
 
-type LiveConnectorState = 'connected' | 'disabled' | 'needs_config' | 'available';
+interface LiveConnectorState {
+  id: string;
+  profile: string | null;
+  status: ReturnType<typeof connectorInstallState> | 'unknown';
+  route: ConnectorRoute;
+  setup?: SetupKind;
+  website?: string;
+}
 
 const ALLOWED_KEYS = new Set(['connectorId', 'connector_id', 'id', 'name', 'action', 'reason']);
 const VALID_ACTIONS = new Set(['connect', 'configure', 'manage']);
@@ -67,82 +84,89 @@ function findStorefrontItem(connectorId: string): ConnectorStorefrontItem | unde
 export function ConnectorActionCard({
   action,
   language = 'zh',
-  profile = null,
+  profile: explicitProfile,
 }: {
   action: ConnectorActionDraft;
   language?: 'zh' | 'en';
   profile?: string | null;
 }) {
   const zh = language === 'zh';
+  const { open } = useContext(ConnectorBrowserContext);
+  const conversationProfile = useContext(ActivityProfileContext);
+  const profile = explicitProfile === undefined ? conversationProfile : explicitProfile;
   const item = useMemo(() => findStorefrontItem(action.connectorId), [action.connectorId]);
   const resolvedId = item?.id ?? action.connectorId;
   const displayName = item?.name ?? action.name ?? action.connectorId;
-  const [liveState, setLiveState] = useState<LiveConnectorState>(() =>
-    item?.tier === 'bundled' && (item.id === 'oria-core' || item.id === 'ponytail')
-      ? 'connected'
-      : 'available'
-  );
+  const bundled = item?.tier === 'bundled' && (item.id === 'oria-core' || item.id === 'ponytail');
+  const [result, setResult] = useState<LiveConnectorState>();
+  const current = result?.id === resolvedId && result.profile === profile ? result : undefined;
+  const status = current?.status ?? 'unknown';
 
   useEffect(() => {
-    let active = true;
+    const api = window.electronAPI?.oriaCore;
+    if (bundled || !api?.getHubMcpCatalog) return;
+    let revision = 0;
+    const targets = new Set([normalizeCapabilityId(resolvedId)]);
+    if (item?.mcpCatalogId) targets.add(normalizeCapabilityId(item.mcpCatalogId));
+    const matches = ({ name }: { name: string }) => targets.has(normalizeCapabilityId(name));
     const checkLiveStatus = () => {
-      const api = window.electronAPI?.oriaCore;
-      if (!api?.getHubMcpCatalog) return;
+      const request = ++revision;
       void api
-        .getHubMcpCatalog({ profile: profile ?? null })
+        .getHubMcpCatalog({ profile })
         .then((catalog) => {
-          if (!active || !catalog) return;
-          const targets = new Set<string>([normalizeCapabilityId(resolvedId)]);
-          if (item?.mcpCatalogId) targets.add(normalizeCapabilityId(item.mcpCatalogId));
-          const server = catalog.servers?.find((candidate) =>
-            targets.has(normalizeCapabilityId(candidate.name))
-          );
-          const entry = catalog.entries?.find((candidate) =>
-            targets.has(normalizeCapabilityId(candidate.name))
-          );
-          if (server) {
-            if (server.enabled === false) {
-              setLiveState('disabled');
-            } else {
-              setLiveState('connected');
-            }
-            return;
-          }
-          if (entry?.installed) {
-            setLiveState('connected');
-            return;
-          }
-          if (item?.tier === 'bundled' && (item.id === 'oria-core' || item.id === 'ponytail')) {
-            setLiveState('connected');
-            return;
-          }
-          setLiveState('available');
+          if (revision !== request) return;
+          // The storefront merges aliases in catalog order. A legacy server
+          // and a new installation can both match the same storefront ID.
+          const server = catalog.servers.filter(matches).at(-1);
+          const entry = catalog.entries.filter(matches).at(-1);
+          const status = connectorInstallState(server, entry);
+          setResult({
+            id: resolvedId,
+            profile,
+            status,
+            route: connectorRoute(server, entry, item?.template),
+            website: websiteForConnector(resolvedId, entry, item?.template, server),
+            setup:
+              status === 'available' && (entry || item?.template)
+                ? setupKind(item ?? { id: resolvedId }, entry)
+                : undefined,
+          });
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (revision === request) setResult(undefined);
+        });
     };
 
     checkLiveStatus();
     const onChanged = () => checkLiveStatus();
     const onInvalidate = (event: Event) => {
       const scopes = (event as CustomEvent<unknown>).detail;
-      if (Array.isArray(scopes) && (scopes.includes('mcp') || scopes.includes('config'))) {
+      // Generic runtime 'config' notifications also accompany every session
+      // update. Only a direct config invalidation warrants an extra refresh.
+      if (
+        Array.isArray(scopes) &&
+        (scopes.includes('mcp') ||
+          (event.type === 'oria-core:invalidate' && scopes.includes('config')))
+      ) {
         checkLiveStatus();
       }
     };
     window.addEventListener(CAPABILITIES_CHANGED_EVENT, onChanged);
     window.addEventListener('oria-core:invalidate', onInvalidate);
+    window.addEventListener('oria-core:invalidated', onInvalidate);
     return () => {
-      active = false;
+      revision++;
       window.removeEventListener(CAPABILITIES_CHANGED_EVENT, onChanged);
       window.removeEventListener('oria-core:invalidate', onInvalidate);
+      window.removeEventListener('oria-core:invalidated', onInvalidate);
     };
-  }, [item?.id, item?.mcpCatalogId, item?.tier, profile, resolvedId]);
+  }, [bundled, item, profile, resolvedId]);
 
   const handleOpen = () => {
-    openConnectorInSettings(resolvedId);
+    openConnectorInSettings(resolvedId, profile);
   };
 
-  if (liveState === 'connected') {
+  if (bundled) {
     return (
       <section
         className="ncc-proposal-receipt"
@@ -151,61 +175,66 @@ export function ConnectorActionCard({
         data-connector-status="connected"
         data-confirmed="true"
       >
-        <span aria-hidden="true">✓</span>
-        <span>{zh ? '已连接能力' : 'Connected'}</span>
+        <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span>{zh ? '内置能力' : 'Built-in'}</span>
         <span aria-hidden="true">·</span>
         <span className="ncc-receipt-name" title={displayName}>
           {displayName}
         </span>
         <span aria-hidden="true">·</span>
         <button type="button" onClick={handleOpen}>
-          {zh ? '管理设置' : 'Manage'} <ArrowUpRight size={13} aria-hidden="true" />
+          {zh ? '管理设置' : 'Manage'}{' '}
+          <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </section>
     );
   }
 
-  const statusLabel =
-    liveState === 'disabled'
-      ? zh
-        ? '已停用'
-        : 'Disabled'
-      : liveState === 'needs_config'
-        ? zh
-          ? '待配置'
-          : 'Needs setup'
-        : zh
-          ? '未连接'
-          : 'Not connected';
-
-  const subtitle =
+  const oauth = current?.route === 'oauth';
+  const [statusLabel, ctaLabel] = {
+    unknown: [zh ? '状态待确认' : 'Status unavailable', zh ? '前往配置' : 'Configure'],
+    available: [zh ? '未连接' : 'Not connected', zh ? '前往配置' : 'Configure'],
+    disabled: [zh ? '已停用' : 'Disabled', zh ? '前往启用' : 'Enable'],
+    unverified: oauth
+      ? [
+          zh ? '已安装 · 授权待确认' : 'Installed · Check authorization',
+          zh ? '查看授权' : 'Review access',
+        ]
+      : [zh ? '已安装 · 待验证' : 'Installed · Unverified', zh ? '前往验证' : 'Verify'],
+  }[status];
+  const description =
     action.reason ||
     (item ? (zh ? item.zhDescription : item.enDescription) : '') ||
-    (zh ? '在扩展中心完成连接器配置与授权' : 'Configure and connect in Extension Center');
-
-  const ctaLabel =
-    liveState === 'disabled' ? (zh ? '前往启用' : 'Enable') : zh ? '前往配置' : 'Configure';
+    (zh ? '在扩展中心查看连接设置。' : 'Review settings in Extension Center.');
+  const subtitle =
+    current?.status === 'unverified'
+      ? connectorVerificationHint(current.route, item?.template)[language]
+      : current?.setup
+        ? `${setupLabels[current.setup][zh ? 0 : 1]} · ${description}`
+        : description;
 
   return (
     <section
       className="ncc-proposal-card"
       data-interactive-card="connector-action"
       data-connector-id={resolvedId}
-      data-connector-status={liveState}
+      data-connector-status={status}
       onClick={handleOpen}
     >
       <div className="ncc-proposal-preview-trigger">
         <span className="ncc-card-icon-badge" aria-hidden="true">
-          <Plug size={15} strokeWidth={1.75} />
+          <Plug size={14} strokeWidth={1.75} />
         </span>
         <span className="ncc-proposal-description">
           <span className="ncc-proposal-title">
-            {displayName}
-            <span className="ncc-proposal-skipped-label" style={{ marginInlineStart: 8 }}>
+            {displayName}{' '}
+            <span className="ncc-proposal-skipped-label" role="status">
               {statusLabel}
             </span>
           </span>
-          <span className="ncc-proposal-summary">{subtitle}</span>
+          <span className="ncc-proposal-summary" title={subtitle}>
+            {subtitle}
+          </span>
         </span>
       </div>
       <button
@@ -218,6 +247,61 @@ export function ConnectorActionCard({
       >
         {ctaLabel}
       </button>
+      {open && current?.website && (
+        <WebsiteAction
+          key={JSON.stringify([profile, resolvedId])}
+          host={new URL(current.website).hostname}
+          open={() => open(resolvedId)}
+          zh={zh}
+        />
+      )}
     </section>
+  );
+}
+
+function WebsiteAction({
+  host,
+  open,
+  zh,
+}: {
+  host: string;
+  open: () => Promise<void>;
+  zh: boolean;
+}) {
+  const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
+  return (
+    <div className="ncc-connector-website">
+      <button
+        type="button"
+        disabled={state === 'opening'}
+        title={
+          zh
+            ? '共用内置浏览器登录态。打开网页不会授权连接器。'
+            : 'Uses the shared browser sign-in. Opening a page grants no connector access.'
+        }
+        onClick={async (event) => {
+          event.stopPropagation();
+          setState('opening');
+          try {
+            await open();
+            setState('idle');
+          } catch {
+            setState('failed');
+          }
+        }}
+      >
+        <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span>
+          {zh ? '在内置浏览器打开' : 'Open in built-in browser'} · {host}
+        </span>
+      </button>
+      {state === 'failed' && (
+        <span role="status">
+          {zh
+            ? '网页未打开，可在连接设置中重试。'
+            : 'Page unavailable. Try again in connection settings.'}
+        </span>
+      )}
+    </div>
   );
 }

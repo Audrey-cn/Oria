@@ -1,5 +1,13 @@
+import { isConnectorWebsite } from '../../shared/connector-websites';
 import type { WebContents } from 'electron';
 import type { Page } from 'playwright';
+
+// The general debugging bridge has arbitrary evaluate/keyboard access.
+// Shared account websites use the separate, user-approved preview actions.
+export function requireGeneralBrowserPage(url: string): void {
+  if (isConnectorWebsite(url))
+    throw new Error('Use the connector card and request approval for this website.');
+}
 
 /** The app composition supplies an owned, visible WebContentsView, never its renderer. */
 export interface BuiltinBrowserTarget {
@@ -24,10 +32,14 @@ export function createBuiltinPage(target: BuiltinBrowserTarget): Page {
     if (contents.isDestroyed() || target.owner?.isDestroyed() || target.isCurrent?.() === false) {
       throw new Error('Built-in browser target is no longer owned and visible.');
     }
+    requireGeneralBrowserPage(contents.getURL());
   };
   const send = (method: string, params?: Record<string, unknown>) => {
     requireCurrent();
-    return contents.debugger.sendCommand(method, params);
+    return contents.debugger.sendCommand(method, params).then((reply) => {
+      requireCurrent();
+      return reply;
+    });
   };
   const evaluate = async (script: string | ((arg: unknown) => unknown), arg?: unknown) => {
     const source =
@@ -191,10 +203,17 @@ export function createBuiltinPage(target: BuiltinBrowserTarget): Page {
     return result;
   };
   const page = {
-    url: () => contents.getURL(),
-    title: () => Promise.resolve(contents.getTitle()),
+    url: () => {
+      requireCurrent();
+      return contents.getURL();
+    },
+    title: () => {
+      requireCurrent();
+      return Promise.resolve(contents.getTitle());
+    },
     goto: (url: string) => {
       requireCurrent();
+      requireGeneralBrowserPage(url);
       return contents.loadURL(url);
     },
     evaluate,

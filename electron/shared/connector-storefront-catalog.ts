@@ -19,7 +19,7 @@ export type ConnectorTemplate = {
   sourceUrl: string;
 } & (
   | { transport: 'stdio'; command: string; args: readonly string[] }
-  | { transport: 'http'; url: string; bearerTokenEnv: string }
+  | { transport: 'http'; url: string; writeUrl?: string; bearerTokenEnv: string }
 );
 
 function field(
@@ -81,20 +81,41 @@ function googleWorkspace(service: 'gmail' | 'drive' | 'calendar' | 'docs' | 'she
 const TEMPLATES = {
   github: {
     transport: 'http',
-    url: 'https://api.githubcopilot.com/mcp/',
-    sourceUrl: 'https://github.com/github/github-mcp-server',
+    url: 'https://api.githubcopilot.com/mcp/readonly',
+    writeUrl: 'https://api.githubcopilot.com/mcp/',
+    sourceUrl:
+      'https://github.com/settings/personal-access-tokens/new?name=Oria&contents=read&issues=read&pull_requests=read',
     setupHint: {
-      zh: '在 GitHub 中创建有目标仓库权限的个人访问令牌。',
-      en: 'Create a GitHub personal access token with access to the repositories you need.',
+      zh: '已预选代码、议题和拉取请求的只读权限。请在 GitHub 选择仓库并核对权限，组织可能需要审批。',
+      en: 'The link suggests read access to code, issues and pull requests. Choose repositories and review permissions on GitHub. Organization approval may be required.',
     },
     bearerTokenEnv: 'GITHUB_PERSONAL_ACCESS_TOKEN',
     requiredEnv: [
       field(
         'GITHUB_PERSONAL_ACCESS_TOKEN',
-        'GitHub 个人访问令牌',
+        'GitHub 个人访问令牌（Token）',
         'GitHub personal access token',
-        '填写令牌本身。',
-        'Enter the token value.'
+        '',
+        ''
+      ),
+    ],
+  },
+  x: {
+    transport: 'http',
+    url: 'https://api.x.com/mcp?read_only=true',
+    sourceUrl: 'https://console.x.com/',
+    setupHint: {
+      zh: '使用已有 X 应用的只读令牌。没有令牌需先创建应用，调用可能产生费用。',
+      en: 'Use an existing X app-only token. Otherwise you need to create an app. API charges may apply.',
+    },
+    bearerTokenEnv: 'X_APP_BEARER_TOKEN',
+    requiredEnv: [
+      field(
+        'X_APP_BEARER_TOKEN',
+        'X 应用令牌（Bearer Token）',
+        'X app-only Bearer token',
+        '只读公开数据，无法代表个人账号操作。',
+        'Public data only. Cannot act as your user account.'
       ),
     ],
   },
@@ -114,15 +135,15 @@ const TEMPLATES = {
     'npx',
     ['-y', 'slack-mcp-server@latest', '--transport', 'stdio'],
     'https://github.com/korotovsky/slack-mcp-server/blob/master/docs/03-configuration-and-usage.md',
-    '需要 Node.js。安装获得工作区授权的 Slack 应用。',
-    'Requires Node.js. Install a Slack app authorized for your workspace.',
+    '需要 Node.js。在 Slack 应用的 OAuth & Permissions 中选择用户权限，经工作区批准后安装。',
+    'Requires Node.js. Choose user scopes in OAuth & Permissions, then install with workspace approval.',
     [
       field(
         'SLACK_MCP_XOXP_TOKEN',
         'Slack 用户 OAuth 令牌',
         'Slack user OAuth token',
-        '填入获授权的 xoxp- 用户令牌。',
-        'Enter an authorized xoxp- user token.'
+        '粘贴以 xoxp- 开头的 User OAuth Token。机器人令牌用于消息频道。',
+        'Paste the xoxp- User OAuth Token. Bot tokens are for messaging channels.'
       ),
     ]
   ),
@@ -354,8 +375,8 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   {
     id: 'github',
     name: 'GitHub',
-    zhDescription: '代码库管理、工作流、API',
-    enDescription: 'Repo management, workflows, API',
+    zhDescription: '查看授权仓库、议题和拉取请求，默认只读',
+    enDescription: 'Access selected repositories, issues and pull requests. Read-only by default.',
     shelf: 2,
     tier: 'mcp',
     source: 'oria-core-mcp',
@@ -367,8 +388,8 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   {
     id: 'gmail',
     name: 'Gmail',
-    zhDescription: '邮件收发、标签、筛选',
-    enDescription: 'Send & read mail, labels, filters',
+    zhDescription: '只读邮件、会话、标签与草稿',
+    enDescription: 'Read messages, threads, labels and drafts',
     shelf: 2,
     tier: 'mcp',
     source: 'oria-core-mcp',
@@ -380,8 +401,8 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   {
     id: 'google-drive',
     name: 'Google Drive',
-    zhDescription: '文件存储、共享、版本管理',
-    enDescription: 'File storage, sharing, versioning',
+    zhDescription: '搜索文件，查看内容、权限和版本',
+    enDescription: 'Search files and read content, permissions and revisions',
     shelf: 2,
     tier: 'mcp',
     source: 'oria-core-mcp',
@@ -393,8 +414,8 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   {
     id: 'google-calendar',
     name: 'Google Calendar',
-    zhDescription: '日程管理、会议、提醒',
-    enDescription: 'Schedule, meetings, reminders',
+    zhDescription: '查看日历、日程和空闲时间',
+    enDescription: 'Read calendars, events and availability',
     shelf: 2,
     tier: 'mcp',
     source: 'oria-core-mcp',
@@ -454,12 +475,26 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
     template: TEMPLATES['chrome-devtools'],
   },
 
+  {
+    id: 'x',
+    name: 'X (Twitter)',
+    zhDescription: '只读搜索帖子和公开资料，使用 X API 额度',
+    enDescription: 'Search public posts and profiles using X API credits.',
+    shelf: 2,
+    tier: 'mcp',
+    source: 'oria-core-mcp',
+    brandColor: '#181717',
+    iconKey: 'x',
+    mcpCatalogId: 'x',
+    template: TEMPLATES.x,
+  },
+
   // Shelf 3: Productivity & Mail
   {
     id: 'google-docs',
     name: 'Google Docs',
-    zhDescription: '文档编辑、协作、模板',
-    enDescription: 'Document editing, collaboration',
+    zhDescription: '读取文档内容与详情',
+    enDescription: 'Read documents and details',
     shelf: 3,
     tier: 'mcp',
     source: 'oria-core-mcp',
@@ -471,8 +506,8 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   {
     id: 'google-sheets',
     name: 'Google Sheets',
-    zhDescription: '电子表格、数据分析、图表',
-    enDescription: 'Spreadsheets, analysis, charts',
+    zhDescription: '查看表格信息与单元格内容',
+    enDescription: 'Read sheets and cell values',
     shelf: 3,
     tier: 'mcp',
     source: 'oria-core-mcp',

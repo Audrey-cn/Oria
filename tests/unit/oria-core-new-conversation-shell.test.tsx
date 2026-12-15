@@ -4,6 +4,11 @@ import { act, create, type HostNode, type RenderedTree } from '../helpers/render
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '../../src/stores/useAppStore';
 import { oriaStarterRoutines } from '../../src/shared/lib/oriaStarterRoutines';
+import { McpProfileContext } from '../../src/shared/lib/mcpProfile';
+import {
+  openConnectorInSettings,
+  consumePendingConnectorInspect,
+} from '../../src/shared/lib/connectorNavigation';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { OriaCoreSessionView } from '../../src/modules/oria-shell/model/types';
@@ -437,11 +442,16 @@ vi.mock('../../src/modules/chat-shell', async (importOriginal) => ({
     isOpen: boolean;
     initialSection?: string;
   }) => (
-    <div
-      data-chat-shell-settings-overlay-stub
-      data-settings-open={isOpen}
-      data-settings-section={initialSection}
-    />
+    <McpProfileContext.Consumer>
+      {(profile) => (
+        <div
+          data-chat-shell-settings-overlay-stub
+          data-settings-open={isOpen}
+          data-settings-section={initialSection}
+          data-settings-mcp-profile={profile ?? 'default'}
+        />
+      )}
+    </McpProfileContext.Consumer>
   ),
   ChatShellPrInboxOverlay: () => null,
   ChatShellSidebarPane: (props: Record<string, unknown>) => {
@@ -2779,6 +2789,45 @@ describe('Hermes renderer-only new conversation shell', () => {
       initialReads
     );
   });
+
+  it.each(['default', 'alpha'])(
+    'opens connector cards for the requesting Bot and restores the %s composer scope on ordinary navigation',
+    async (composerProfile) => {
+      if (composerProfile === 'alpha') {
+        seedInspectionSession();
+        shellMocks.projection.activeSessionId = inspectedSessionId;
+      }
+      const electronAPI = window.electronAPI;
+      vi.stubGlobal('window', browserWindow);
+      Object.defineProperty(window, 'electronAPI', { configurable: true, value: electronAPI });
+      const view = render(<OriaCoreChatShell />);
+      await act(() => vi.dynamicImportSettled());
+      const overlay = view.container.querySelector('[data-chat-shell-settings-overlay-stub]');
+      const openCard = async (profile: string | null) => {
+        await act(async () => {
+          openConnectorInSettings('gmail', profile);
+        });
+        expect(overlay).toHaveAttribute('data-settings-open', 'true');
+        expect(overlay).toHaveAttribute('data-settings-section', 'mcp');
+        expect(overlay).toHaveAttribute('data-settings-mcp-profile', profile ?? 'default');
+      };
+      await openCard('alpha');
+      await openCard('beta');
+      expect(consumePendingConnectorInspect('alpha')).toBeNull();
+      expect(consumePendingConnectorInspect('beta')).toBe('gmail');
+      await openCard(null);
+      await openCard('alpha');
+      await act(async () => {
+        window.dispatchEvent(new Event('oria:close-settings'));
+      });
+      expect(overlay).toHaveAttribute('data-settings-open', 'false');
+      expect(consumePendingConnectorInspect('alpha')).toBeNull();
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('oria:open-settings', { detail: { view: 'mcp' } }));
+      });
+      expect(overlay).toHaveAttribute('data-settings-mcp-profile', composerProfile);
+    }
+  );
 
   it.each(['invalid', 'crashed'])(
     'gives the repair screen control on a Bots launch when %s',

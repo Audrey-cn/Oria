@@ -109,6 +109,13 @@ class TestWeComAdapterAuthzScope:
         assert adapter._dm_policy == "pairing"
         assert adapter._allow_from == []
 
+    def test_connected_requires_the_same_credentials_as_bot_startup(self):
+        from plugins.platforms.wecom.adapter import _is_connected
+
+        for extra in ({"bot_id": "bot"}, {"secret": "secret"}, {"bot_id": "bot", "secret": " "}):
+            assert not _is_connected(PlatformConfig(enabled=True, extra=extra))
+        assert _is_connected(PlatformConfig(enabled=True, extra={"bot_id": "bot", "secret": "secret"}))
+
     def test_scoped_construction_reads_bot_id_from_scope_not_environ(self, multiplex_on, monkeypatch):
         """bot_id must honor the same scope as its neighboring _secret read
         (both are read on adjacent lines in __init__) -- a secondary profile's
@@ -316,6 +323,9 @@ class TestMediaUpload:
         ):
             monkeypatch.delenv(proxy_var, raising=False)
 
+        # HTTPX also discovers system proxies on macOS. Keep this simulated
+        # host on the direct transport so our fake DNS answers are exercised.
+        monkeypatch.setenv("no_proxy", "rebind.example")
         answers = iter(("93.184.216.34", "169.254.169.254"))
 
         def fake_getaddrinfo(_host, port, *_args, **_kwargs):

@@ -727,7 +727,12 @@ export function createOriaCoreCapabilityHubService({
     async installHubMcpEntry(_ownerId, input) {
       const name = hubDetailName(input.name, 'mcp catalog entry');
       const payload = await hubMutation<unknown>('/api/mcp/catalog/install', {
-        body: { name, env: input.env, enable: true },
+        body: {
+          name,
+          env: input.env,
+          enable: true,
+          ...(input.browserSignIn && { browser_sign_in: true }),
+        },
         ...hubProfileScope(input.profile),
         timeoutMs: hubMutationTimeoutMs,
       });

@@ -1,0 +1,21 @@
+manifest_version: 1
+name: google-super
+description: Google Super via personal Composio Connect. Uses your third-party account and quota. Authorize Composio first, then connect googlesuper for Gmail, Calendar, Drive, Docs and Sheets.
+source: https://composio.dev/toolkits/googlesuper
+transport:
+  type: http
+  url: https://connect.composio.dev/mcp
+auth:
+  type: oauth
+tools:
+  default_enabled:
+    - COMPOSIO_SEARCH_TOOLS
+    - COMPOSIO_GET_TOOL_SCHEMAS
+    - COMPOSIO_MANAGE_CONNECTIONS
+    - COMPOSIO_MULTI_EXECUTE_TOOL
+suggest:
+  keywords: [googlesuper, google-super, composio]
+post_install: |
+  Authorize your own Composio account. Ask your assistant to connect only
+  googlesuper, then check the account and requested scopes on Google.
+  A successful Composio sign-in alone does not confirm Google access.

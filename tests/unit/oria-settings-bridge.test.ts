@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -25,7 +25,10 @@ vi.mock('@electron/modules/window-chrome/ipc', () => ({
     state.theme = source === 'system' ? 'auto' : source;
   },
 }));
-import { createSettingsServer } from '@electron/modules/session-store/settings-bridge';
+import {
+  createSettingsServer,
+  type SettingsBridgeOptions,
+} from '@electron/modules/session-store/settings-bridge';
 import {
   onCloseToCompanionChanged,
   registerRunModeReader,
@@ -33,6 +36,7 @@ import {
   setDesktopPreferences,
 } from '@electron/modules/session-store/desktop-preferences';
 import { sessionStore } from '@electron/modules/session-store/service';
+import { getAgentConnectors } from '@electron/modules/session-store/desktop-connectors';
 
 registerRunModeReader(() => 'strict');
 
@@ -41,7 +45,7 @@ async function call(
   tool: string,
   args: unknown,
   headers: Record<string, string> = {},
-  options: { oriaCoreHome?: string } = {}
+  options: SettingsBridgeOptions = {}
 ) {
   const server = createSettingsServer(token, options);
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(args))]), {
@@ -233,100 +237,227 @@ describe('Oria settings tools', () => {
     expect(state.windows[0]).not.toHaveBeenCalled();
   });
 
-  it('exposes Oria Extension Center connector status per profile without leaking secrets', async () => {
-    const coreHome = join(state.directory, 'oria-core');
-    const scoutDir = join(coreHome, 'profiles', 'scout');
-    mkdirSync(scoutDir, { recursive: true });
-    writeFileSync(
-      join(coreHome, 'config.yaml'),
-      [
-        'mcp_servers:',
-        '  gmail-mcp:',
-        '    command: uvx',
-        '    args: [workspace-mcp, --tools, gmail]',
-        '    enabled: true',
-        '  github-mcp:',
-        '    url: https://api.githubcopilot.com/mcp/',
-        '    enabled: false',
-        '  my-custom-tool:',
-        '    command: node',
-        '    enabled: true',
-      ].join('\n')
-    );
-    writeFileSync(
-      join(coreHome, '.env'),
-      'GOOGLE_OAUTH_CLIENT_ID="fixture-google-client-id"\nGITHUB_PERSONAL_ACCESS_TOKEN="fixture-github-pat-placeholder"\n'
-    );
-    writeFileSync(
-      join(scoutDir, 'config.yaml'),
-      [
-        'mcp_servers:',
-        '  gmail-mcp:',
-        '    command: uvx',
-        '    enabled: true',
-        '    env:',
-        '      GOOGLE_OAUTH_CLIENT_SECRET: "fixture-scout-client-secret"',
-      ].join('\n')
+  const google = {
+    name: 'gmail',
+    description: 'Read email',
+    transport: 'http',
+    authType: 'oauth',
+    installed: true,
+    enabled: true,
+    requiredEnv: ['GOOGLE_WORKSPACE_MCP_CLIENT_ID', 'GOOGLE_WORKSPACE_MCP_CLIENT_SECRET'].map(
+      (name) => ({ name, required: true })
+    ),
+  };
+  const github = {
+    ...google,
+    name: 'github',
+    description: 'Read public repos',
+    requiredEnv: ['GITHUB_MCP_CLIENT_ID', 'GITHUB_MCP_CLIENT_SECRET'].map((name) => ({
+      name,
+      required: true,
+    })),
+  };
+  const catalog = (profile: string) => ({
+    entries: [
+      google,
+      ...['google-drive', 'google-calendar', 'google-docs', 'google-sheets'].map((name) => ({
+        ...google,
+        name,
+        installed: false,
+        enabled: false,
+      })),
+      github,
+      {
+        ...google,
+        name: 'asana',
+        description: 'Asana tasks',
+        installed: false,
+        enabled: false,
+        requiredEnv: [{ name: 'ASANA_CLIENT_ID', required: true }],
+      },
+      {
+        ...google,
+        name: 'dropbox',
+        description: 'Dropbox files',
+        installed: false,
+        enabled: false,
+        requiredEnv: [],
+      },
+      { ...google, name: 'superpowers' },
+    ],
+    servers:
+      profile === 'scout'
+        ? [
+            {
+              name: 'gmail-mcp',
+              transport: 'stdio',
+              enabled: true,
+              args: ['workspace-mcp', 'private-arg'],
+            },
+            { name: 'github', transport: 'http', auth: 'header', enabled: true },
+          ]
+        : [
+            {
+              name: 'gmail',
+              transport: 'http',
+              enabled: true,
+              auth: 'oauth',
+              tools: ['get_message'],
+              url: 'https://example.test/private-url',
+              env: { GOOGLE_OAUTH_CLIENT_ID: 'private-value' },
+            },
+            {
+              name: 'github',
+              transport: 'http',
+              auth: 'oauth',
+              enabled: true,
+              headers: { authorization: 'private-header' },
+            },
+            {
+              name: 'my-custom-tool',
+              transport: 'stdio',
+              enabled: true,
+              command: 'private-command',
+            },
+            { name: 'local-disabled', transport: 'stdio', enabled: false },
+            { name: 'CUA_DRIVER', transport: 'stdio', enabled: true },
+          ],
+  });
+
+  it('reads the selected profile catalog without inferring authorization or returning credentials', async () => {
+    const getConnectorCatalog = vi.fn(async (profile: string) => catalog(profile));
+    const options = { getConnectorCatalog };
+    const { status, body } = await call('oria_connectors_list', {}, {}, options);
+    expect(status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(getConnectorCatalog).toHaveBeenCalledExactlyOnceWith('default');
+    const byId = (id: string) => body.connectors.find((item: { id: string }) => item.id === id);
+    expect(byId('gmail')).toMatchObject({
+      status: 'unverified',
+      route: 'oauth',
+      configuredServerName: 'gmail',
+    });
+    expect(byId('github')).toMatchObject({ status: 'unverified', route: 'oauth' });
+    expect(byId('gmail').setupHint.zh).toContain('网页授权');
+    expect(byId('my-custom-tool')).toMatchObject({ status: 'unverified', source: 'custom-mcp' });
+    expect(byId('local-disabled')).toMatchObject({ status: 'disabled' });
+    expect(byId('asana')).toMatchObject({
+      status: 'available',
+      source: 'storefront',
+      setup: 'app',
+    });
+    expect(byId('dropbox')).toMatchObject({ status: 'available', setup: 'browser' });
+    expect(byId('superpowers')).toBeUndefined();
+    expect(byId('CUA_DRIVER')).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(
+      /private-|GOOGLE_OAUTH_|GITHUB_PERSONAL_ACCESS_TOKEN|localhost:8000|personal access token/
     );
 
-    // Default profile: Gmail missing GOOGLE_OAUTH_CLIENT_SECRET -> needs_config; GitHub -> disabled; custom MCP included
-    const defaultRes = await call(
+    const scout = await call(
       'oria_connectors_list',
-      { query: '邮箱' },
+      { profile: 'scout', query: '邮箱' },
       {},
-      { oriaCoreHome: coreHome }
+      options
     );
-    expect(defaultRes.status).toBe(200);
-    expect(defaultRes.body.ok).toBe(true);
-    expect(defaultRes.body.connectors).toHaveLength(1);
-    expect(defaultRes.body.connectors[0]).toMatchObject({
+    expect(getConnectorCatalog).toHaveBeenLastCalledWith('scout');
+    expect(scout.body.connectors).toHaveLength(1);
+    expect(scout.body.connectors[0]).toMatchObject({
       id: 'gmail',
-      name: 'Gmail',
-      status: 'needs_config',
+      status: 'unverified',
+      route: 'stdio',
       configuredServerName: 'gmail-mcp',
     });
-    expect(defaultRes.body.connectors[0].requiredFields).toEqual([
-      expect.objectContaining({ key: 'GOOGLE_OAUTH_CLIENT_ID', isSet: true }),
-      expect.objectContaining({ key: 'GOOGLE_OAUTH_CLIENT_SECRET', isSet: false }),
-    ]);
-    // Must NEVER leak any secret value
-    expect(JSON.stringify(defaultRes.body)).not.toMatch(
-      /fixture-google-client-id|fixture-github-pat-placeholder|fixture-scout-client-secret/
-    );
-
-    // Scout profile: has both client ID (inherited from root .env) and client secret (in server env) -> connected
-    const scoutRes = await call(
+    expect(scout.body.connectors[0].setupHint.zh).toContain('本机 Workspace');
+    expect(JSON.stringify(scout.body)).not.toMatch(/private-|网页授权/);
+    const token = await call(
       'oria_connectors_list',
-      { profile: 'scout', query: 'gmail' },
+      { profile: 'scout', query: 'github' },
       {},
-      { oriaCoreHome: coreHome }
+      options
     );
-    expect(scoutRes.status).toBe(200);
-    expect(scoutRes.body.connectors[0]).toMatchObject({
-      id: 'gmail',
-      status: 'connected',
+    expect(token.body.connectors[0]).toMatchObject({
+      id: 'github',
+      status: 'unverified',
+      route: 'header',
     });
-    expect(JSON.stringify(scoutRes.body)).not.toMatch(
-      /fixture-google-client-id|fixture-scout-client-secret/
-    );
-
-    // Custom MCP & disabled status on default profile
-    const fullDefault = await call('oria_connectors_list', {}, {}, { oriaCoreHome: coreHome });
-    expect(fullDefault.body.connectors.find((c: any) => c.id === 'github')?.status).toBe(
-      'disabled'
-    );
-    expect(fullDefault.body.connectors.find((c: any) => c.id === 'my-custom-tool')).toMatchObject({
-      source: 'custom-mcp',
-      status: 'connected',
-    });
-
-    // Reject path traversal profile names & unexpected keys
+    expect(token.body.connectors[0].setupHint.zh).toContain('令牌');
+    expect(JSON.stringify(token.body)).not.toContain('网页授权');
+    const connected = await call('oria_connectors_list', { status: 'connected' }, {}, options);
     expect(
-      (await call('oria_connectors_list', { profile: '../etc' }, {}, { oriaCoreHome: coreHome }))
+      connected.body.connectors.every((item: { tier: string }) => item.tier === 'bundled')
+    ).toBe(true);
+    expect(body.summary.connected).toBe(connected.body.connectors.length);
+    expect(body.summary.unverified).toBe(3);
+  });
+
+  it('prefers a token over unconfigured client registration and never exposes credential keys', async () => {
+    const getConnectorCatalog = vi.fn(async () => ({
+      entries: [google, github].map((entry) => ({ ...entry, installed: false, enabled: false })),
+      servers: [],
+    }));
+    const result = await call(
+      'oria_connectors_list',
+      { status: 'available' },
+      {},
+      { getConnectorCatalog }
+    );
+    for (const id of ['gmail', 'github']) {
+      const item = result.body.connectors.find((item: { id: string }) => item.id === id);
+      expect(item).toMatchObject({
+        id,
+        status: 'available',
+        ...(id === 'github'
+          ? { route: 'header', setup: 'token' }
+          : { route: 'oauth', setup: 'app' }),
+      });
+      expect(JSON.stringify(item)).not.toMatch(
+        /GOOGLE_OAUTH_|GITHUB_PERSONAL_ACCESS_TOKEN|localhost:8000|personal access token/
+      );
+    }
+  });
+
+  it('returns a retryable failure before the desktop tool times out on a stalled catalog read', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = getAgentConnectors({ profile: 'scout' }, () => new Promise(() => {}));
+      await vi.advanceTimersByTimeAsync(4000);
+      await expect(result).resolves.toMatchObject({ ok: false, unavailable: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects invalid requests before reading another profile, and fails safely if lookup is unavailable', async () => {
+    const getConnectorCatalog = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('private-details'))
+      .mockResolvedValueOnce(catalog('scout'));
+    for (const args of [{ profile: '../etc' }, { profile: 1 }, { unknown: true }]) {
+      expect((await call('oria_connectors_list', args, {}, { getConnectorCatalog })).status).toBe(
+        400
+      );
+    }
+    expect(
+      (await call('oria_connectors_list', {}, { authorization: '' }, { getConnectorCatalog }))
         .status
-    ).toBe(400);
-    expect(
-      (await call('oria_connectors_list', { unknown: true }, {}, { oriaCoreHome: coreHome })).status
-    ).toBe(400);
+    ).toBe(403);
+    expect(getConnectorCatalog).not.toHaveBeenCalled();
+    const failed = await call(
+      'oria_connectors_list',
+      { profile: 'scout' },
+      {},
+      { getConnectorCatalog }
+    );
+    expect(failed.body.ok).toBe(false);
+    expect(failed.body.connectors).toBeUndefined();
+    expect(JSON.stringify(failed.body)).not.toMatch(/private-details/);
+    const retry = await call(
+      'oria_connectors_list',
+      { profile: 'scout' },
+      {},
+      { getConnectorCatalog }
+    );
+    expect(retry.body.ok).toBe(true);
+    expect(getConnectorCatalog.mock.calls).toEqual([['scout'], ['scout']]);
   });
 });

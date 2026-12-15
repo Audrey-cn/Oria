@@ -14,6 +14,7 @@ import {
   profileSoulSchema,
   setProfileSoulSchema,
   exportProfileSchema,
+  messagingOnboardingSchema,
   listMessagingPlatformsSchema,
   messagingUpdateSchema,
   messagingPlatformTargetSchema,
@@ -35,6 +36,7 @@ type OriaCoreProfileService = Pick<
   | 'getProfileCatalog'
   | 'describeProfile'
   | 'configureProfile'
+  | 'messagingOnboarding'
   | 'listMessagingPlatforms'
   | 'updateMessagingPlatform'
   | 'restartMessagingPlatform'
@@ -90,6 +92,13 @@ export function registerOriaCoreProfileHandlers({
       configureProfileSchema
     ) as z.infer<typeof configureProfileSchema>;
     return service.configureProfile(rememberSender(event), parsed);
+  });
+  ipcMain.handle('oria-engine:messaging-onboarding', (event, input) => {
+    requireMainWindow(event);
+    const parsed = invalidInput('channel setup input', input, messagingOnboardingSchema) as z.infer<
+      typeof messagingOnboardingSchema
+    >;
+    return service.messagingOnboarding(rememberSender(event), parsed);
   });
   ipcMain.handle('oria-engine:list-messaging-platforms', (event, input) => {
     const parsed = invalidInput(

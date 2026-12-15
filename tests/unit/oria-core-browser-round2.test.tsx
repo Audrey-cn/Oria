@@ -23,6 +23,7 @@ describe('Hermes native browser round 2', () => {
   let resizeCallbacks: Set<() => void>;
   let urlListeners: Set<(event: { scopeId: string; url: string }) => void>;
   let navigationListeners: Set<(event: NavigationState) => void>;
+  let metaListeners: Set<(event: BrowserViewPageMetaEvent) => void>;
   let api: ReturnType<typeof installApi>;
 
   function installApi() {
@@ -51,6 +52,10 @@ describe('Hermes native browser round 2', () => {
         navigationListeners.add(listener);
         return () => navigationListeners.delete(listener);
       },
+      onPageMeta: (listener: (event: BrowserViewPageMetaEvent) => void) => {
+        metaListeners.add(listener);
+        return () => metaListeners.delete(listener);
+      },
     };
   }
 
@@ -61,6 +66,7 @@ describe('Hermes native browser round 2', () => {
     resizeCallbacks = new Set();
     urlListeners = new Set();
     navigationListeners = new Set();
+    metaListeners = new Set();
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
       x: left,
       y: 88,
@@ -379,6 +385,41 @@ describe('Hermes native browser round 2', () => {
     await waitFor(() => expect(api.open).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(api.setBounds).toHaveBeenLastCalledWith(shown()));
   });
+
+  it.each(['navigation state', 'page metadata'])(
+    'retries the submitted address if %s reports the previous page during a failed load',
+    async (snapshot) => {
+      const next = 'https://example.test/mail/#drafts';
+      const onNavigateUrl = vi.fn();
+      render(browser({ onNavigateUrl }));
+      await waitFor(() => expect(api.setBounds).toHaveBeenLastCalledWith(shown()));
+      api.navigate.mockImplementationOnce(async () => {
+        // did-start-loading can still see the previous document via getURL().
+        const previous = { scopeId, url: initialUrl, isLoading: true };
+        if (snapshot === 'navigation state') {
+          navigationListeners.forEach((listener) =>
+            listener({ ...previous, canGoBack: false, canGoForward: false })
+          );
+        } else {
+          metaListeners.forEach((listener) => listener({ ...previous, title: 'Previous' }));
+        }
+        return { ok: false, error: 'Failed to load' };
+      });
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: next } });
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+      await screen.findByRole('alert');
+      expect(screen.getByRole('textbox')).toHaveValue(next);
+      expect(onNavigateUrl).toHaveBeenCalledExactlyOnceWith(next);
+      api.getNavigationState.mockResolvedValueOnce({
+        ok: true,
+        state: { url: next, canGoBack: true, canGoForward: false, isLoading: false },
+      });
+      fireEvent.click(screen.getByText('Reload', { selector: 'button' }));
+      await waitFor(() => expect(api.setBounds).toHaveBeenLastCalledWith(shown()));
+      expect(api.open).toHaveBeenLastCalledWith({ scopeId, url: next });
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+  );
 
   it('maps a resized annotation snapshot back to its captured coordinates and exits on zoom', async () => {
     render(browser());

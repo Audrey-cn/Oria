@@ -416,6 +416,10 @@ class DingTalkAdapter(BasePlatformAdapter):
         gate, then any of free_response_chats / require_mention off / @mentioned (SDK ``is_in_at_list``) / wake-word."""
         if not is_group:
             return True
+        # Newly paired desktop bots start in direct messages only. A mention
+        # or a free-response rule must never override a disabled group policy.
+        if (self.config.extra or {}).get("group_policy") == "disabled":
+            return False
         allowed = self._dingtalk_allowed_chats()
         if allowed and chat_id and chat_id not in allowed:
             return False

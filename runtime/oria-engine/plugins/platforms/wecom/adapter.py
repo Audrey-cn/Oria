@@ -818,7 +818,8 @@ def interactive_setup() -> None:
 
 
 def _is_connected(config) -> bool:
-    return bool((getattr(config, "extra", {}) or {}).get("bot_id"))
+    extra = getattr(config, "extra", {}) or {}
+    return all(str(extra.get(key) or "").strip() for key in ("bot_id", "secret"))
 
 
 def _callback_is_connected(config) -> bool:
@@ -850,11 +851,11 @@ def register(ctx) -> None:
         target_ref_syntax_fn=parse_nonempty,
         standalone_send=StandaloneSendPolicy(text_direct=True),
         name="wecom", label="WeCom (Enterprise WeChat)", adapter_factory=WeComAdapter, check_fn=check_wecom_requirements,
-        dashboard_label="WeCom (group bot)",
-        dashboard_description="Send-only WeCom group bot via webhook.",
-        docs_url="https://developer.work.weixin.qq.com/document/path/91770",
+        dashboard_label="WeCom (AI Bot)",
+        dashboard_description="Send and receive WeCom AI bot messages over WebSocket.",
+        docs_url="https://work.weixin.qq.com/wework_admin/frame",
         dashboard_env_vars=("WECOM_BOT_ID", "WECOM_SECRET"),
-        dashboard_required_env=("WECOM_BOT_ID",),
+        dashboard_required_env=("WECOM_BOT_ID", "WECOM_SECRET"),
         is_connected=_is_connected, validate_config=_is_connected, required_env=["WECOM_BOT_ID", "WECOM_SECRET"],
         setup_fn=interactive_setup,
         cron_deliver_env_var="WECOM_HOME_CHANNEL", standalone_sender_fn=_standalone_send, max_message_length=4000, **common,

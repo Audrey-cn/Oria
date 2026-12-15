@@ -64,7 +64,8 @@ describe.skipIf(!hostRuntimeAvailable)('Hermes messaging SDK manager', () => {
       path.join(extras, 'slack_bolt', '__init__.py'),
       'raise RuntimeError("/private/SECRET transitive failure")'
     );
-    const result = await manager.detect(['slack', 'wechat']);
+    const result = await manager.detect(['slack', 'wechat', 'qqbot']);
+    expect(result.qqbot.extraName).toBe('messaging');
     expect(result.slack.ready).toBe(false);
     expect(result.slack.missingPackages).toContain('slack-bolt');
     expect(JSON.stringify(result)).not.toContain('SECRET');
@@ -308,10 +309,10 @@ it.skipIf(!hostRuntimeAvailable)(
 );
 
 it.skipIf(!hostRuntimeAvailable)(
-  'has compatible locked binary wheels for all six minimal text SDK closures on all five targets',
+  'has compatible locked binary wheels for all seven minimal text SDK closures on all five targets',
   () => {
     const output = runHelper(
-      `from packaging.tags import cpython_tags,compatible_tags,mac_platforms\nfrom packaging.utils import parse_wheel_filename\nfrom urllib.parse import urlparse\nfrom pathlib import Path\nwith open(Path(sys.argv[2])/"uv.lock","rb") as handle: lock=sdk["tomllib"].load(handle)\ntargets=[("darwin","arm64","Darwin",list(mac_platforms((11,0),"arm64"))),("darwin","x86_64","Darwin",list(mac_platforms((10,15),"x86_64"))),("linux","x86_64","Linux",["manylinux_2_17_x86_64","manylinux2014_x86_64","manylinux_2_28_x86_64"]),("win32","AMD64","Windows",["win_amd64"]),("win32","ARM64","Windows",["win_arm64"])]\nmissing=[]\nfor platform,machine,system,platforms in targets:\n env=sdk["default_environment"]()\n env.update(sys_platform=platform,platform_machine=machine,platform_system=system)\n tags=set(cpython_tags((3,14),abis=["cp314"],platforms=platforms))|set(compatible_tags((3,14),interpreter="cp314",platforms=platforms))\n for name in ("telegram","discord","slack","feishu","dingtalk","wecom"):\n  requirements=sdk["build_requirements"](sys.argv[2],name,env)\n  for line in requirements.splitlines():\n   package_name,version=line.split(" ",1)[0].split("==")\n   package=next(p for p in lock["package"] if p["name"]==package_name and p["version"]==version)\n   if not any(parse_wheel_filename(Path(urlparse(w["url"]).path).name)[3]&tags for w in package.get("wheels",[])):\n    missing.append([platform,machine,name,package_name])\nprint(json.dumps(missing))`,
+      `from packaging.tags import cpython_tags,compatible_tags,mac_platforms\nfrom packaging.utils import parse_wheel_filename\nfrom urllib.parse import urlparse\nfrom pathlib import Path\nwith open(Path(sys.argv[2])/"uv.lock","rb") as handle: lock=sdk["tomllib"].load(handle)\ntargets=[("darwin","arm64","Darwin",list(mac_platforms((11,0),"arm64"))),("darwin","x86_64","Darwin",list(mac_platforms((10,15),"x86_64"))),("linux","x86_64","Linux",["manylinux_2_17_x86_64","manylinux2014_x86_64","manylinux_2_28_x86_64"]),("win32","AMD64","Windows",["win_amd64"]),("win32","ARM64","Windows",["win_arm64"])]\nmissing=[]\nfor platform,machine,system,platforms in targets:\n env=sdk["default_environment"]()\n env.update(sys_platform=platform,platform_machine=machine,platform_system=system)\n tags=set(cpython_tags((3,14),abis=["cp314"],platforms=platforms))|set(compatible_tags((3,14),interpreter="cp314",platforms=platforms))\n for name in ("telegram","discord","slack","feishu","dingtalk","wecom","qqbot"):\n  requirements=sdk["build_requirements"](sys.argv[2],name,env)\n  for line in requirements.splitlines():\n   package_name,version=line.split(" ",1)[0].split("==")\n   package=next(p for p in lock["package"] if p["name"]==package_name and p["version"]==version)\n   if not any(parse_wheel_filename(Path(urlparse(w["url"]).path).name)[3]&tags for w in package.get("wheels",[])):\n    missing.append([platform,machine,name,package_name])\nprint(json.dumps(missing))`,
       path.resolve('runtime/oria-engine')
     );
     expect(JSON.parse(output)).toEqual([]);

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import { getAgentConnectors } from './desktop-connectors';
+import { getAgentConnectors, type ConnectorCatalogReader } from './desktop-connectors';
 import {
   getAgentSettings,
   restrictedPreferenceResponse,
@@ -14,7 +14,7 @@ const maxBody = 8192;
 const allowedConnectorArgKeys = new Set(['profile', 'query', 'status']);
 
 export interface SettingsBridgeOptions {
-  oriaCoreHome?: string;
+  getConnectorCatalog?: ConnectorCatalogReader;
 }
 
 export function createSettingsServer(token: string, options: SettingsBridgeOptions = {}) {
@@ -72,8 +72,8 @@ export function createSettingsServer(token: string, options: SettingsBridgeOptio
         reply(400, { ok: false, error: 'Invalid tool arguments' });
         return;
       }
-      const result = getAgentConnectors(args, { oriaCoreHome: options.oriaCoreHome });
-      reply(result.ok ? 200 : 400, result);
+      const result = await getAgentConnectors(args, options.getConnectorCatalog);
+      reply(result.ok || result.unavailable ? 200 : 400, result);
       return;
     }
     const get = req.url === '/oria_settings_get';

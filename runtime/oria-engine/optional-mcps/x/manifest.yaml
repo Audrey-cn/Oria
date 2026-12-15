@@ -25,8 +25,8 @@ suggest:
   hosts: [x.com, twitter.com]
 
 post_install: |
-  In the X Developer Console, use a dedicated OAuth 2.0 Native App in
-  Production with API billing enabled. Requests may incur charges.
+  In the X Developer Console, use a dedicated OAuth 2.0 Native App.
+  Check billing and usage limits. Requests may incur charges.
   Register http://127.0.0.1:27891/callback exactly. Authorize X in your
   browser on this computer. Reusing the same X app and user elsewhere
   can revoke this connection.

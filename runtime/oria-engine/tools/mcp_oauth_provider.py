@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from tools import oria_direct_oauth
+from tools import oria_direct_oauth, oria_feishu_oauth
 
 if TYPE_CHECKING:
     from tools.mcp_oauth import OriaCoreTokenStorage
@@ -89,8 +89,12 @@ class OriaCoreProviderMixin:
 
     _oria_core_logger: logging.Logger = logger
 
-    def __init__(self, *args: Any, token_user_agent: str | None = None, oauth_flow: str = "browser", **kwargs: Any):
+    _oria_github_device: str | None = None
+
+    def __init__(self, *args: Any, token_user_agent: str | None = None, oauth_flow: str = "browser",
+                 github_device_id: str | None = None, **kwargs: Any):
         super().__init__(*args, **kwargs)
+        self._oria_github_device = github_device_id
         self._oria_core_oauth_flow = oauth_flow
         self._oria_requested_scope = self.context.client_metadata.scope
         # oauth.user_agent — stamped onto token-endpoint requests only; some authorization servers/WAFs
@@ -108,6 +112,7 @@ class OriaCoreProviderMixin:
                 "background reconnects cannot start a device login")
         if getattr(self, "_oria_requested_scope", None):
             oria_direct_oauth.prepare_authorization(self.context, self._oria_requested_scope)
+            oria_feishu_oauth.prepare_authorization(self.context, self._oria_requested_scope)
         self._tolerate_missing_iss_for_known_server()
         self._request_google_offline_access()
         return await super()._perform_authorization()
@@ -268,7 +273,21 @@ class OriaCoreProviderMixin:
                                 and self.context.oauth_metadata is None):
                             raise _with_discovery_context(exc, discovery_failures) from exc
                         raise
+                    if self._oria_github_device:
+                        # Refuse SDK discovery, dynamic registration or an
+                        # anonymous retry after a failed refresh.
+                        if ((out is request and (str(out.url) != self.context.server_url or not self.context.is_token_valid()))
+                                or (out is not request and str(out.url) != oria_direct_oauth.GITHUB_TOKEN_ENDPOINT)):
+                            await inner.aclose()
+                            from tools.mcp_oauth import OAuthNonInteractiveError
+                            raise OAuthNonInteractiveError("Reconnect GitHub in Oria to authorize access.")
                     if out is not request:
+                        try:
+                            out = oria_feishu_oauth.prepare_request(
+                                self.context, getattr(self, "_oria_requested_scope", None), out)
+                        except Exception:
+                            await inner.aclose()
+                            raise
                         stamp_default_user_agent(out)
                     elif (getattr(self, "_oria_requested_scope", None)
                           and oria_direct_oauth.is_workspace(self.context)
@@ -297,6 +316,11 @@ class OriaCoreProviderMixin:
                     except BaseException as exc:
                         sent, thrown = None, exc
                     else:
+                        if self._oria_github_device and out is not request and sent.is_redirect:
+                            # RedirectAwareAuth normally replays a 307/308 POST
+                            # on the same origin, including the refresh token.
+                            await inner.aclose()
+                            raise RuntimeError("GitHub token endpoint redirected. Restart sign-in.")
                         failure = _asm_discovery_failure(sent)
                         if failure:
                             discovery_failures.append(failure)
@@ -407,6 +431,11 @@ class OriaCoreProviderMixin:
             return None
         return stored
 
+    def _check_returned_scope(self, tokens) -> None:
+        requested = getattr(self, "_oria_requested_scope", None)
+        if requested and tokens is not None:
+            oria_direct_oauth.check_granted_scope(self.context.server_url, requested, tokens.scope)
+
     def _oria_core_install_disk_pair(self, tokens) -> bool:
         """Publish a disk pair to the context and re-run issuer binding on it.
 
@@ -414,6 +443,9 @@ class OriaCoreProviderMixin:
         minted by a different issuer): there is nothing left to refresh with,
         and each caller decides what that means for its own flow.
         """
+        self._check_returned_scope(tokens)
+        if self._oria_github_device and not oria_direct_oauth.valid_github_grant(tokens):
+            raise RuntimeError("GitHub invalid_scope. Reconnect GitHub in Oria.")
         self.context.current_tokens = tokens
         self.context.update_token_expiry(tokens)
         enforce_refresh_token_issuer(self.context)
@@ -424,9 +456,25 @@ class OriaCoreProviderMixin:
         check and any refresh see the discovered ``issuer``/``token_endpoint`` instead of SDK guesses),
         then enforce refresh-token issuer binding."""
         await super()._initialize()
+        try:
+            self._check_returned_scope(self.context.current_tokens)
+        except Exception:
+            self.context.clear_tokens()
+            self._initialized = False
+            raise
         storage = self.context.storage
         from tools.mcp_oauth import OriaCoreTokenStorage
-        if getattr(self, "_oria_requested_scope", None) and oria_direct_oauth.is_workspace(self.context):
+        if self._oria_github_device:
+            from tools.mcp_oauth import OAuthNonInteractiveError
+            from tools.mcp_oauth_device import bind_github_issuer, DEVICE_GRANT
+            info, tokens = self.context.client_info, self.context.current_tokens
+            if (not info or info.client_id != self._oria_github_device or info.client_secret
+                    or info.token_endpoint_auth_method != "none" or DEVICE_GRANT not in (info.grant_types or [])
+                    or not oria_direct_oauth.valid_github_grant(tokens)):
+                self._initialized = False
+                raise OAuthNonInteractiveError("Reconnect GitHub in Oria to authorize access.")
+            bind_github_issuer(self.context)
+        elif getattr(self, "_oria_requested_scope", None) and oria_direct_oauth.is_workspace(self.context):
             oria_direct_oauth.bind_workspace_issuer(self.context)
         elif isinstance(storage, OriaCoreTokenStorage) and self.context.oauth_metadata is None:
             meta = storage.load_oauth_metadata()
@@ -435,6 +483,7 @@ class OriaCoreProviderMixin:
         enforce_refresh_token_issuer(self.context)
 
     async def _store_tokens(self, token_response) -> None:
+        self._check_returned_scope(token_response)
         self.context.current_tokens = token_response
         self.context.update_token_expiry(token_response)
         bind_issuer_from_context(self.context)
@@ -504,6 +553,9 @@ class OriaCoreProviderMixin:
                 token_response.refresh_token = prior.refresh_token
             if token_response.scope is None:
                 token_response.scope = prior.scope
+        if self._oria_github_device and not oria_direct_oauth.valid_github_grant(token_response):
+            self.context.clear_tokens()
+            return False
         await self._store_tokens(token_response)
         return True
 
@@ -634,6 +686,9 @@ def prepare_oauth_config(server_name: str, server_url: str, oauth_config: dict |
     from tools import mcp_oauth as mo
     cfg = dict(oauth_config or {})
     oria_direct_oauth.validate_credentials(server_url, cfg)
+    cfg.pop("_oria_github_device", None)
+    if oria_direct_oauth.is_github_device(server_url, cfg):
+        cfg["_oria_github_device"] = cfg["client_id"]
     mo.apply_oauth_provider_defaults(cfg, server_name=server_name, server_url=server_url)
     return cfg, mo.OriaCoreTokenStorage(server_name)
 
@@ -644,6 +699,12 @@ def build_provider_kwargs(cfg: dict, storage: OriaCoreTokenStorage, *, ssh_proxy
     ``ssh_proxy_hint`` lets the redirect handler tailor its remote-session hint to a configured
     proxy ``redirect_uri``. Helpers are looked up on ``tools.mcp_oauth`` so tests can patch them."""
     from tools import mcp_oauth as mo
+    if cfg.get("_oria_github_device"):
+        # Keep the device-only registration and issuer saved by explicit
+        # login. Browser preregistration would overwrite both on reconnect.
+        from tools.mcp_oauth_device import github_client_metadata
+        return {"client_metadata": github_client_metadata(), "storage": storage, "oauth_flow": "device",
+                "github_device_id": cfg["_oria_github_device"]}
     port = mo._configure_callback_port(cfg, storage)
     client_metadata = mo._build_client_metadata(cfg)
     mo._maybe_preregister_client(storage, cfg, client_metadata)

@@ -2319,6 +2319,15 @@ describe('Hermes runtime IPC', () => {
       requestId: 'read-11',
       text: '',
     });
+    const assisted = { sessionId: 's1', kind: 'previewAct', requestId: 'p1', text: '{"ok":true}' };
+    await harness.handlers.get('oria-engine:respond-desktop-read')?.(event, assisted);
+    expect(service.respondDesktopRead).toHaveBeenCalledWith(7, assisted);
+    expect(() =>
+      harness.handlers.get('oria-engine:respond-desktop-read')?.(event, {
+        ...assisted,
+        method: 'preview.act.respond',
+      })
+    ).toThrow(/invalid/i);
     expect(() =>
       harness.handlers.get('oria-engine:respond-desktop-read')?.(event, {
         sessionId: 's1',
@@ -4261,6 +4270,7 @@ describe('Hermes runtime preload', () => {
       'listWebhooks',
       'listWorkspaceFiles',
       'localizeSkillDescriptions',
+      'messagingOnboarding',
       'moveQueuedTurn',
       'onEvent',
       'onProfilesChanged',

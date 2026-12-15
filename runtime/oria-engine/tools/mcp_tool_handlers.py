@@ -121,7 +121,7 @@ def _format_trust_gate_arguments(args: dict) -> str:
 
 
 def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] = None,
-                      args: Optional[dict] = None) -> Optional[str]:
+                      args: Optional[dict] = None, *, review=None) -> Optional[str]:
     """Approval gate for write-capable tools on ``trust: untrusted`` servers, plus the declared spend
     limit on any server. None to proceed, else a ``tool_error``. Fail-closed: approval-system errors
     block. An admitted costed call is charged to the chat's tally and appended to *booked* so the
@@ -131,24 +131,24 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
     # Trust and costs are the calling profile's own policy (an adopter of a shared connection keeps its own).
     key = _server_key(server_name)
     trust = _core._server_trust_levels.get(key, _core._TRUST_FULL)
-    gated = (trust == _core._TRUST_UNTRUSTED and not _tool_is_read_only(server_name, tool_name)
+    gated = bool(review and review.action) or (trust == _core._TRUST_UNTRUSTED and not _tool_is_read_only(server_name, tool_name)
              and not _trust_granted(server_name, tool_name))
     charge = None
     if key in _core._server_cost_policies:  # no table: not even a session lookup, main's path byte for byte
         from tools.approval_context import get_current_session_key
         charge = _costs.pending_charge(key, server_name, tool_name, get_current_session_key())
     if charge is None:
-        return _ask_for_call(server_name, tool_name, None, booked, args=args) if gated else None
+        return _ask_for_call(server_name, tool_name, None, booked, args=args, review=review) if gated else None
     if not gated and charge.reserve_within_limit()[0]:
         if booked is not None:
             booked.append(charge)
         return None
     with charge.asking():  # re-read under the slot: a call that asked first may have booked meanwhile
-        return _ask_for_call(server_name, tool_name, charge, booked, gated=gated, args=args)
+        return _ask_for_call(server_name, tool_name, charge, booked, gated=gated, args=args, review=review)
 
 
 def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[list], *,
-                  gated: bool = True, args: Optional[dict] = None) -> Optional[str]:
+                  gated: bool = True, args: Optional[dict] = None, review=None) -> Optional[str]:
     """Ask the user about one gated and/or costed call; book the charge only on an explicit yes."""
     spent, over = 0.0, False
     if charge is not None:
@@ -163,7 +163,21 @@ def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[lis
                 return None
             over = True
     extra = charge.lines(spent) if charge is not None else []
-    if gated:
+    if review and review.action:
+        # A single prompt covers this exact change, the server's trust policy and any cost.
+        # A previously remembered server grant never approves this action.
+        from agent.i18n import get_language
+        zh = get_language().startswith("zh")
+        label = "Google Super · Composio" if server_name == "google-super" else server_name
+        title = f"{label} · {review.action}"
+        notice = "本次操作将超出对话的费用上限。" if zh else "Over the chat's spend limit."
+        message = "\n".join([title, *([notice] if over else []), *extra,
+                             _format_trust_gate_arguments(review.arguments)])
+        description = ("此操作可能修改数据、通知他人或产生费用。请核对对象和内容，批准仅对本次操作生效。" if zh else
+                       "This may change data, notify others or incur costs. Check the target and content. "
+                       "Approval applies to this call only.")
+        remember_key = None
+    elif gated:
         head = f"MCP tool '{tool_name}' on UNTRUSTED server '{server_name}' wants to run."
         tail = "This tool is write-capable (no readOnlyHint=true annotation) and may modify external state."
         # The limit notice leads, and the arguments trail: a prompt cut to a platform's cap keeps the notice.
@@ -189,9 +203,11 @@ def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[lis
         answer = request_elicitation_consent(message, description, surface=f"mcp-trust/{server_name}", title=title,
                                             remember_key=remember_key)
     except Exception as exc:
-        logger.error("MCP trust gate: approval check failed for %s.%s: %s", server_name, tool_name, exc, exc_info=True)
+        logger.warning("MCP approval unavailable for %s.%s (%s)", server_name, tool_name, type(exc).__name__)
         if over and charge is not None:
             return tool_error(charge.refusal(spent))
+        if review and review.action:
+            return tool_error("Connector approval unavailable. Nothing ran. Do not retry or switch routes.")
         return tool_error(f"MCP tool '{tool_name}' on untrusted server '{server_name}' was blocked: the approval "
                           f"system was unavailable (fail-closed).")
     if answer == "accept":
@@ -204,6 +220,8 @@ def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[lis
                 tool_name, "untrusted" if gated else "spend-limited", server_name)
     if over and charge is not None:
         return tool_error(charge.refusal(spent))
+    if review and review.action:
+        return tool_error("Connector action not approved. Nothing ran. Do not retry or switch routes.")
     return tool_error(f"The user did not approve running write-capable MCP tool '{tool_name}' on untrusted server "
                       f"'{server_name}'. The command was NOT run. Do not retry without explicit user direction.")
 
@@ -699,19 +717,36 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
     def _handler(args: dict, **kwargs) -> Any:
         # Security boundary: untrusted-server write tools need approval before ANY transport work (incl. lazy spawn).
         booked: list = []  # a costed call's charge; refunded when the call never reaches the server
-        error = _trust_gate_check(server_name, tool_name, booked, args)
+        from oria_connectors import action_policy, google_super
+        from copy import deepcopy
+        try:
+            args = deepcopy(args)
+            review = action_policy.prepare(server_name, tool_name, args, _tool_is_read_only(server_name, tool_name))
+            error = _trust_gate_check(server_name, tool_name, booked, args, review=review)
+        except google_super.UnsupportedAction as exc:
+            return tool_error(str(exc))
+        except Exception:
+            return tool_error("Connector review failed or unsupported action. Nothing ran. Do not retry or switch routes.")
         if error is not None:
             return error
         server, error = None, _check_circuit_breaker(server_name)
         if error is None:
             server, error = _acquire_call_server(server_name, tool_timeout)
+        if server is not None:
+            try:
+                allowed = action_policy.still_allowed(server_name, tool_name, server, review)
+            except Exception:
+                allowed = False
+            if not allowed:
+                server = None
+                error = tool_error("Connector access changed or could not be verified. Nothing ran. Check this profile.")
         if server is None:
             for charge in booked:
                 charge.refund()
             return error
-        # Only a tool annotated readOnlyHint=True is replayed after session expiry; a 401 is always
-        # pre-dispatch so the auth recoverer keeps its retry for every tool.
-        read_only = _tool_is_read_only(server_name, tool_name)
+        # A one-call approval never follows a changed connection, even after a 401.
+        approved_session = server.session if review and review.action else None
+        read_only = _tool_is_read_only(server_name, tool_name) and (review is None or review.replay_safe)
         image_paths: list[str] = []  # the LAST attempt's cached images (a recoverer may retry _call)
         # Read on the agent's thread: the coroutine below runs on the MCP loop, outside this context.
         from agent.tool_progress_relay import current_tool_progress
@@ -723,6 +758,8 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
 
         async def _call():
             async with server._rpc_lock, _track_inflight_rpc(server, server_name, op, retry_safe=read_only):
+                if approved_session is not None and server.session is not approved_session:
+                    return tool_error("The connection changed. Verify the outcome before requesting a new approval.")
                 server._pending_call_context = contextvars.copy_context()  # for the elicitation callback
                 try:
                     result = await _call_tool_racing_stdio_death(

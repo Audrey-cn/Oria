@@ -282,7 +282,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from gateway.config import Platform, PlatformConfig
-from gateway.platforms.whatsapp_common import WhatsAppBehaviorMixin
+from gateway.platforms.whatsapp_common import WhatsAppBehaviorMixin, packaged_bridge_node
 from gateway.whatsapp_identity import normalize_whatsapp_mention_jid, to_whatsapp_jid
 from gateway.platforms.base import (
     BasePlatformAdapter, SendResult, SUPPORTED_DOCUMENT_TYPES, cache_image_from_url, cache_audio_from_url,
@@ -326,6 +326,8 @@ def check_whatsapp_requirements() -> bool:
 
     WhatsApp requires a Node.js bridge for most implementations.
     """
+    if packaged_bridge_node():
+        return True
     _node = find_node_executable("node")
     if not _node:
         from pm import lazy_installs_allowed
@@ -681,7 +683,10 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
         """Start (or adopt) the Node.js bridge and wait for it to be ready."""
-        if find_node_executable("node") is None:
+        packaged = packaged_bridge_node()
+        if packaged and Path(self._bridge_script) != Path(__file__).resolve().parents[3] / "scripts" / "whatsapp-bridge" / "bridge.js":
+            packaged = None
+        if not packaged and find_node_executable("node") is None:
             import pm
 
             try:
@@ -766,12 +771,17 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             # Bridge output goes to a log file so QR codes, errors, and reconnection messages survive for troubleshooting.
             self._bridge_log = self._session_path.parent / "bridge.log"
             self._bridge_log_fh = bridge_log_fh = open(self._bridge_log, "a", encoding="utf-8")  # noqa: ASYNC230 -- long-lived log handle handed to the bridge subprocess
-            node = find_node_executable("node")
+            node = packaged or find_node_executable("node")
             if node is None:
                 raise RuntimeError("Node.js is no longer available; run `oria-core pm install`")
+            bridge_env = self._bridge_env()
+            if packaged:
+                bridge_env = {key: value for key, value in bridge_env.items()
+                              if key.upper() not in {"NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE"}}
+                bridge_env["ELECTRON_RUN_AS_NODE"] = "1"
             self._bridge_process = _spawn_bridge_process(
                 [node, str(bridge_path), "--port", str(self._bridge_port), "--session", str(self._session_path),
-                 "--mode", _wenv("WHATSAPP_MODE", "self-chat")], bridge_log_fh, self._bridge_env())
+                 "--mode", _wenv("WHATSAPP_MODE", "self-chat")], bridge_log_fh, bridge_env)
             _write_bridge_pidfile(self._session_path, self._bridge_process.pid, self._bridge_port)
             if not await self._wait_for_bridge():
                 return False

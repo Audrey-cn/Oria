@@ -358,7 +358,7 @@ def test_dashboard_pairing_prepares_npm_before_node_lookup(npm_probe, tmp_path, 
 
 @pytest.mark.platforms("posix")
 def test_lsp_node_server_inherits_pm_runtime_and_preserves_overrides(node_store, tmp_path, monkeypatch):
-    from agent.lsp.servers import ServerContext, find_server_for_file
+    from agent.lsp.servers import ServerContext, servers_for_file
 
     _home, node, _external = node_store
     script = tmp_path / "language-server"
@@ -370,7 +370,9 @@ def test_lsp_node_server_inherits_pm_runtime_and_preserves_overrides(node_store,
         binary_overrides={"typescript": [str(script)]},
         env_overrides={"typescript": {"LSP_FLAG": "project-value"}},
     )
-    server = find_server_for_file(str(tmp_path / "test.ts"))
+    # Other TypeScript servers can take precedence. Exercise the configured Node override.
+    server = next((item for item in servers_for_file(str(tmp_path / "test.ts"))
+                   if item.server_id == "typescript"), None)
     assert server is not None
     spec = server.build_spawn(str(tmp_path), ctx)
     assert spec is not None

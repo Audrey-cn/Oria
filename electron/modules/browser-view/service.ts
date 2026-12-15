@@ -19,6 +19,18 @@ import electron from 'electron';
 import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+import type {
+  BrowserAssistanceResolver,
+  BrowserAssistanceRequest,
+  BrowserAssistanceTarget,
+} from '../../shared/browser-assistance';
+import { assistPage, cancelPageRequest, revokePage } from './assisted-session';
+import {
+  isPrivatePreviewUrl,
+  isSensitivePreviewUrl,
+  READ_DENIED,
+  readPreviewDocument,
+} from './preview-read';
 import { attachBrowserViewNavigationGuards } from './security';
 
 export interface BrowserViewBounds {
@@ -151,6 +163,10 @@ interface BrowserViewRecord {
   viewport: BrowserViewViewport | null;
   clippingContainer: View | null;
   committedRequestedUrl: string | null;
+  readGeneration: number;
+  privateNavigation: boolean;
+  sensitiveNavigation: boolean;
+  wasShown: boolean;
   loadChain: Promise<void>;
   tailRequest: { url: string; promise: Promise<void> } | null;
   queuedLoads: number;
@@ -459,6 +475,7 @@ export function _setWarmPoolMax(n: number): void {
 function closeRecord(record: BrowserViewRecord): void {
   if (record.closed) return;
   record.closed = true;
+  revokePage(record.owner, record.view.webContents);
   void clearElementPicker(record, true).catch(() => undefined);
   record.disposeListeners();
   if (recordsByWebContentsId.get(record.view.webContents.id) === record) {
@@ -574,6 +591,26 @@ function assertRecordActive(record: BrowserViewRecord): void {
     throw new Error('Browser view was closed.');
 }
 
+function invalidatePage(record: BrowserViewRecord) {
+  record.readGeneration++;
+  revokePage(record.owner, record.view.webContents);
+}
+
+function canReadPreview(record: BrowserViewRecord): boolean {
+  const { view, parent, clippingContainer } = record;
+  return Boolean(
+    record.bounds &&
+    !parent.isDestroyed() &&
+    parent.isVisible() &&
+    parent.isFocused() &&
+    !parent.isMinimized() &&
+    parent.contentView.children.includes(clippingContainer ?? view) &&
+    (!clippingContainer ||
+      (clippingContainer.getVisible() && clippingContainer.children.includes(view))) &&
+    view.getVisible()
+  );
+}
+
 function navigationState(record: BrowserViewRecord): BrowserViewNavigationState {
   const wc = record.view.webContents;
   return {
@@ -607,6 +644,7 @@ function applyRecordBounds(record: BrowserViewRecord): void {
     Math.max(top + 1, Math.round((bounds.y + bounds.height) * zoom))
   );
   if (right <= x || bottom <= y) {
+    invalidatePage(record);
     (clippingContainer ?? view).setVisible(false);
     return;
   }
@@ -623,6 +661,7 @@ function applyRecordBounds(record: BrowserViewRecord): void {
   } else view.setBounds(visibleBounds);
   view.setVisible(true);
   clippingContainer?.setVisible(true);
+  record.wasShown = true;
 }
 
 function queueRecordTask(record: BrowserViewRecord, action: () => Promise<void>): Promise<void> {
@@ -1200,9 +1239,22 @@ async function capturePickedElement(record: BrowserViewRecord, bounds: BrowserVi
   }
 }
 
+let assistanceResolver: BrowserAssistanceResolver | undefined;
+
 export const browserViewService = {
+  setAssistanceResolver(resolve: BrowserAssistanceResolver) {
+    assistanceResolver = resolve;
+  },
+
+  revokeSessionAssistance(sessionId: string) {
+    for (const record of views.values()) {
+      if (record.scopeId.startsWith(`oria-core-preview:${sessionId}:`)) invalidatePage(record);
+    }
+  },
+
   shutdown(): void {
     if (shuttingDown) return;
+    assistanceResolver = undefined;
     shuttingDown = true;
     stopBrowserThemeUpdates?.();
     for (const record of [...views.values()]) closeRecord(record);
@@ -1250,6 +1302,10 @@ export const browserViewService = {
       viewport: null,
       clippingContainer: null,
       committedRequestedUrl: null,
+      readGeneration: 0,
+      privateNavigation: false,
+      sensitiveNavigation: false,
+      wasShown: false,
       loadChain: Promise.resolve(),
       tailRequest: null,
       queuedLoads: 0,
@@ -1321,8 +1377,13 @@ export const browserViewService = {
       if (active()) view.webContents.setZoomFactor(record.zoomFactor);
     };
     let resetHistory = true;
+    let privateRedirectChain = false;
+    let sensitiveRedirectChain = false;
     const emitUrl = (_event: unknown, nextUrl: string) => {
       if (!active()) return;
+      invalidatePage(record);
+      record.privateNavigation ||= isPrivatePreviewUrl(nextUrl);
+      record.sensitiveNavigation ||= isSensitivePreviewUrl(nextUrl);
       if (resetHistory) {
         view.webContents.navigationHistory.clear();
         resetHistory = false;
@@ -1334,6 +1395,12 @@ export const browserViewService = {
     };
     const emitMainFrameUrl = (event: unknown, nextUrl: string) => {
       if (!active()) return;
+      // Only a new committed document clears previous protection. A cancelled
+      // load leaves the original (potentially sensitive) document in place.
+      record.sensitiveNavigation = sensitiveRedirectChain;
+      sensitiveRedirectChain = false;
+      record.privateNavigation = privateRedirectChain;
+      privateRedirectChain = false;
       record.title = '';
       record.faviconUrl = undefined;
       emitUrl(event, nextUrl);
@@ -1346,13 +1413,38 @@ export const browserViewService = {
     };
     const onNavigationStart = (
       details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
-      _url: string,
+      url: string,
+      isSameDocument: boolean,
+      isMainFrame: boolean
+    ) => {
+      if (!(details.isMainFrame ?? isMainFrame)) return;
+      invalidatePage(record);
+      // Retain protection across redirects and history.replaceState, including
+      // OAuth callbacks that erase credentials from the address bar.
+      const sensitive = isPrivatePreviewUrl(details.url ?? url);
+      const accountTransition = isSensitivePreviewUrl(details.url ?? url);
+      if (!(details.isSameDocument ?? isSameDocument)) {
+        privateRedirectChain = sensitive;
+        sensitiveRedirectChain = accountTransition;
+      }
+      record.sensitiveNavigation ||= accountTransition;
+      record.privateNavigation ||= sensitive;
+      cancelPicker();
+    };
+    const onRedirect = (
+      details: Electron.Event<Electron.WebContentsDidRedirectNavigationEventParams>,
+      url: string,
       _isSameDocument: boolean,
       isMainFrame: boolean
     ) => {
-      if (details.isMainFrame ?? isMainFrame) cancelPicker();
+      if (!(details.isMainFrame ?? isMainFrame)) return;
+      sensitiveRedirectChain ||= isSensitivePreviewUrl(details.url ?? url);
+      record.sensitiveNavigation ||= sensitiveRedirectChain;
+      privateRedirectChain ||= isPrivatePreviewUrl(details.url ?? url);
+      record.privateNavigation ||= privateRedirectChain;
     };
     view.webContents.on('did-start-navigation', onNavigationStart);
+    view.webContents.on('did-redirect-navigation', onRedirect);
     view.webContents.on('render-process-gone', cancelPicker);
     view.webContents.on('did-navigate', emitMainFrameUrl);
     view.webContents.on('did-navigate-in-page', emitInPageUrl);
@@ -1397,6 +1489,7 @@ export const browserViewService = {
     view.webContents.on('destroyed', nativeDestroyed);
     record.disposeListeners = () => {
       view.webContents.off('did-start-navigation', onNavigationStart);
+      view.webContents.off('did-redirect-navigation', onRedirect);
       view.webContents.off('render-process-gone', cancelPicker);
       view.webContents.off('did-navigate', emitMainFrameUrl);
       view.webContents.off('did-navigate-in-page', emitInPageUrl);
@@ -1458,6 +1551,10 @@ export const browserViewService = {
       const url = URL.parse(origin ?? contents.getURL());
       if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
         return { ok: false, error: 'An HTTP or HTTPS origin is required.' };
+      }
+      // Signing out or clearing this shared partition invalidates other partners' controls too.
+      for (const other of views.values()) {
+        if (other.view.webContents.session === contents.session) invalidatePage(other);
       }
       await contents.session.clearStorageData({ origin: url.origin });
       return { ok: true, origin: url.origin };
@@ -1548,6 +1645,7 @@ export const browserViewService = {
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
       // Keep the native page viewport stable beneath annotation snapshots and
       // temporary overlays; shrinking it would reflow the hit-test target.
+      invalidatePage(record);
       (record.clippingContainer ?? record.view).setVisible(false);
       record.bounds = null;
       return;
@@ -1571,35 +1669,96 @@ export const browserViewService = {
     applyRecordBounds(record);
   },
 
+  async assist(owner: WebContents, request: BrowserAssistanceRequest): Promise<string> {
+    const record = requireRecord(owner, request.scopeId);
+    const generation = record.readGeneration;
+    const contents = record.view.webContents;
+    const resolver = assistanceResolver;
+    const authority = await resolver?.(owner.id, request);
+    if (!authority) throw new Error('Browser assistance request unavailable.');
+    return assistPage(
+      {
+        identity: authority.identity,
+        owner,
+        parent: record.parent,
+        contents,
+        generation,
+        current: () =>
+          assistanceResolver === resolver &&
+          authority.isCurrent() &&
+          recordFor(owner, request.scopeId) === record &&
+          record.owner === owner &&
+          record.parent.webContents === owner &&
+          !!record.committedRequestedUrl &&
+          record.readGeneration === generation &&
+          !record.sensitiveNavigation &&
+          !record.queuedLoads &&
+          !contents.isLoadingMainFrame() &&
+          canReadPreview(record) &&
+          ![...views.values()].some(
+            (other) => other !== record && other.owner === owner && canReadPreview(other)
+          ),
+      },
+      request
+    );
+  },
+
+  cancelAssist(owner: WebContents, request: BrowserAssistanceTarget) {
+    cancelPageRequest(owner, request, recordFor(owner, request.scopeId)?.view.webContents);
+  },
+
   async read(
     owner: WebContents,
     scopeId: string,
-    options: { start?: number; count?: number } = {}
+    options: { start?: number; count?: number; manualCopy?: true } = {}
   ): Promise<BrowserViewReadResult | null> {
     const record = recordFor(owner, scopeId);
     if (!record || !record.committedRequestedUrl) return null;
-    let page: { url?: unknown; title?: unknown; text?: unknown };
+    const requestedUrl = record.committedRequestedUrl;
+    const generation = record.readGeneration;
+    const manual = options.manualCopy === true;
+    const contents = record.view.webContents;
+    let currentUrl: string;
+    let page: { title: string; text: string };
     try {
-      page = await record.view.webContents.executeJavaScript(`(() => ({
-  url: location.href,
-  title: document.title || '',
-  text: document.body?.innerText || ''
-}))()`);
+      currentUrl = contents.getURL();
+      if (!manual) {
+        if (
+          record.privateNavigation ||
+          isPrivatePreviewUrl(requestedUrl) ||
+          isPrivatePreviewUrl(currentUrl)
+        )
+          throw new Error(READ_DENIED);
+        // Initial bounds arrive one animation frame after loadURL resolves.
+        if (!record.wasShown && !record.bounds) return null;
+        if (!canReadPreview(record)) throw new Error(READ_DENIED);
+      }
+      if (record.queuedLoads || contents.isLoadingMainFrame()) return null;
+      page = await readPreviewDocument(contents, currentUrl, manual);
+      if (
+        recordFor(owner, scopeId) !== record ||
+        generation !== record.readGeneration ||
+        record.committedRequestedUrl !== requestedUrl ||
+        record.queuedLoads ||
+        contents.isLoadingMainFrame() ||
+        contents.getURL() !== currentUrl ||
+        (!manual && (record.privateNavigation || !canReadPreview(record)))
+      )
+        throw new Error(READ_DENIED);
     } catch {
-      page = { url: record.view.webContents.getURL(), title: '', text: '' };
+      throw new Error(READ_DENIED);
     }
-    const currentUrl = record.view.webContents.getURL();
-    const text = typeof page.text === 'string' ? page.text : '';
+    const { text } = page;
     const start = Math.max(0, Math.floor(Number.isFinite(options.start) ? options.start! : 0));
     const requestedCount = Math.floor(Number.isFinite(options.count) ? options.count! : 24_000);
     const count = Math.min(24_000, Math.max(1, requestedCount));
     const end = Math.min(text.length, start + count);
     return {
       kind: 'url',
-      requested_url: record.committedRequestedUrl,
+      requested_url: requestedUrl,
       current_url: currentUrl,
-      url: typeof page.url === 'string' ? page.url : currentUrl,
-      title: typeof page.title === 'string' ? page.title : '',
+      url: currentUrl,
+      title: page.title,
       text: text.slice(start, end),
       start,
       end,

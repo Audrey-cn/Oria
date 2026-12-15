@@ -50,6 +50,7 @@ import {
 } from './json-rpc-client';
 import { nodeOriaCoreProcessFactory, type OriaCoreProcessFactory } from './process-factory';
 import { resolveOriaCoreCuaDriverCommand, sanitizeOriaCorePythonEnvironment } from './python-env';
+import { resolveDesktopClientIds } from './desktop-oauth-clients';
 import { OriaCoreMessagingSdkManager } from './messaging-sdk';
 import type { OriaCoreGatewayEvent, OriaCoreRpcMethod } from './protocol';
 import { decideRestart } from './restart-policy';
@@ -288,6 +289,7 @@ export class OriaCoreRuntimeSupervisor {
   private readonly readinessTimeoutMs: number;
   private readonly requestTimeoutMs: number;
   private readonly environment: NodeJS.ProcessEnv;
+  private readonly desktopClientIds: NodeJS.ProcessEnv;
   private readonly useStandardGateway: boolean;
   private readonly forensicsPath: string;
   private readonly stableMs: number;
@@ -445,6 +447,7 @@ export class OriaCoreRuntimeSupervisor {
       /** Hang fuse for ordinary RPCs, independent of startup readiness. */
       requestTimeoutMs?: number;
       environment?: NodeJS.ProcessEnv;
+      isPackaged?: boolean;
       /** Test hook overriding the restart ladder (window/count/backoff). */
       restartPolicy?: { maxRestarts?: number; windowMs?: number; backoffMs?: number[] };
       /** Test hook overriding the stable-ready window that resets the ladder. */
@@ -465,10 +468,9 @@ export class OriaCoreRuntimeSupervisor {
     ) {
       throw new Error('requestTimeoutMs must be a positive supported timer delay');
     }
-    const environment = sanitizeOriaCorePythonEnvironment(
-      input.environment ?? process.env,
-      input.instance
-    );
+    const source = input.environment ?? process.env;
+    this.desktopClientIds = resolveDesktopClientIds(source, input.isPackaged ?? false);
+    const environment = sanitizeOriaCorePythonEnvironment(source, input.instance);
     this.environment = environment;
     this.useStandardGateway = usesStandardOriaCoreGateway(environment);
     this.readinessTimeoutMs =
@@ -1140,6 +1142,7 @@ export class OriaCoreRuntimeSupervisor {
         cwd: paths.workingDirectory,
         env: {
           ...sanitizeOriaCorePythonEnvironment(this.environment, this.input.instance),
+          ...this.desktopClientIds,
           ...(driverCommand !== undefined ? { ORIA_CORE_CUA_DRIVER_CMD: driverCommand } : {}),
           ORIA_CORE_PYTHON_SRC_ROOT: paths.sourceRoot,
           NEW_CC_ORIA_CORE_STARTUP_TIMING: '1',

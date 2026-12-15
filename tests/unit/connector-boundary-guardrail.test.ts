@@ -77,6 +77,9 @@ print(json.dumps({
         );
         for (const hint of result.hints) {
           expect(hint).toContain('Connector-First');
+          expect(hint).toContain('websiteAvailable');
+          expect(hint).toContain('Partners share browser sign-in, not connector grants');
+          expect(hint).toContain('refusal or uncertain outcome');
           expect(hint).toContain('authorized Oria Connector or MCP tool');
           expect(hint).toMatch(/missing.*disabled.*authorization failure.*stop.*immediately/);
           expect(hint).toContain('Settings → Skills & plugins');

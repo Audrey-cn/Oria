@@ -109,6 +109,23 @@ def _(rid, params: dict, _exact_profile=_exact_profile) -> dict:
         return _err(rid, 5016, "Could not list messaging platforms")
 
 
+@method("messaging.onboarding")
+def _(rid, params: dict, _profile_from=_profile_from) -> dict:
+    from oria_core_cli.config_backend import ConfigBackendUnavailable
+
+    try:
+        profile = _profile_from(
+            params, "messaging.onboarding", {"profile", "platform", "key", "action"}
+        )
+        from tui_gateway.messaging_onboarding import onboarding
+
+        return _ok(
+            rid, onboarding(profile, params["platform"], params["key"], params["action"])
+        )
+    except (Exception, ConfigBackendUnavailable):
+        return _err(rid, 5016, "Could not complete channel setup")
+
+
 @method("messaging.platforms.update")
 def _(rid, params: dict, _update_params=_update_params) -> dict:
     try:

@@ -27,6 +27,8 @@ const harness = vi.hoisted(() => ({
     getUrl: vi.fn(() => null),
     setBounds: vi.fn(),
     read: vi.fn(async () => null),
+    assist: vi.fn(async () => 'ok'),
+    cancelAssist: vi.fn(),
     setInteractive: vi.fn(() => true),
     hitTest: vi.fn(async () => null),
   },
@@ -54,6 +56,43 @@ describe('Browser view IPC', () => {
     harness.handlers.clear();
     harness.windows.clear();
     vi.clearAllMocks();
+  });
+
+  it('accepts only scoped assisted actions and never accepts a supplied approval or selector', async () => {
+    const { registerBrowserViewIpc } = await import('@electron/modules/browser-view/ipc');
+    registerBrowserViewIpc();
+    const renderer = event(5);
+    const handle = harness.handlers.get('browser-view:assist')!;
+    const cancel = harness.handlers.get('browser-view:cancel-assist')!;
+    const target = { scopeId: 'oria-core-preview:s1:t', sessionId: 's1', requestId: 'r' };
+    const base = { ...target, expectedUrl: 'https://mail.google.com/' };
+    const ref = '4d593d96-8d41-4e48-ae7f-96a724e23834.1';
+    for (const operation of [
+      { action: 'inspect_page', approved: true },
+      { action: 'inspect_page', manualCopy: true },
+      { action: 'submit_form', ref, text: 'bad' },
+      { action: 'fill_draft', ref, text: 'x', submit: true },
+      { action: 'fill_draft', ref, text: 'x'.repeat(2001) },
+      { action: 'fill_draft', ref, text: 'A\u202eB' },
+      { action: 'fill_draft', ref: '#field', text: 'unsafe' },
+      { action: 'click', selector: 'form' },
+      { action: 'evaluate', code: 'anything' },
+      { action: 'submit_form', ref: '1' },
+    ])
+      expect(await handle(renderer, { ...base, operation })).toEqual({ ok: false });
+    expect(harness.service.assist).not.toHaveBeenCalled();
+    for (const operation of [
+      { action: 'inspect_page' },
+      { action: 'fill_draft', ref, text: 'Draft' },
+      { action: 'submit_form', ref },
+    ]) {
+      const input = { ...base, operation };
+      expect(await handle(renderer, input)).toEqual({ ok: true, value: 'ok' });
+      expect(harness.service.assist).toHaveBeenLastCalledWith(renderer.sender, input);
+    }
+    expect(await cancel(renderer, { ...target, ownerId: 999 })).toEqual({ ok: false });
+    expect(await cancel(renderer, target)).toEqual({ ok: true });
+    expect(harness.service.cancelAssist).toHaveBeenCalledWith(renderer.sender, target);
   });
 
   it('sets audio only for the requested owner and validates the mute value', async () => {
@@ -147,6 +186,15 @@ describe('Browser view IPC', () => {
     expect(harness.service.read).toHaveBeenCalledWith(renderer.sender, 'scope', {
       start: 0,
       count: 24_000,
+    });
+    const read = harness.handlers.get('browser-view:read')!;
+    await expect(read(renderer, { scopeId: 'scope', manualCopy: 'true' })).resolves.toMatchObject({
+      ok: false,
+    });
+    await read(renderer, { scopeId: 'scope', manualCopy: true, start: 123 });
+    expect(harness.service.read).toHaveBeenLastCalledWith(renderer.sender, 'scope', {
+      manualCopy: true,
+      start: 123,
     });
 
     await expect(

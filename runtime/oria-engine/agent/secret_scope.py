@@ -20,6 +20,7 @@ from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Callable, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from oria_core_constants import DESKTOP_OAUTH_CLIENT_KEYS
 
 # Process-global (describes the deployment mode, not a per-task value): set once
 # at gateway startup when gateway.multiplex_profiles is true.
@@ -225,7 +226,7 @@ _GLOBAL_ENV_PREFIXES = (
 
 def _is_global_env(name: str) -> bool:
     """True for genuinely process-global (non-profile-secret) env vars."""
-    return name in _GLOBAL_ENV_EXACT or name.startswith(_GLOBAL_ENV_PREFIXES)
+    return name in _GLOBAL_ENV_EXACT or name.startswith(_GLOBAL_ENV_PREFIXES) or name.upper() in DESKTOP_OAUTH_CLIENT_KEYS
 
 
 def _environ_or(name: str, default: Optional[str]) -> Optional[str]:
@@ -374,7 +375,7 @@ def _parse_env_text(text: str) -> dict[str, str]:
             line = line[len("export "):].lstrip()
         key, sep, value = line.partition("=")
         key = key.strip()
-        if sep and key:
+        if sep and key and key.upper() not in DESKTOP_OAUTH_CLIENT_KEYS:
             secrets[key] = _parse_env_value(_strip_inline_comment(value))
     return secrets
 

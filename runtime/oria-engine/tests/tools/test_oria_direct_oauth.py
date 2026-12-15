@@ -28,6 +28,7 @@ GOOGLE = {
 }
 GOOGLE_ID = "GOOGLE_WORKSPACE_MCP_CLIENT_ID"
 GOOGLE_SECRET = "GOOGLE_WORKSPACE_MCP_CLIENT_SECRET"
+PUBLIC_ID = ("1234567890-testclient." + "apps.googleusercontent.com")
 OAUTH_CLIENT = {GOOGLE_ID: "fixture-id", GOOGLE_SECRET: "fixture-secret"}
 
 
@@ -35,6 +36,7 @@ OAUTH_CLIENT = {GOOGLE_ID: "fixture-id", GOOGLE_SECRET: "fixture-secret"}
 def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
     monkeypatch.delenv("ORIA_CORE_OPTIONAL_MCPS", raising=False)
+    monkeypatch.delenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", raising=False)
     mcp_oauth_manager.reset_manager_for_tests()
     yield
     mcp_oauth_manager.reset_manager_for_tests()
@@ -96,12 +98,24 @@ def test_missing_profile_does_not_reuse_process_or_cached_client(tmp_path, monke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", [*GOOGLE, "x", "github"])
-async def test_native_pkce_scope_exchange_and_reconnect(name, tmp_path):
+@pytest.mark.parametrize(("name", "desktop"), [
+    *((name, False) for name in [*GOOGLE, "x", "github"]),
+    *((name, True) for name in [*GOOGLE, "x"]),
+])
+async def test_native_pkce_scope_exchange_and_reconnect(name, desktop, tmp_path, monkeypatch):
     from mcp.shared.auth import AuthorizationCodeResult
 
     httpx = sdk_httpx()
-    cfg = _config(name, tmp_path)
+    client_id = PUBLIC_ID if desktop else "fixture-id"
+    if desktop and name == "x":
+        client_id = "fixturePublicXClientId"
+        monkeypatch.setenv("ORIA_X_DESKTOP_CLIENT_ID", client_id)
+        cfg = mcp_catalog.desktop_http_login(mcp_catalog.get_entry(name))
+    elif desktop:
+        monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", PUBLIC_ID)
+        cfg = mcp_catalog.google_desktop_config(mcp_catalog.get_entry(name))
+    else:
+        cfg = _config(name, tmp_path)
     server = cfg["url"]
     if name in GOOGLE:
         product, suffixes, tool = GOOGLE[name]
@@ -133,7 +147,7 @@ async def test_native_pkce_scope_exchange_and_reconnect(name, tmp_path):
         params = parse_qs(urlsplit(url).query)
         assert params["scope"] == [scope]
         assert params["redirect_uri"] == ["http://127.0.0.1:27891/callback"]
-        assert params["client_id"] == ["fixture-id"] and "fixture-secret" not in url
+        assert params["client_id"] == [client_id] and "fixture-secret" not in url
         assert params["code_challenge_method"] == ["S256"]
         if name in GOOGLE:
             assert params["access_type"] == ["offline"] and params["prompt"] == ["consent"]
@@ -158,8 +172,8 @@ async def test_native_pkce_scope_exchange_and_reconnect(name, tmp_path):
         assert url == endpoint
         assert request.method == "POST" and "authorization" not in request.headers
         params = parse_qs(request.content.decode())
-        assert params["client_id"] == ["fixture-id"]
-        if name == "x":
+        assert params["client_id"] == [client_id]
+        if desktop or name == "x":
             assert "client_secret" not in params
         else:
             assert params["client_secret"] == ["fixture-secret"]
@@ -267,3 +281,110 @@ async def test_invalid_state_aborts_workspace_login_and_unlocks_next_attempt(tmp
         with pytest.raises(OAuthFlowError, match="State parameter mismatch"):
             await asyncio.wait_for(flow.__anext__(), timeout=2)
         assert not provider.context.storage.has_cached_tokens()
+
+def test_desktop_sign_in_explicit_and_scoped_to_bundled_google_services(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from oria_core_cli.web_server import _SESSION_TOKEN, app
+
+    def install(name, **kwargs):
+        return client.post("/api/mcp/catalog/install", json={"name": name, "browser_sign_in": True, **kwargs})
+
+    def available():
+        rows = client.get("/api/mcp/catalog").json()["entries"]
+        return {e["name"] for e in rows if e.get("browser_sign_in") == "google"}
+
+    monkeypatch.setattr(mcp_catalog, "_probe_tools", lambda *_: pytest.fail("unexpected external probe"))
+    with TestClient(app, headers={"X-Oria-Core-Session-Token": _SESSION_TOKEN}) as client:
+        assert not available()
+        assert install("gmail").status_code == 400
+        monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", "fake.invalid.example")
+        assert not available()
+        monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", PUBLIC_ID)
+        assert available() == set(GOOGLE)
+        assert install("gmail", env=OAUTH_CLIENT).status_code == 400
+        assert install("gmail?bad").status_code >= 400
+        assert install("gmail", enable=False).status_code == 400
+        assert install("google-docs", profile="missing").status_code >= 400
+        for name in GOOGLE:
+            response = install(name)
+            assert response.status_code == 200, response.text
+            assert install(name).status_code == 409
+            assert install(name, browser_sign_in=False, env=OAUTH_CLIENT).status_code == 409
+        assert not available()
+    raw = (tmp_path / "config.yaml").read_text()
+    assert "client_secret" not in raw and GOOGLE_SECRET not in raw
+    assert raw.count(PUBLIC_ID) == len(GOOGLE)
+    assert "fixture-" not in raw
+    assert not (tmp_path / ".env").exists() or "GOOGLE_WORKSPACE" not in (tmp_path / ".env").read_text()
+
+
+def test_desktop_sign_in_rejects_wrong_endpoint_scope_or_custom_manifest(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", PUBLIC_ID)
+    entry = mcp_catalog.get_entry("gmail")
+    assert mcp_catalog.google_desktop_config(entry)
+    assert not mcp_catalog.google_desktop_config(replace(entry, name="github"))
+    assert not mcp_catalog.google_desktop_config(replace(entry, transport=replace(entry.transport, url="https://example.org")))
+    assert not mcp_catalog.google_desktop_config(replace(entry, auth=replace(entry.auth, scopes=["write"])))
+    assert not mcp_catalog.google_desktop_config(replace(entry, manifest_path=None))
+    manifest = tmp_path / "gmail" / "manifest.yaml"
+    manifest.parent.mkdir()
+    manifest.write_bytes(entry.manifest_path.read_bytes())
+    monkeypatch.setenv("ORIA_CORE_OPTIONAL_MCPS", str(tmp_path))
+    assert mcp_catalog._catalog_root() == tmp_path
+    assert not mcp_catalog.google_desktop_config(replace(entry, manifest_path=manifest))
+
+
+@pytest.mark.parametrize("key", ["ORIA_GOOGLE_DESKTOP_CLIENT_ID", "ORIA_MICROSOFT_DESKTOP_CLIENT_ID",
+                                  "ORIA_X_DESKTOP_CLIENT_ID", "ORIA_GITHUB_DESKTOP_CLIENT_ID"])
+def test_profile_files_and_secrets_cannot_supply_desktop_registration(tmp_path, monkeypatch, key):
+    import os
+
+    from agent.secret_scope import build_profile_secret_scope
+    from oria_core_cli.config import validate_env_var_name_for_write
+    from oria_core_cli.env_loader import _load_dotenv_with_fallback, _publish_staged_env
+
+    with pytest.raises(ValueError, match="denylist"):
+        validate_env_var_name_for_write(key)
+    path = tmp_path / ".env"
+    path.write_text(f"{key}=from-profile\nNORMAL_TEST_SETTING=ok\n")
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("NORMAL_TEST_SETTING", "before")
+    _load_dotenv_with_fallback(path, override=True)
+    assert key not in os.environ
+    assert key not in build_profile_secret_scope(tmp_path)
+    assert os.environ["NORMAL_TEST_SETTING"] == "ok"
+    monkeypatch.setenv(key, "from-package")
+    _load_dotenv_with_fallback(path, override=True)
+    _publish_staged_env({key: "from-source"}, dict(os.environ))
+    assert os.environ[key] == "from-package"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["feishu", "x"])
+async def test_excess_returned_grant_cannot_replace_saved_or_live_tokens(name, tmp_path, monkeypatch):
+    from mcp.client.auth.oauth2 import OAuthTokenError
+    from mcp.shared.auth import OAuthToken
+
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    monkeypatch.setenv("ORIA_X_DESKTOP_CLIENT_ID", "PublicXClientExample")
+    entry = mcp_catalog.get_entry(name)
+    config = mcp_catalog.desktop_http_login(entry) if name == "x" else mcp_catalog.card_install_config(entry)
+    mcp_oauth_manager.reset_manager_for_tests()
+    try:
+        with mcp_oauth.force_interactive_oauth():
+            provider = mcp_oauth_manager.get_manager().get_or_build_provider(name, config["url"], config["oauth"])
+        scope = " ".join(reversed(entry.auth.scopes))
+        saved = OAuthToken(access_token="old", refresh_token="old-refresh", token_type="Bearer", scope=scope)
+        await provider._store_tokens(saved)
+        for handler in (provider._handle_token_response, provider._handle_refresh_response):
+            response = sdk_httpx().Response(200, json={
+                "access_token": "new", "scope": scope + " write", "token_type": "Bearer",
+            })
+            with pytest.raises(OAuthTokenError, match="Additional permissions"):
+                await handler(response)
+            assert provider.context.current_tokens.access_token == "old"
+            assert (await provider.context.storage.get_tokens()).access_token == "old"
+    finally:
+        mcp_oauth_manager.reset_manager_for_tests()

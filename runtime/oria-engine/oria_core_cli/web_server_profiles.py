@@ -8,7 +8,7 @@ import os
 import re
 import sys
 import threading
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from fastapi import HTTPException
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -207,8 +207,11 @@ def _write_profile_mcp_servers(profile_dir: Path, servers: list[MCPServerCreate]
     """
     from oria_core_cli.config import load_config, save_config
     from oria_core_cli.mcp_config import _save_bearer_auth_token
+    from oria_core_cli.mcp_stdio_credentials import stage_stdio_credentials
+    from oria_core_provider_reference import provider_reference_fence
     written = 0
-    with _oria_core_home_scope(profile_dir):
+    with (_oria_core_home_scope(profile_dir), _config_profile_scope(None),
+          provider_reference_fence(profile_dir), ExitStack() as rollback):
         cfg = load_config()
         mcp = cfg.setdefault("mcp_servers", {})
         for server in servers:
@@ -218,12 +221,17 @@ def _write_profile_mcp_servers(profile_dir: Path, servers: list[MCPServerCreate]
                 display_name = (server.name or "").strip() or "<unnamed>"
                 _log.warning("Profile-create: skipping MCP server '%s': %s", display_name, exc)
                 continue
+            if name in mcp:
+                _log.warning("Profile-create: skipping duplicate MCP server '%s'", name)
+                continue
+            stage_stdio_credentials(rollback, name, entry, server.env)
             if bearer_token is not None:
-                entry["headers"] = _save_bearer_auth_token(name, bearer_token)
+                entry["headers"] = _save_bearer_auth_token(name, bearer_token, rollback=rollback)
             mcp[name] = entry
             written += 1
         if written:
             save_config(cfg)
+            rollback.pop_all()
         elif not mcp:
             # Don't leave the stray empty key we just created in the new profile's config.
             cfg.pop("mcp_servers", None)

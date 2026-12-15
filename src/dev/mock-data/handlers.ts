@@ -4029,6 +4029,8 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
         return { ok: true, state: publish(scopeId, preview) };
       };
       return {
+        assist: async () => ({ ok: false }),
+        cancelAssist: async () => ({ ok: false }),
         open: async ({ scopeId, url }: Scope & { url: string }) => {
           const prior = previews.get(scopeId);
           if (prior) return prior.requestedUrl === url ? { ok: true } : navigate({ scopeId, url });

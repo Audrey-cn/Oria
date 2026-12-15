@@ -412,7 +412,10 @@ describe('Wave R6 native browser toolbar', () => {
     click('Share');
     click('Copy page text');
     expect(await screen.findByText('Page text copied')).toBeInTheDocument();
-    expect(view.read.mock.calls).toEqual([[{ scopeId }], [{ scopeId, start: 5 }]]);
+    expect(view.read.mock.calls).toEqual([
+      [{ scopeId, manualCopy: true }],
+      [{ scopeId, start: 5, manualCopy: true }],
+    ]);
     expect(writeText).toHaveBeenLastCalledWith('Page content');
     click('Share');
     click('Open in system browser');

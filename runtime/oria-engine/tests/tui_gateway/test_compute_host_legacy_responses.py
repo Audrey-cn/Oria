@@ -75,7 +75,10 @@ def _child(pipe):
 
 
 @pytest.fixture
-def relay(monkeypatch):
+def relay(monkeypatch, tmp_path):
+    # The spawned relay uses relative profile homes. Never create its test
+    # databases in the packaged engine source or the user's working directory.
+    monkeypatch.chdir(tmp_path)
     context = multiprocessing.get_context('fork')
     parent, child = context.Pipe()
     process = context.Process(target=_child, args=(child,))
@@ -128,7 +131,7 @@ def relay(monkeypatch):
 
 @pytest.mark.platforms('linux')
 @pytest.mark.parametrize(('method', 'key'), [('clarify', 'answer'), ('secret', 'value'), ('sudo', 'password'),
-                                          ('terminal.read', 'text'), ('preview.read', 'text'), ('window.read', 'text')])
+                                          ('terminal.read', 'text'), ('preview.read', 'text'), ('preview.act', 'text'), ('window.read', 'text')])
 def test_legacy_answer_reaches_child_and_late_answer_expires(relay, method, key):
     assert relay.pid != os.getpid()
     relay.send({'type': 'start', 'event': method + '.request'})

@@ -465,6 +465,7 @@ export function CompanionDeviceModal({
     keepOpen: boolean;
     hostKey: SshHostKeyPromptInfo;
   } | null>(null);
+  const [hostKeyChanged, setHostKeyChanged] = useState<string | null>(null);
   const [trustingKey, setTrustingKey] = useState(false);
   const [trustFailed, setTrustFailed] = useState(false);
   /** False when the host's key is unknown: the fingerprint prompt then blocks the bind. */
@@ -485,6 +486,7 @@ export function CompanionDeviceModal({
       });
       if (!result.ok && result.errorClass === 'host-key-unknown' && result.hostKey) {
         setTrustFailed(false);
+        setHostKeyChanged(null);
         setHostKeyGate({
           input,
           password: transientPassword,
@@ -493,14 +495,25 @@ export function CompanionDeviceModal({
         });
         return false;
       }
+      if (!result.ok && result.errorClass === 'host-key-changed') {
+        setHostKeyChanged(input.sshHost);
+        return false;
+      }
     } catch {
       // Other probe failures (auth, reachability) are reported by the connect flow itself.
     }
     return true;
   }
-  async function save(input: BotSshConfigInput, transientPassword: string, keepOpen = false) {
-    if (!(await hostKeyAllowsBinding(input, transientPassword, keepOpen))) return;
-    if (await env.save(input, routing)) onSaved(input, transientPassword, keepOpen);
+  function save(input: BotSshConfigInput, transientPassword: string, keepOpen = false) {
+    const commit = async () => {
+      if (await env.save(input, routing)) onSaved(input, transientPassword, keepOpen);
+    };
+    // No probe available (older shell, SSH disabled in tests): bind exactly as before, with no
+    // extra await between the click and env.save.
+    if (!window.electronAPI?.ssh?.test || !input.sshHost) return commit();
+    return hostKeyAllowsBinding(input, transientPassword, keepOpen).then((allowed) =>
+      allowed ? commit() : undefined
+    );
   }
   async function trustGate() {
     const trust = window.electronAPI?.ssh?.trustHostKey;
@@ -647,6 +660,16 @@ export function CompanionDeviceModal({
   return (
     <BotGlassModal title={title} onClose={onClose} busy={env.saving} className="bot-env-modal">
       <FeatureFirstUseHint featureId="remote-ssh" language={zh ? 'zh' : 'en'} />
+      {hostKeyChanged && (
+        <p
+          role="alert"
+          className="mt-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
+        >
+          {zh
+            ? `${hostKeyChanged} 的主机密钥与已记录的不一致，主机可能被替换或遭拦截，已拒绝绑定。请通过可信渠道核实后再处理。`
+            : `The host key of ${hostKeyChanged} differs from the recorded one. It may have been replaced or intercepted, so binding was refused. Verify it through a trusted channel first.`}
+        </p>
+      )}
       {hostKeyGate && (
         <SshHostKeyPrompt
           zh={zh}

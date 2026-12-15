@@ -20,7 +20,9 @@ const p5Keys = Object.keys(en).filter((key) =>
 // Line P added the size-cap failure copy the same way (2026-11-15 decision:
 // only zh and en are product UI languages; the seven partial packs are kept in
 // the repo but are neither exposed nor completed).
+// SSH host-key trust (S1) follows the same zh/en-only rule.
 const EN_ZH_ONLY_KEYS = new Set([
+  'settings.ssh.host-key-unknown',
   'settings.oriaCoreInit.progress',
   'settings.oriaCoreInit.cancel',
   'settings.oriaCoreInit.cancelSuccess',

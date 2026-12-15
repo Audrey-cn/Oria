@@ -80,7 +80,27 @@ eight-second deadline, collects up to 64 KiB of combined output, and reports the
 reached. The app does not retry commands automatically. A disconnect before acknowledgement leaves
 the result unconfirmed.
 
+## Where SSH is used (one host model)
+
+- **This registry** (`ssh-connections.json`, plus `~/.ssh/config` and Tailscale discovery) is the
+  single host list. Settings offers "Use for a Bot" on each host; the Bot's companion-device modal
+  picks from the same list.
+- **A Bot's terminal and file tools** run through the engine's `SSHEnvironment`
+  (`tools/environments/ssh.py`), configured by `terminal.ssh_host/user/port/key` in that Bot's
+  config. "Use for a Bot" writes those keys with the host alias, so `~/.ssh/config` stays the
+  source of truth. Browser, MCP connectors and desktop tools always stay on this Mac.
+- **Ledger tasks** record `executionTarget` (backend plus host alias only) when they start.
+
+## Remote engine attach (not wired yet)
+
+`ssh-engine-attach.ts` and `ssh-shared-profile-backend.ts` (`attachSshEngine`, `probeSshEngine`,
+`createSharedSshProfileBackend`) are intentionally kept and have no production caller yet. They do
+not duplicate `SSHEnvironment`: that class runs shell commands from a local engine on a remote host,
+while these attach to an engine gateway that already runs on the remote host (loopback port
+forward, same-user one-use tickets, shared remote profiles). That is the groundwork for running the
+agent itself remotely and must not be deleted as unused.
+
 ## Future work
 
-Remote agent integration, additional file operations, and Windows
-client acceptance remain on the roadmap.
+Wiring remote engine attach, additional file operations, and Windows client acceptance remain on
+the roadmap.

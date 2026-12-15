@@ -55,6 +55,22 @@ export const TECHNICAL_DETAIL_LABELS: Record<
   tier: { zh: '任务类型', en: 'Task type' },
 };
 
+/** Small "runs on" label for tasks whose terminal ran off this Mac; local tasks stay quiet. */
+export function botTaskExecutionTargetLabel(
+  task: Pick<BotTaskRecord, 'executionTarget'>,
+  language: BotLanguage
+): string | undefined {
+  const target = task.executionTarget;
+  if (!target || target.backend === 'local') return undefined;
+  const host =
+    target.backend === 'ssh'
+      ? target.hostAlias || (language === 'zh' ? '远程主机' : 'remote host')
+      : target.backend === 'docker'
+        ? 'Docker'
+        : target.backend;
+  return language === 'zh' ? `在 ${host} 上运行` : `Runs on ${host}`;
+}
+
 export function BotTaskOutcomeBadges({
   task,
   language,
@@ -66,11 +82,17 @@ export function BotTaskOutcomeBadges({
   hideVerification?: boolean;
 }) {
   const verification = hideVerification ? undefined : botTaskVerification(task, language);
+  const target = botTaskExecutionTargetLabel(task, language);
   return (
     <>
       <span className="bot-task-badge" data-status={task.status}>
         {botTaskExecutionLabel(task, language)}
       </span>
+      {target && (
+        <span className="bot-task-badge" data-execution-target={task.executionTarget?.backend}>
+          {target}
+        </span>
+      )}
       {verification && (
         <span className="bot-task-badge" data-verification={verification.state}>
           {verification.label}

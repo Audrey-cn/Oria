@@ -139,6 +139,7 @@ import {
   BotTaskLedgerService,
   BotTaskNotifier,
   createBotNameResolver,
+  resolveBotExecutionTarget,
 } from '../modules/bot-task-ledger';
 import { registerBotTaskViewingIpc } from '../modules/bot-task-ledger/notifications-ipc';
 import { configureBotTaskLedgerIpc } from '../modules/bot-task-ledger/ipc';
@@ -516,7 +517,11 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
               }
             : {}),
         },
-        { waitForStartup: () => startupPrerequisites }
+        {
+          waitForStartup: () => startupPrerequisites,
+          resolveExecutionTarget: (task) =>
+            resolveBotExecutionTarget(oriaCoreRuntimeService, task),
+        }
       );
       const unconfigureLedgerIpcBase = configureBotTaskLedgerIpc(
         botTaskLedgerService,

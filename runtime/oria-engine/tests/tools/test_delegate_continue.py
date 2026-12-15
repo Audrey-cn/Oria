@@ -202,7 +202,7 @@ def test_one_shot_sessions_refuse_continue_without_consuming_it(monkeypatch):
     from tools.delegate_tool import delegate_task
     from tools.delegate_tool_registry import _recent_subagents
 
-    monkeypatch.setenv("HERMES_SINGLE_QUERY_SESSION", "1")  # the finite ``chat -q`` marker
+    monkeypatch.setenv("ORIA_CORE_SINGLE_QUERY_SESSION", "1")  # the finite ``chat -q`` marker
     parent = _parent()
     _finished("sa-cont-oneshot", owner=parent.session_id)
     out = json.loads(delegate_task(action="continue", subagent_id="sa-cont-oneshot", message="more",
@@ -246,7 +246,7 @@ def test_profile_routed_child_continues_inside_its_profile_scope(tmp_path, monke
     again = model.builds[1]
     assert again["home"] == str(coder) and model.turns[1]["home"] == str(coder)
     assert (again["model"], again["api_key"]) == ("coder-model", "coder-key")
-    brief = "CONTEXT:\nrepo at /src\n\nTASK:\nwork as coder"
+    brief = "work as coder\n\nCONTEXT:\nrepo at /src"
     assert [m["content"] for m in model.turns[1]["history"]] == [brief, f"done: {brief}"]
 
 

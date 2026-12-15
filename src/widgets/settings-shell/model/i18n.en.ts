@@ -621,13 +621,13 @@ export const i18nEn = {
   builtinDescCuaDriver:
     'Third-party Computer Use runtime for desktop control, accessibility, window management, and trajectory recording via MCP. The tool catalog is discovered live.',
   builtinDescPlaywright:
-    'Automated browser interactions — navigation, screenshots, DOM inspection, form fills, and testing. Powered by browser_* tools.',
+    "Switch for the app's own browser_* tool group (in-app browser pane: navigation, screenshots, DOM inspection, form fills). Used by the desktop tool registry; the main Oria Core agent does not call these tools directly.",
   builtinDescSuperpowers:
     'A bundled agent workflow framework with 14 core skills: brainstorming, parallel agents, TDD, systematic debugging, and more.',
   builtinDescVisualize:
     'Interactive charts, maps, diagrams, simulations, 3D models, and data explorers rendered directly in conversation.',
   builtinDescChrome:
-    "Control the user's existing Chrome browser — reuse logged-in sessions, cookies, extensions, and tabs.",
+    'Optional, off until installed. Drives your existing Chrome only with explicit per-session consent; never used for accounts covered by a connector or in scheduled jobs.',
   builtinDescBrowser:
     'In-app browser control for local development pages — navigate, inspect, click, type, and screenshot localhost and file:// targets.',
   builtinDescExcalidraw:

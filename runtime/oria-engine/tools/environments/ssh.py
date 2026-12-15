@@ -10,10 +10,15 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
+import uuid
 from pathlib import Path
 from typing import Iterable
 
 from tools.environments.base import BaseEnvironment, EnvironmentConnectionError
+from tools.environments.ssh_reliability import (
+    SSH_INTERRUPTED_MESSAGE, SSH_OUTCOME_UNKNOWN_MESSAGE, classify_ssh_failure, kill_script, pidfile_glob,
+    registration_snippet, remote_pidfile)
 from tools.environments.ssh_target import SSHRoute
 from tools.environments.base_output import _popen_bash
 from tools.environments.file_sync import (
@@ -27,6 +32,12 @@ logger = logging.getLogger(__name__)
 # fail the connection outright ('getsockname failed: Not a socket'). Skip multiplexing there.
 # Skip multiplexing there; each command pays a fresh connection but the backend works. See #73927.
 _SSH_MULTIPLEX = os.name != "nt"
+_SERVER_ALIVE_INTERVAL = 15
+_SERVER_ALIVE_COUNT_MAX = 3
+_RETRY_BACKOFF_S = 1.5
+# A socket younger than this may belong to a master that is still starting; never judge it stale.
+_STALE_SOCKET_MIN_AGE_S = 3.0
+_CANCEL_GRACE_S = 2
 
 # Module-level binding: tests patch ``ssh._load_oria_core_env_vars`` to fake the .env file.
 _load_oria_core_env_vars = load_oria_core_env_vars
@@ -132,6 +143,10 @@ class SSHEnvironment(BaseEnvironment):
         if _SSH_MULTIPLEX:
             cmd.extend(["-o", f"ControlPath={self._control_socket_for(send_env)}",
                         "-o", "ControlMaster=auto", "-o", "ControlPersist=300"])
+        # Detect a dead link (laptop sleep, Wi-Fi change) within ~45-60s instead of hanging for the TCP
+        # timeout; the master then exits and the next command rebuilds it.
+        cmd.extend(["-o", f"ServerAliveInterval={_SERVER_ALIVE_INTERVAL}",
+                    "-o", f"ServerAliveCountMax={_SERVER_ALIVE_COUNT_MAX}"])
         cmd.extend(["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10"])
         # Names only; values ride the ssh client's own environment (never the remote command text).
         cmd.extend(arg for name in send_env for arg in ("-o", f"SendEnv={name}"))
@@ -326,7 +341,86 @@ class SSHEnvironment(BaseEnvironment):
         self._run_ssh_checked(quoted_rm_command(remote_paths), 10, "remote rm failed",
                               f"Remote file cleanup on {self.host}")
 
+    def _clear_stale_control_sockets(self) -> int:
+        """``ssh -O check`` every existing control socket and unlink the ones whose master is gone
+        (typical after sleep or a network change). Purely local: no command has run yet."""
+        if not _SSH_MULTIPLEX:
+            return 0
+        removed = 0
+        for sock in self._control_sockets():
+            try:
+                if not sock.exists() or time.time() - sock.stat().st_mtime < _STALE_SOCKET_MIN_AGE_S:
+                    continue
+                check = subprocess.run(
+                    ["ssh", "-o", f"ControlPath={sock}", "-O", "check", "--", self._destination],
+                    capture_output=True, timeout=5, stdin=subprocess.DEVNULL, check=False)
+                if check.returncode == 0:
+                    continue
+                sock.unlink()
+                removed += 1
+                logger.info("SSH: removed stale control socket %s", sock.name)
+            except (OSError, subprocess.SubprocessError):
+                continue
+        return removed
+
+    def execute(self, command: str, cwd: str = "", **kwargs) -> dict:
+        """Run a command; on an ssh-level exit 255 retry ONCE only if the failure was provably in
+        connection setup. A drop after the command may have started is reported as outcome unknown
+        and never re-run (it may not be idempotent)."""
+        result = super().execute(command, cwd, **kwargs)
+        if result.get("returncode") != 255 or result.get("hermes_interrupted") or result.get("oria_core_timed_out"):
+            return result
+        kind = classify_ssh_failure(result.get("output", ""))
+        if kind is None:
+            return result
+        if kind == "unknown":
+            return self._annotate_unknown_outcome(result)
+        self._clear_stale_control_sockets()
+        time.sleep(_RETRY_BACKOFF_S)
+        result = super().execute(command, cwd, **kwargs)
+        if result.get("returncode") != 255:
+            return result
+        kind = classify_ssh_failure(result.get("output", ""))
+        if kind == "unknown":
+            return self._annotate_unknown_outcome(result)
+        if kind is None:
+            return result
+        detail = (result.get("output") or "").strip().splitlines()
+        raise EnvironmentConnectionError(
+            f"{SSH_INTERRUPTED_MESSAGE}" + (f"（{detail[-1][:200]}）" if detail else ""),
+            retry_hint=f"检查 {self.host} 是否在线、网络是否恢复后重试同一命令；该命令此前未在远端执行。")
+
+    @staticmethod
+    def _annotate_unknown_outcome(result: dict) -> dict:
+        result["output"] = f"{result.get('output', '').rstrip()}\n[{SSH_OUTCOME_UNKNOWN_MESSAGE}]"
+        result["ssh_outcome_unknown"] = True
+        return result
+
+    # --- Cancellation: stop the REMOTE foreground tree, not just the local ssh client ---
+    def _remote_kill(self, proc, grace: int) -> None:
+        call = getattr(proc, "_oria_ssh_call", None)
+        if not call or getattr(proc, "_oria_ssh_remote_killed", False):
+            return
+        try:
+            proc._oria_ssh_remote_killed = True
+        except AttributeError:
+            return
+        try:
+            subprocess.run(self._command(kill_script(call, grace)), capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=grace + 8, check=False)
+        except (OSError, subprocess.SubprocessError):
+            logger.warning("SSH: remote kill of a cancelled command failed", exc_info=True)
+
+    def _kill_process(self, proc):
+        self._remote_kill(proc, _CANCEL_GRACE_S)
+        super()._kill_process(proc)
+
+    def _force_kill_process(self, proc):
+        self._remote_kill(proc, 0)
+        super()._kill_process(proc)
+
     def _before_execute(self) -> None:
+        self._clear_stale_control_sockets()
         if self._sync_manager is not None:
             self._sync_manager.sync()  # rate-limited internally
 
@@ -341,9 +435,15 @@ class SSHEnvironment(BaseEnvironment):
         if self._route.distro:
             # SendEnv would terminate on the Windows jump host, not inside WSL.
             values = {}
-        cmd = self._command(" ".join(bash_argv(shlex.quote(prepend_unset(cmd_string, unset_names)), login)), values)
+        call_id = uuid.uuid4().hex
+        pidfile = remote_pidfile(self._session_id, call_id)
+        script = prepend_unset(registration_snippet(pidfile, call_id) + cmd_string, unset_names)
+        cmd = self._command(" ".join(bash_argv(shlex.quote(script), login)), values)
         client_env = client_env_with(values)
-        return _popen_bash(cmd, stdin_data, env=client_env) if client_env is not None else _popen_bash(cmd, stdin_data)
+        proc = _popen_bash(cmd, stdin_data, env=client_env) if client_env is not None else _popen_bash(cmd, stdin_data)
+        with contextlib.suppress(AttributeError):
+            proc._oria_ssh_call = pidfile
+        return proc
 
     def cleanup(self):
         # Explicit close, startup failure and __del__ can all reach this path.
@@ -362,6 +462,7 @@ class SSHEnvironment(BaseEnvironment):
         if self._snapshot_ready:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 self._run_ssh(quoted_rm_command([self._snapshot_path, self._cwd_file]), timeout=5)
+                self._run_ssh(f"rm -f {pidfile_glob(self._session_id)}", timeout=5)
             self._snapshot_ready = False
         for socket in self._control_sockets():
             if not socket.exists():

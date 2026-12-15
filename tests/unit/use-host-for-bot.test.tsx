@@ -61,10 +61,10 @@ describe('bindSshHostToBot', () => {
     const runtime = stub({
       getWorkspaceConfig: vi.fn(async () => ({ values: { sshHost: 'SV1' } })),
     });
-    await bindSshHostToBot('scout', { ...target, keyPath: '/Users/me/.ssh/id_ed25519' });
+    await bindSshHostToBot('scout', { ...target, keyPath: '/home/tester/.ssh/id_ed25519' });
     const patch = runtime.saveWorkspaceConfig.mock.calls[0][0].patch;
     expect(patch).not.toHaveProperty('remoteVncPort');
-    expect(patch.sshKey).toBe('/Users/me/.ssh/id_ed25519');
+    expect(patch.sshKey).toBe('/home/tester/.ssh/id_ed25519');
   });
 
   it('targets the default scope for the default Bot', async () => {

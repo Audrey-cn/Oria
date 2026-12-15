@@ -9,6 +9,7 @@ import {
   extractHandoffEnvelope,
   extractHandoffReturn,
   handoffTaskMetadata,
+  handoffReturnSubmissionId,
   isHandoffReturned,
   markHandoffReturned,
   readTaskHandoff,
@@ -91,7 +92,11 @@ describe('bot handoff envelope', () => {
       title: 'Fix it',
       language: 'zh',
     });
-    expect(notice.submissionId).toBe('handoff-return:h1');
+    expect(notice.submissionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/
+    );
+    expect(notice.submissionId).toBe(handoffReturnSubmissionId('h1'));
+    expect(handoffReturnSubmissionId('h2')).not.toBe(notice.submissionId);
     expect(extractHandoffReturn(notice.text)?.taskId).toBe('t1');
     expect(userMessageDisplayText(notice.text, '', 'zh')).toBe('Dev 完成了你转交的任务：Fix it');
     expect(appendHandoffHeader('a', env).split('\n')).toHaveLength(2);

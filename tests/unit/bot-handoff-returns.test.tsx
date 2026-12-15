@@ -2,7 +2,11 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useBotHandoffReturns } from '../../src/modules/bot-shell/hooks/useBotHandoffReturns';
-import { createHandoffEnvelope, handoffTaskMetadata } from '../../src/shared/lib/botHandoff';
+import {
+  createHandoffEnvelope,
+  handoffReturnSubmissionId,
+  handoffTaskMetadata,
+} from '../../src/shared/lib/botHandoff';
 
 const env = createHandoffEnvelope({
   kind: 'custody',
@@ -25,20 +29,25 @@ const task = (over: Record<string, unknown> = {}) =>
   }) as never;
 const store = () => {
   const m = new Map<string, string>();
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+  };
 };
 
 describe('useBotHandoffReturns', () => {
   it('injects once for a finished task, even across rerenders', async () => {
     const send = vi.fn().mockResolvedValue(true);
     const storage = store();
-    const { rerender } = renderHook((p: { tasks: never[] }) =>
-      useBotHandoffReturns({ tasks: p.tasks, cards, language: 'zh', send, storage })
-    , { initialProps: { tasks: [task()] as never[] } });
+    const { rerender } = renderHook(
+      (p: { tasks: never[] }) =>
+        useBotHandoffReturns({ tasks: p.tasks, cards, language: 'zh', send, storage }),
+      { initialProps: { tasks: [task()] as never[] } }
+    );
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0][0]).toBe('chief');
     expect(send.mock.calls[0][3]).toBe('s1');
-    expect(send.mock.calls[0][2]).toBe('handoff-return:h1');
+    expect(send.mock.calls[0][2]).toBe(handoffReturnSubmissionId('h1'));
     rerender({ tasks: [task({ updatedAt: 2 })] as never[] });
     rerender({ tasks: [task()] as never[] });
     await new Promise((r) => setTimeout(r, 20));

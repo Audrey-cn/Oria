@@ -174,7 +174,18 @@ export function buildHandoffReturnNotice(input: {
 
 /** Same id on every replay, so the engine's prompt receipt also refuses a second injection. */
 export function handoffReturnSubmissionId(handoffId: string): string {
-  return `handoff-return:${handoffId}`;
+  // The engine journal and IPC schema only accept UUID submission ids.
+  const input = `oria.handoff-return:${handoffId}`;
+  let h = [0x9747b28c, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f];
+  for (let i = 0; i < input.length; i += 1) {
+    const c = input.charCodeAt(i);
+    h = h.map((v, k) =>
+      Math.imul(v ^ (c + k), [2654435761, 1597334677, 2246822519, 3266489917][k])
+    );
+    h = [h[1] ^ (h[0] >>> 13), h[2] ^ (h[1] >>> 11), h[3] ^ (h[2] >>> 15), h[0] ^ (h[3] >>> 9)];
+  }
+  const hex = h.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export function extractHandoffReturn(text: string): BotHandoffReturnRef | null {

@@ -42,7 +42,8 @@ export interface BotTaskNotifierDeps {
   isEnabled(): boolean;
   getLanguage(): BotTaskNotificationLanguage;
   isWindowFocused(): boolean;
-  resolveBotName(botId: string): string;
+  /** Never rejects or blocks long; callers fall back to the id on failure. */
+  resolveBotName(botId: string): string | Promise<string>;
   /** Focus the main window and open the task inbox (optionally at a task). */
   openTaskInbox(taskId?: string): void;
   restartSummaryDelayMs?: number;
@@ -192,7 +193,7 @@ export class BotTaskNotifier {
 
       if (event.status === 'awaiting_approval') this.scheduleReminders(task.id);
       if (this.isViewingTask(task)) return;
-      this.send(event.status as 'completed' | 'awaiting_approval' | 'paused' | 'failed', task);
+      void this.send(event.status as 'completed' | 'awaiting_approval' | 'paused' | 'failed', task);
     } catch (error) {
       console.error('[BotTaskNotifier] Failed to handle ledger change:', error);
     }
@@ -207,18 +208,20 @@ export class BotTaskNotifier {
     return false;
   }
 
-  private send(
+  private async send(
     kind: 'completed' | 'awaiting_approval' | 'paused' | 'failed' | 'approval_reminder',
     task: BotTaskRecord
-  ): void {
+  ): Promise<void> {
     if (!this.deps.isEnabled()) return;
-    const payload = buildBotTaskNotification(
-      kind,
-      task,
-      this.deps.resolveBotName(task.botId),
-      this.deps.getLanguage()
-    );
-    void this.deps.show(payload, () => this.deps.openTaskInbox(task.id)).catch(() => undefined);
+    let botName: string;
+    try {
+      botName = await this.deps.resolveBotName(task.botId);
+    } catch {
+      botName = task.botId;
+    }
+    if (this.disposed) return;
+    const payload = buildBotTaskNotification(kind, task, botName, this.deps.getLanguage());
+    await this.deps.show(payload, () => this.deps.openTaskInbox(task.id)).catch(() => undefined);
   }
 
   // -- Restart summary ------------------------------------------------------
@@ -270,7 +273,7 @@ export class BotTaskNotifier {
       if (this.disposed || !task || task.status !== 'awaiting_approval') return;
       if (!task.approvals.some((approval) => approval.decision === undefined)) return;
       if (this.isViewingTask(task)) return;
-      this.send('approval_reminder', task);
+      await this.send('approval_reminder', task);
     } catch (error) {
       console.error('[BotTaskNotifier] Approval reminder failed:', error);
     }

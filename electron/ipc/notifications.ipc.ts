@@ -171,7 +171,9 @@ async function routeNotification(
   targetWebContentsId?: number,
   onClick?: () => void
 ): Promise<boolean> {
-  const deliveredToCompanion = await deliverCompanionNotification(options);
+  const deliveredToCompanion = await deliverCompanionNotification(options, {
+    requireClickable: onClick !== undefined,
+  });
   if (!deliveredToCompanion && !Notification.isSupported()) return false;
 
   const isApproval = options.type === 'approval-request';

@@ -134,7 +134,12 @@ import { RoutedBotTaskExecutor } from '../modules/bot-task-runner/routing-adapte
 import { cliAgentBotService } from '../modules/cli-agent-bot';
 import { commandExecutorService } from '../modules/command-executor';
 import { configureCommandOutputRedaction } from '../modules/command-executor/service';
-import { BotGoalStore, BotTaskLedgerService, BotTaskNotifier } from '../modules/bot-task-ledger';
+import {
+  BotGoalStore,
+  BotTaskLedgerService,
+  BotTaskNotifier,
+  createBotNameResolver,
+} from '../modules/bot-task-ledger';
 import { registerBotTaskViewingIpc } from '../modules/bot-task-ledger/notifications-ipc';
 import { configureBotTaskLedgerIpc } from '../modules/bot-task-ledger/ipc';
 import {
@@ -518,6 +523,11 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         botTaskRunnerService,
         botGoalStore
       );
+      const botNameResolver = createBotNameResolver({
+        loadProfiles: async () => (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
+        onProfilesChanged: (listener) =>
+          oriaCoreRuntimeService?.onProfilesChanged?.(listener) ?? (() => undefined),
+      });
       // Single owner of OS notifications for ledger-tracked tasks (see notifications.ts).
       const botTaskNotifier = new BotTaskNotifier({
         ledger: botTaskLedgerService,
@@ -538,8 +548,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
             win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
           );
         },
-        resolveBotName: (botId) =>
-          botId === 'default' ? 'Oria' : botId.replace(/^bot:/, '') || 'Oria',
+        resolveBotName: (botId) => botNameResolver.resolve(botId),
         openTaskInbox: (taskId) => {
           hideCompanionWindow();
           const existing = getMainWindow();
@@ -565,6 +574,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
       const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
       unconfigureBotTaskLedgerIpc = () => {
         botTaskNotifier.dispose();
+        botNameResolver.dispose();
         unregisterBotTaskViewingIpc();
         unconfigureLedgerIpcBase();
       };

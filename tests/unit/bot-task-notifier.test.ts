@@ -6,6 +6,7 @@ import {
   BotTaskLedgerService,
   BotTaskNotifier,
   buildBotTaskNotification,
+  createBotNameResolver,
   DEFAULT_BOT_TASK_LEDGER_CONFIG,
   type BotTaskNotificationPayload,
 } from '../../electron/modules/bot-task-ledger';
@@ -175,6 +176,14 @@ describe('BotTaskNotifier', () => {
     expect(shown).toHaveLength(2);
   });
 
+  it('still notifies for a task without sessionId even while a thread is focused', async () => {
+    focused = true;
+    notifier.setViewing({ sessionId: 'sess-1' });
+    const task = await newRunning();
+    await ledger.recordDelivery(task.id, { summary: 'x' });
+    expect(shown).toHaveLength(1);
+  });
+
   it('honours the system notification opt-out and the app language', async () => {
     enabled = false;
     const off = await newRunning();
@@ -217,6 +226,44 @@ describe('BotTaskNotifier', () => {
   });
 });
 
+describe('createBotNameResolver', () => {
+  afterEach(() => vi.useRealTimers());
+  const roster = [
+    { profile: null, name: 'Oria', isDefault: true },
+    { profile: 'writer', name: 'Writer Bot' },
+  ];
+
+  it('resolves display names, caches, and refreshes after a profile change', async () => {
+    const load = vi.fn(async () => roster);
+    let changed: () => void = () => undefined;
+    const resolver = createBotNameResolver({
+      loadProfiles: load,
+      onProfilesChanged: (l) => {
+        changed = l;
+        return () => undefined;
+      },
+    });
+    expect(await resolver.resolve('bot:writer')).toBe('Writer Bot');
+    expect(await resolver.resolve('default')).toBe('Oria');
+    expect(load).toHaveBeenCalledTimes(1);
+    changed();
+    await resolver.resolve('writer');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to the id on failure or after the 300ms timeout', async () => {
+    const failing = createBotNameResolver({
+      loadProfiles: async () => Promise.reject(new Error('x')),
+    });
+    expect(await failing.resolve('writer')).toBe('writer');
+    vi.useFakeTimers();
+    const hanging = createBotNameResolver({ loadProfiles: () => new Promise(() => undefined) });
+    const pending = hanging.resolve('bot:writer');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await pending).toBe('writer');
+  });
+});
+
 describe('hasLedgerTaskForThread (renderer hook owner check)', () => {
   const base = { status: 'running', updatedAt: 0 };
   it('claims threads with unsettled or just-settled ledger tasks only', () => {
@@ -239,5 +286,8 @@ describe('hasLedgerTaskForThread (renderer hook owner check)', () => {
       )
     ).toBe(false);
     expect(hasLedgerTaskForThread([{ ...base, sessionId: 'x' }], 's', null, now)).toBe(false);
+    // A task with no sessionId is never attributed to an arbitrary thread.
+    expect(hasLedgerTaskForThread([{ ...base }], 's', null, now)).toBe(false);
+    expect(hasLedgerTaskForThread([{ ...base }], null, 'room', now)).toBe(false);
   });
 });

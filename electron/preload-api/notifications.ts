@@ -83,11 +83,17 @@ export function createNotificationsApi(ipcRenderer: IpcRenderer) {
         if (navigation.kind === 'open-session') callback(navigation);
       }),
     /** Tell main which Bot thread is on screen so task notifications skip it. */
-    setBotTaskViewing: (viewing: { sessionId?: string | null; groupId?: string | null }) =>
-      ipcRenderer.send(ch('bot-task-notifications:set-viewing'), {
-        sessionId: viewing?.sessionId ?? null,
-        groupId: viewing?.groupId ?? null,
-      }),
+    setBotTaskViewing: (viewing: { sessionId?: string | null; groupId?: string | null }) => {
+      // Best-effort hint; a missing send surface must never break the renderer.
+      try {
+        ipcRenderer.send?.(ch('bot-task-notifications:set-viewing'), {
+          sessionId: viewing?.sessionId ?? null,
+          groupId: viewing?.groupId ?? null,
+        });
+      } catch {
+        // ignore
+      }
+    },
     onOpenTaskInbox: (callback: (navigation: OpenTaskInboxNavigation) => void) => {
       inboxListener = callback;
       if (pendingInbox) {

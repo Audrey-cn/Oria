@@ -134,12 +134,9 @@ import { RoutedBotTaskExecutor } from '../modules/bot-task-runner/routing-adapte
 import { cliAgentBotService } from '../modules/cli-agent-bot';
 import { commandExecutorService } from '../modules/command-executor';
 import { configureCommandOutputRedaction } from '../modules/command-executor/service';
-import {
-  BotGoalStore,
-  BotTaskLedgerService,
-  BotTaskNotifier,
-  createBotNameResolver,
-} from '../modules/bot-task-ledger';
+import { BotGoalStore, BotTaskLedgerService } from '../modules/bot-task-ledger';
+import { createBotNameResolver } from '../modules/bot-task-ledger/bot-names';
+import { BotTaskNotifier } from '../modules/bot-task-ledger/notifications';
 import { registerBotTaskViewingIpc } from '../modules/bot-task-ledger/notifications-ipc';
 import { configureBotTaskLedgerIpc } from '../modules/bot-task-ledger/ipc';
 import {
@@ -523,59 +520,69 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         botTaskRunnerService,
         botGoalStore
       );
-      const botNameResolver = createBotNameResolver({
-        loadProfiles: async () => (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
-        onProfilesChanged: (listener) =>
-          oriaCoreRuntimeService?.onProfilesChanged?.(listener) ?? (() => undefined),
-      });
-      // Single owner of OS notifications for ledger-tracked tasks (see notifications.ts).
-      const botTaskNotifier = new BotTaskNotifier({
-        ledger: botTaskLedgerService,
-        show: (payload, onClick) => showNotificationWithClick(payload, onClick),
-        isEnabled: () => sessionStore.getSettings()?.systemNotifications !== false,
-        getLanguage: () => {
-          const stored = (sessionStore.getSettings() as { language?: string } | undefined)
-            ?.language;
-          return (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
-            .toLowerCase()
-            .startsWith('zh')
-            ? 'zh'
-            : 'en';
-        },
-        isWindowFocused: () => {
-          const win = getMainWindow();
-          return Boolean(
-            win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
-          );
-        },
-        resolveBotName: (botId) => botNameResolver.resolve(botId),
-        openTaskInbox: (taskId) => {
-          hideCompanionWindow();
-          const existing = getMainWindow();
-          const win = existing ?? createMainWindow();
-          if (existing) {
-            if (win.isMinimized()) win.restore();
-            win.show();
-            win.focus();
-          }
-          const send = () => {
-            if (!win.isDestroyed()) {
-              win.webContents.send('notifications:navigate', { kind: 'open-task-inbox', taskId });
+      let disposeBotTaskNotifications = (): void => undefined;
+      // Notifications are best-effort: boot must never fail because they cannot initialise.
+      try {
+        const botNameResolver = createBotNameResolver({
+          loadProfiles: async () =>
+            (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
+          onProfilesChanged: (listener) =>
+            oriaCoreRuntimeService?.onProfilesChanged?.(listener) ?? (() => undefined),
+        });
+        // Single owner of OS notifications for ledger-tracked tasks (see notifications.ts).
+        const botTaskNotifier = new BotTaskNotifier({
+          ledger: botTaskLedgerService,
+          show: (payload, onClick) => showNotificationWithClick(payload, onClick),
+          isEnabled: () => sessionStore.getSettings()?.systemNotifications !== false,
+          getLanguage: () => {
+            const stored = (sessionStore.getSettings() as { language?: string } | undefined)
+              ?.language;
+            return (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
+              .toLowerCase()
+              .startsWith('zh')
+              ? 'zh'
+              : 'en';
+          },
+          isWindowFocused: () => {
+            const win = getMainWindow();
+            return Boolean(
+              win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+            );
+          },
+          resolveBotName: (botId) => botNameResolver.resolve(botId),
+          openTaskInbox: (taskId) => {
+            hideCompanionWindow();
+            const existing = getMainWindow();
+            const win = existing ?? createMainWindow();
+            if (existing) {
+              if (win.isMinimized()) win.restore();
+              win.show();
+              win.focus();
             }
-          };
-          if (!existing || win.webContents.isLoadingMainFrame()) {
-            win.webContents.once('did-finish-load', send);
-          } else {
-            send();
-          }
-        },
-      });
-      botTaskNotifier.start();
-      const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
+            const send = () => {
+              if (!win.isDestroyed()) {
+                win.webContents.send('notifications:navigate', { kind: 'open-task-inbox', taskId });
+              }
+            };
+            if (!existing || win.webContents.isLoadingMainFrame()) {
+              win.webContents.once('did-finish-load', send);
+            } else {
+              send();
+            }
+          },
+        });
+        botTaskNotifier.start();
+        const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
+        disposeBotTaskNotifications = () => {
+          botTaskNotifier.dispose();
+          botNameResolver.dispose();
+          unregisterBotTaskViewingIpc();
+        };
+      } catch (error) {
+        console.warn('[BotTaskNotifier] Notifications unavailable:', error);
+      }
       unconfigureBotTaskLedgerIpc = () => {
-        botTaskNotifier.dispose();
-        botNameResolver.dispose();
-        unregisterBotTaskViewingIpc();
+        disposeBotTaskNotifications();
         unconfigureLedgerIpcBase();
       };
       // Publish every startup IPC surface before either background task can

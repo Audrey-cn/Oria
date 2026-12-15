@@ -59,7 +59,7 @@ export const channelsCopy = {
       const [domain, app, owner] = id.split('/');
       return `Check the ${domain === 'lark' ? 'Lark' : 'Feishu'} app ${app} and creator ${owner}. Only this creator can send direct messages. Group chats are disabled.`;
     },
-    telegramLogin: 'Scan with Telegram to create a bot through the Nous Research setup service.',
+    telegramLogin: 'Scan with Telegram to create a bot through a third-party hosted setup service (internet required).',
     useBotToken: 'Already have a bot? Use a token',
     manualSetup: 'Manual setup',
     qrSetup: 'Scan QR',
@@ -184,7 +184,7 @@ export const channelsCopy = {
       const [domain, app, owner] = id.split('/');
       return `请核对${domain === 'lark' ? ' Lark' : '飞书'}应用 ${app} 和创建者 ${owner}。保存后只允许该创建者私信机器人，群聊关闭。`;
     },
-    telegramLogin: '使用 Telegram 扫码，通过 Nous Research 的设置服务创建机器人。',
+    telegramLogin: '使用 Telegram 扫码，通过第三方托管的设置服务创建机器人（需联网）。',
     useBotToken: '已有机器人？使用令牌',
     manualSetup: '手动设置',
     qrSetup: '扫码',

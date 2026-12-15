@@ -8,6 +8,7 @@ import {
 } from '../../electron/modules/oria-engine/desktop-oauth-clients';
 
 const google = { ORIA_GOOGLE_DESKTOP_CLIENT_ID: ('0-testonly.' + 'apps.googleusercontent.com') };
+const googleSecret = { ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ('GOCSPX-' + 'abcdefghijklmnopqrstuvwxyz_-') };
 const microsoft = { ORIA_MICROSOFT_DESKTOP_CLIENT_ID: '00000000-0000-4000-8000-000000000000' };
 const social = {
   ORIA_GITHUB_DESKTOP_CLIENT_ID: 'Ov23liAbCdEf01234567',
@@ -17,6 +18,7 @@ const unsafe = {
   ORIA_GITHUB_DESKTOP_CLIENT_SECRET: 'synthetic-web-secret',
   ORIA_X_DESKTOP_CLIENT_SECRET: 'synthetic-web-secret',
   ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: 'synthetic-secret',
+  ORIA_MICROSOFT_DESKTOP_CLIENT_SECRET: 'synthetic-secret',
   ORIA_MICROSOFT_DESKTOP_CLIENT_FILE: '/unused/client.json',
   ORIA_GOOGLE_DESKTOP_CLIENT_ID_FILE: '/unused/google.json',
   GOOGLE_OAUTH_CLIENT_SECRET: 'synthetic-web-secret',
@@ -103,6 +105,40 @@ describe('native desktop OAuth client IDs', () => {
         ORIA_MICROSOFT_DESKTOP_CLIENT_ID: '00000000-0000-4000-8000-000000000ABC',
       })
     ).toEqual({ ORIA_MICROSOFT_DESKTOP_CLIENT_ID: '00000000-0000-4000-8000-000000000abc' });
+  });
+
+  it('carries the optional Google installed-app secret only when well formed and paired', async () => {
+    expect(publicDesktopClientIds({ ...google, ...googleSecret })).toEqual({
+      ...google,
+      ...googleSecret,
+    });
+    expect(publicDesktopClientIds(google)).toEqual(google);
+    for (const bad of [
+      '',
+      'synthetic-secret',
+      ('GOCSPX-' + 'short'),
+      googleSecret.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET + 'x',
+      'gocspx-abcdefghijklmnopqrstuvwxyz_-',
+    ]) {
+      expect(publicDesktopClientIds({ ...google, ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: bad })).toEqual(
+        google
+      );
+    }
+    expect(publicDesktopClientIds(googleSecret)).toEqual({});
+    for (const [key, value] of Object.entries({ ...google, ...googleSecret }))
+      vi.stubEnv(key, value);
+    const { config } = await loadConfigFromFile(
+      { command: 'build', mode: 'production' },
+      resolve('electron.vite.config.ts')
+    );
+    expect(JSON.parse(config.main?.define?.__ORIA_DESKTOP_CLIENT_IDS__)).toEqual({
+      ...google,
+      ...googleSecret,
+    });
+    expect(config.preload?.define?.__ORIA_DESKTOP_CLIENT_IDS__).toBeUndefined();
+    expect(config.renderer?.define?.__ORIA_DESKTOP_CLIENT_IDS__).toBeUndefined();
+    vi.stubGlobal('__ORIA_DESKTOP_CLIENT_IDS__', { ...google, ...googleSecret });
+    expect(resolveDesktopClientIds({}, true)).toEqual({ ...google, ...googleSecret });
   });
 
   it('pins packaged IDs and keeps a provider without a built-in ID unconfigured', () => {

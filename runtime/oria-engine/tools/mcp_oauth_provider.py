@@ -217,6 +217,7 @@ class OriaCoreProviderMixin:
     def _coerce_client_secret_post(self) -> None:
         """Same rule as ``OriaCoreTokenStorage._coerce_secret_auth_method``, applied to the
         in-memory client info BEFORE the SDK builds a token-endpoint request from it."""
+        oria_direct_oauth.apply_google_desktop_secret(self.context)
         info = self.context.client_info
         if not info:
             return

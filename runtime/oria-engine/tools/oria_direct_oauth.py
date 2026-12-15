@@ -17,6 +17,9 @@ _GITHUB = "https://api.githubcopilot.com/mcp/readonly"
 _X = "https://api.x.com/mcp?read_only=true"
 _DIRECT = _GOOGLE | {_GITHUB, _X}
 GOOGLE_DESKTOP_ID = re.compile(r"[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com")
+# Google issues installed-app clients a secret that its docs call non-confidential,
+# yet the token endpoint can still demand it alongside PKCE. Optional build input.
+GOOGLE_DESKTOP_SECRET = re.compile(r"GOCSPX-[A-Za-z0-9_-]{28}")
 # OAuth Apps have case-sensitive client IDs. Exclude GitHub App IDs (Iv1./Iv23...).
 GITHUB_DESKTOP_ID = re.compile(r"(?:Ov23li[A-Za-z0-9]{14}|[A-Fa-f0-9]{20})")
 GITHUB_DEVICE_SCOPE = "read:user"
@@ -134,3 +137,50 @@ def _require_origin(url, host: str) -> None:
     parsed = urlsplit(str(url))
     if parsed.scheme != "https" or parsed.netloc != host:
         raise ValueError(f"Expected OAuth endpoint on https://{host}. Check the server metadata.")
+
+
+def google_desktop_secret(client_id: str | None) -> str | None:
+    """The launch-only installed-app secret, only for the publisher's own desktop client."""
+    import os
+
+    secret = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", "")
+    desktop = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_ID", "")
+    if (
+        client_id
+        and client_id == desktop
+        and GOOGLE_DESKTOP_ID.fullmatch(desktop)
+        and GOOGLE_DESKTOP_SECRET.fullmatch(secret)
+    ):
+        return secret
+    return None
+
+
+def apply_google_desktop_secret(context) -> None:
+    """In-memory only: let the SDK send client_secret_post next to PKCE. Never persisted."""
+    info = getattr(context, "client_info", None)
+    if (
+        info is None
+        or context.server_url not in _GOOGLE
+        or info.client_secret
+        or info.token_endpoint_auth_method not in (None, "none", "")
+    ):
+        return
+    secret = google_desktop_secret(info.client_id)
+    if secret:
+        context.client_info = info.model_copy(
+            update={"client_secret": secret, "token_endpoint_auth_method": "client_secret_post"}
+        )
+
+
+def strip_public_google_secret(data: dict) -> bool:
+    """Remove an installed-app secret from a client record about to be (or already) on disk."""
+    secret = data.get("client_secret")
+    if (
+        isinstance(secret, str)
+        and GOOGLE_DESKTOP_ID.fullmatch(str(data.get("client_id") or ""))
+        and GOOGLE_DESKTOP_SECRET.fullmatch(secret)
+    ):
+        del data["client_secret"]
+        data["token_endpoint_auth_method"] = "none"
+        return True
+    return False

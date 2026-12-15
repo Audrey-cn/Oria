@@ -17,7 +17,8 @@ if ([config.renderer, config.preload].some((target) => target?.define?.[key] !==
   throw new Error('Desktop login configuration must be restricted to the main process');
 }
 
-const keys = new Set(providers.map((name) => `ORIA_${name}_DESKTOP_CLIENT_ID`));
+const secretName = 'ORIA_GOOGLE_DESKTOP_CLIENT_SECRET';
+const keys = new Set([...providers.map((name) => `ORIA_${name}_DESKTOP_CLIENT_ID`), secretName]);
 if (Object.keys(selected).some((name) => !keys.has(name))) {
   throw new Error('Unexpected desktop login build input');
 }
@@ -45,21 +46,31 @@ if (built) {
       const body = readFileSync(resolve(dir, file), 'utf8');
       // The compiled allowlist is an object literal. Also check for a stale
       // assignment when the current build deliberately omits that provider.
-      const assignments = /\b(ORIA_[A-Z]+_DESKTOP_CLIENT_ID)\b["']?\s*:\s*["']([^"']+)["']/g;
+      const assignments =
+        /\b(ORIA_[A-Z]+_DESKTOP_CLIENT_(?:ID|SECRET))\b["']?\s*:\s*["']([^"']+)["']/g;
       for (const [, name, value] of body.matchAll(assignments)) {
         if (target !== 'main' || selected[name] !== value)
           throw new Error(`Unexpected desktop login assignment in ${target}`);
         found.add(name);
       }
       if (target !== 'main' && Object.values(selected).some((id) => body.includes(id))) {
-        throw new Error(`Unexpected desktop login ID in ${target}`);
+        throw new Error(`Unexpected desktop login ID or secret in ${target}`);
       }
     }
-    if (target === 'main' && found.size !== enabled.length) {
+    if (target === 'main' && found.size !== enabled.length + (selected[secretName] ? 1 : 0)) {
       throw new Error(`Desktop login ID placement check failed in ${target}`);
     }
   }
 }
+// Optional Google installed-app secret: absent is fine, malformed stops the release.
+if (!process.env[secretName]) {
+  if (Object.hasOwn(selected, secretName)) throw new Error('Unexpected built-in Google secret');
+} else if (!selected[secretName]) {
+  throw new Error(
+    `Invalid ${secretName}. Supply the installed-app value together with a valid Google client ID, or leave it unset.`
+  );
+}
+
 console.log(
   `Desktop sign-in ${built ? 'bundle' : 'inputs'} checked. Configured: ${enabled.join(', ') || 'none'}. Fallback: ${fallback.join(', ') || 'none'}.`
 );

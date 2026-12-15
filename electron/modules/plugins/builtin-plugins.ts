@@ -139,7 +139,7 @@ export const BUILTIN_DEFINITIONS: BuiltinPluginDefinition[] = [
     id: 'playwright-browser',
     name: 'Playwright Browser',
     description:
-      'Automated browser interactions — navigation, screenshots, DOM inspection, form fills, and testing. Powered by browser_* tools.',
+      "Switch for the app's own browser_* tool group (in-app browser pane: navigation, screenshots, DOM inspection, form fills). Used by the desktop tool registry; the main Oria Core agent does not call these tools directly.",
     kind: 'tool-group',
     toolGroup: 'browser',
     icon: 'globe',
@@ -162,17 +162,15 @@ export const BUILTIN_DEFINITIONS: BuiltinPluginDefinition[] = [
       'Interactive charts, maps, diagrams, simulations, 3D models, and data explorers rendered directly in conversation.',
     kind: 'local-bundle',
     cachedSourcePath: 'visualize',
-    homepage: 'https://openai.com/',
     icon: 'bar-chart-3',
   },
   {
     id: 'chrome',
     name: 'Chrome',
     description:
-      "Control the user's existing Chrome browser — reuse logged-in sessions, cookies, extensions, and tabs.",
+      "Optional, off until installed. Drives the user's existing Chrome only with explicit per-session consent; never used for accounts covered by a connector or in scheduled jobs.",
     kind: 'local-bundle',
     cachedSourcePath: 'chrome',
-    homepage: 'https://github.com/openai/openai/tree/master/lib/browser_use/plugin',
     icon: 'chrome',
   },
   {
@@ -182,7 +180,6 @@ export const BUILTIN_DEFINITIONS: BuiltinPluginDefinition[] = [
       'In-app browser control for local development pages — navigate, inspect, click, type, and screenshot localhost and file:// targets.',
     kind: 'local-bundle',
     cachedSourcePath: 'browser',
-    homepage: 'https://github.com/openai/openai/tree/master/lib/browser_use/plugin',
     icon: 'monitor',
   },
   {

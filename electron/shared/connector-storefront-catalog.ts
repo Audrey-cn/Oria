@@ -338,8 +338,8 @@ export const CONNECTOR_STOREFRONT: readonly ConnectorStorefrontItem[] = [
   {
     id: 'playwright-browser',
     name: 'Playwright Browser',
-    zhDescription: '网页操作与浏览器自动化',
-    enDescription: 'Web interaction and browser automation',
+    zhDescription: '应用内置浏览器工具开关（桌面端使用，非 Core 主 Agent）',
+    enDescription: 'In-app browser tool switch (desktop side; not called by the Core agent)',
     shelf: 1,
     tier: 'bundled',
     source: 'app',

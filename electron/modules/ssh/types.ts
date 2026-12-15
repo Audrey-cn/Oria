@@ -5,6 +5,7 @@ export type SshConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 
 export type SshErrorClass =
   | 'unreachable'
   | 'auth-failed'
+  | 'host-key-unknown'
   | 'host-key-changed'
   | 'workspace-unavailable'
   | 'timeout'

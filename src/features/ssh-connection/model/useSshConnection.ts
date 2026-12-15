@@ -21,6 +21,19 @@ const emptyForm: SshFormState = {
   remoteDirectory: '',
 };
 
+export interface SshHostKeyInfo {
+  host: string;
+  port: number;
+  hostKeyAlias?: string;
+  keyType: string;
+  fingerprint: string;
+  keys: Array<{ keyType: string; fingerprint: string }>;
+}
+
+export type SshTestResult =
+  | { ok: true; hostKeyWarning?: boolean }
+  | { ok: false; errorClass: string; message: string; hostKey?: SshHostKeyInfo };
+
 export function useSshConnection({
   enabled,
   labels: t,
@@ -35,9 +48,14 @@ export function useSshConnection({
   const error = errorKey === 'noDesktop' ? t.sshNoDesktop : errorKey ? tk(errorKey) : '';
   const [isActioning, setIsActioning] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
-  const [testResult, setTestResult] = useState<
-    { ok: true } | { ok: false; errorClass: string; message: string } | null
-  >(null);
+  const [testResult, setTestResult] = useState<SshTestResult | null>(null);
+  // Fingerprint awaiting an explicit "trust": either from the form's test or a saved host.
+  const [pendingHostKey, setPendingHostKey] = useState<{
+    id: string | null;
+    hostKey: SshHostKeyInfo;
+  } | null>(null);
+  const [isTrusting, setIsTrusting] = useState(false);
+  const [trustFailed, setTrustFailed] = useState(false);
 
   const refresh = useCallback(async () => {
     const api = window.electronAPI?.ssh;
@@ -180,12 +198,46 @@ export function useSshConnection({
         remoteDirectory: form.remoteDirectory.trim(),
       });
       setTestResult(result);
+      setTrustFailed(false);
+      setPendingHostKey(
+        !result.ok && result.errorClass === 'host-key-unknown' && result.hostKey
+          ? { id: null, hostKey: result.hostKey }
+          : null
+      );
     } catch {
       setError('testError');
     } finally {
       setIsTesting(false);
     }
   }, [form]);
+
+  /** Saved host stuck on an unconfirmed key: read its fingerprint so the user can decide. */
+  const reviewHostKey = useCallback(async (conn: SshConnection) => {
+    const api = window.electronAPI?.ssh;
+    if (!api?.test) return;
+    setTrustFailed(false);
+    try {
+      const result = await api.test({
+        name: conn.name,
+        host: conn.host,
+        port: conn.port,
+        username: conn.username,
+        authMethod: conn.authMethod,
+        keyPath: conn.authMethod === 'key' ? conn.keyPath : undefined,
+        remoteDirectory: conn.remoteDirectory,
+      });
+      if (!result.ok && result.errorClass === 'host-key-unknown' && result.hostKey)
+        setPendingHostKey({ id: conn.id, hostKey: result.hostKey });
+      else setPendingHostKey(null);
+    } catch {
+      setPendingHostKey(null);
+    }
+  }, []);
+
+  const dismissHostKey = useCallback(() => {
+    setPendingHostKey(null);
+    setTrustFailed(false);
+  }, []);
 
   const remove = useCallback(
     async (id: string) => {
@@ -253,7 +305,45 @@ export function useSshConnection({
     [refresh]
   );
 
+  /** Write the confirmed fingerprint to the Oria known_hosts, then retry what was blocked. */
+  const trustHostKey = useCallback(async () => {
+    const api = window.electronAPI?.ssh;
+    if (!pendingHostKey || !api?.trustHostKey) return;
+    const { id, hostKey } = pendingHostKey;
+    setIsTrusting(true);
+    setTrustFailed(false);
+    try {
+      const outcome = await api.trustHostKey({
+        host: hostKey.host,
+        port: hostKey.port,
+        hostKeyAlias: hostKey.hostKeyAlias,
+        fingerprints: hostKey.keys.map((key) => key.fingerprint),
+      });
+      if (!outcome.ok) {
+        setTrustFailed(true);
+        return;
+      }
+      setPendingHostKey(null);
+      if (id) {
+        await api.connect?.(id);
+        await refresh();
+      } else {
+        await testConnection();
+      }
+    } catch {
+      setTrustFailed(true);
+    } finally {
+      setIsTrusting(false);
+    }
+  }, [pendingHostKey, refresh, testConnection]);
+
   return {
+    pendingHostKey,
+    isTrusting,
+    trustFailed,
+    trustHostKey,
+    reviewHostKey,
+    dismissHostKey,
     connections,
     error,
     isFormOpen,

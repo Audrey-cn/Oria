@@ -12,6 +12,12 @@
 
 import { spawn } from 'node:child_process';
 
+import {
+  discoverHostKey,
+  hostKeyOptions,
+  userDisabledHostKeyChecking,
+  type HostKeyInfo,
+} from './host-keys';
 import { resolveSshRoute, wslCommand, type WslRoute } from './target';
 import type { SshConnection, SshErrorClass } from './types';
 
@@ -25,12 +31,25 @@ export interface SshProbeTarget {
 }
 
 export type SshProbeResult =
-  { ok: true } | { ok: false; errorClass: SshErrorClass; message: string };
+  | {
+      ok: true;
+      /** The user's ssh config disables host-key checking for this host; Oria respects it. */
+      hostKeyWarning?: boolean;
+    }
+  | {
+      ok: false;
+      errorClass: SshErrorClass;
+      message: string;
+      /** Present with `host-key-unknown` when the server key could be read for confirmation. */
+      hostKey?: HostKeyInfo;
+    };
 
 export interface SshProbeDeps {
   /** Injectable spawner (FakeChild in tests); defaults to node:child_process. */
   spawn?: typeof spawn;
   resolveRoute?: typeof resolveSshRoute;
+  /** Injectable host-key reader for the unknown-key preflight; defaults to ssh -G + ssh-keyscan. */
+  discoverHostKey?: (destinationArgs: readonly string[], signal?: AbortSignal) => Promise<HostKeyInfo | undefined>;
   /** Probe wall-clock budget; kills the child at the deadline. */
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -44,30 +63,35 @@ export const sshPipe = process.platform === 'win32' ? 'overlapped' : 'pipe';
 
 const PROBE_TIMEOUT_MS = 15_000;
 
+/** Target-only args (no Oria -o overrides): what `ssh -G` needs to resolve the user's config. */
+export function sshResolveArgs(target: SshProbeTarget): string[] {
+  if (target.useSshConfig) return ['--', target.host];
+  const args: string[] = [];
+  if (target.port && target.port !== 22) args.push('-p', String(target.port));
+  if (target.authMethod === 'key' && target.keyPath) args.push('-i', target.keyPath);
+  return [...args, '--', `${target.username}@${target.host}`];
+}
+
 export function buildSshDestinationArgs(
   target: SshProbeTarget,
   options: readonly string[] = []
 ): string[] {
+  const resolveArgs = sshResolveArgs(target);
+  const operands = resolveArgs.slice(resolveArgs.indexOf('--'));
   const args = [
     '-o',
     'BatchMode=yes',
     '-o',
     'ConnectTimeout=10',
-    // TOFU: accept a never-seen host key once; a CHANGED key must fail.
-    '-o',
-    'StrictHostKeyChecking=accept-new',
+    // Explicit trust: an unknown key fails (the UI shows its fingerprint and asks), a changed
+    // key fails harder. Oria never writes known_hosts from ssh itself. Every known_hosts file
+    // the user's own config would consult stays in play; a user-configured
+    // StrictHostKeyChecking=no is left alone (hostKeyOptions returns nothing then).
+    ...hostKeyOptions(resolveArgs),
+    // OpenSSH resolves User, Port, IdentityFile, and ProxyJump for an alias itself.
+    ...resolveArgs.slice(0, resolveArgs.indexOf('--')),
   ];
-  if (target.useSshConfig) {
-    // OpenSSH resolves User, Port, IdentityFile, and ProxyJump for the alias.
-    return [...args, ...options, '--', target.host];
-  }
-  if (target.port && target.port !== 22) {
-    args.push('-p', String(target.port));
-  }
-  if (target.authMethod === 'key' && target.keyPath) {
-    args.push('-i', target.keyPath);
-  }
-  return [...args, ...options, '--', `${target.username}@${target.host}`];
+  return [...args, ...options, ...operands];
 }
 
 /** Build the argv for a one-shot non-interactive probe. */
@@ -104,13 +128,11 @@ export function classifySshFailure(
 ): SshErrorClass {
   if (context.timedOut) return 'timeout';
   const text = stderr.toLowerCase();
-  if (
-    text.includes('host identification has changed') ||
-    text.includes('offending') ||
-    text.includes('host key verification failed')
-  ) {
+  if (text.includes('host identification has changed') || text.includes('offending')) {
     return 'host-key-changed';
   }
+  // StrictHostKeyChecking=yes with no known entry prints only this line.
+  if (text.includes('host key verification failed')) return 'host-key-unknown';
   if (text.includes('permission denied')) return 'auth-failed';
   if (
     text.includes('connection refused') ||
@@ -137,8 +159,10 @@ function failureMessage(errorClass: SshErrorClass, stderrTail: string): string {
   switch (errorClass) {
     case 'auth-failed':
       return 'Authentication failed. Use an SSH key or agent (password authentication does not support non-interactive probes).';
+    case 'host-key-unknown':
+      return 'The host key is not trusted yet. Verify its fingerprint, then trust the host in Settings.';
     case 'host-key-changed':
-      return 'The host key differs from the known record. If you have verified the host was reinstalled, manually remove its old known_hosts entry.';
+      return 'WARNING: the host key differs from the recorded one, so the host may have been replaced or intercepted. Connection refused. Only if you have verified through a trusted channel that the host was reinstalled, remove its old known_hosts entry manually.';
     case 'timeout':
       return 'Connection timed out. Check that the host is online and the port is correct.';
     case 'unreachable':
@@ -225,7 +249,11 @@ export async function probeSshConnection(
     child.once('exit', (code: number | null) => {
       if (settled) return;
       if (code === 0) {
-        finish({ ok: true });
+        finish(
+          userDisabledHostKeyChecking(sshResolveArgs(target))
+            ? { ok: true, hostKeyWarning: true }
+            : { ok: true }
+        );
         return;
       }
       if (route && code === 125) {
@@ -238,7 +266,16 @@ export async function probeSshConnection(
       }
       const errorClass = classifySshFailure(stderr);
       const stderrTail = stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 480);
-      finish({ ok: false, errorClass, message: failureMessage(errorClass, stderrTail) });
+      const failure = { ok: false, errorClass, message: failureMessage(errorClass, stderrTail) } as const;
+      if (errorClass !== 'host-key-unknown') {
+        finish(failure);
+        return;
+      }
+      const read = deps.discoverHostKey ?? ((args, abortSignal) => discoverHostKey(args, { signal: abortSignal }));
+      void read(buildSshDestinationArgs(target), signal).then(
+        (hostKey) => finish(hostKey ? { ...failure, hostKey } : failure),
+        () => finish(failure)
+      );
     });
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();

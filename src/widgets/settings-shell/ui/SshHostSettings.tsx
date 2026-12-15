@@ -7,6 +7,7 @@ import {
   invalidateRemoteHostPrecheckCache,
 } from '../../../shared/lib/remoteHostPrecheckCache';
 import { SettingsCard, SettingsSection } from '../../../shared/ui';
+import { SshHostKeyPrompt, type SshHostKeyPromptInfo } from '../../../shared/ui/SshHostKeyPrompt';
 import type { DefaultRemoteHostPreference } from '../../../types/electron-api-features';
 import type { SshTerminalTarget } from '../../../../electron/shared/ssh-terminal';
 import { validSshHost } from '../../../../electron/shared/companion-screen';
@@ -112,7 +113,19 @@ function DiscoveredHosts({
   const [scanning, setScanning] = useState(initialDiscovery === undefined);
   const [scanFailed, setScanFailed] = useState(false);
   const [testingKey, setTestingKey] = useState<string>();
-  const [testResult, setTestResult] = useState<{ key: string; message: string; ok: boolean }>();
+  const [testResult, setTestResult] = useState<{
+    key: string;
+    message: string;
+    ok: boolean;
+    warning?: string;
+  }>();
+  const [pendingTrust, setPendingTrust] = useState<{
+    key: string;
+    host: DiscoveredHost;
+    hostKey: SshHostKeyPromptInfo;
+  }>();
+  const [trusting, setTrusting] = useState(false);
+  const [trustFailed, setTrustFailed] = useState(false);
   const [importingKey, setImportingKey] = useState<string>();
   const [importedHosts, setImportedHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [importError, setImportError] = useState<string>();
@@ -181,9 +194,36 @@ function DiscoveredHosts({
     else window.dispatchEvent(new CustomEvent('oria:start-task', { detail: { prompt } }));
   }
 
+  async function trustPending() {
+    if (!pendingTrust || !api.trustHostKey) return;
+    const { host, hostKey: info } = pendingTrust;
+    setTrusting(true);
+    setTrustFailed(false);
+    try {
+      const outcome = await api.trustHostKey({
+        host: info.host,
+        port: info.port,
+        hostKeyAlias: info.hostKeyAlias,
+        fingerprints: info.keys.map((key) => key.fingerprint),
+      });
+      if (!outcome.ok) {
+        setTrustFailed(true);
+        return;
+      }
+      setPendingTrust(undefined);
+      await test(host);
+    } catch {
+      setTrustFailed(true);
+    } finally {
+      setTrusting(false);
+    }
+  }
+
   async function test(host: DiscoveredHost) {
     setTestingKey(hostKey(host));
     setTestResult(undefined);
+    setPendingTrust(undefined);
+    setTrustFailed(false);
     try {
       const result = await api.test({
         name: host.name,
@@ -192,12 +232,16 @@ function DiscoveredHosts({
         authMethod: 'agent',
         useSshConfig: host.source === 'ssh-config',
       });
+      if (!result.ok && result.errorClass === 'host-key-unknown' && result.hostKey) {
+        setPendingTrust({ key: hostKey(host), host, hostKey: result.hostKey });
+      }
       const detail = result.ok
         ? ''
         : t[
             {
               unreachable: 'sshErrorUnreachable',
               'auth-failed': 'sshErrorAuthFailed',
+              'host-key-unknown': 'sshErrorHostKeyUnknown',
               'host-key-changed': 'sshErrorHostKeyChanged',
               'workspace-unavailable': 'sshErrorWorkspaceUnavailable',
               timeout: 'sshErrorTimeout',
@@ -207,6 +251,7 @@ function DiscoveredHosts({
         key: hostKey(host),
         message: result.ok ? t.sshTestOk : `${t.sshTestFailed} · ${detail}`,
         ok: result.ok,
+        ...(result.ok && result.hostKeyWarning ? { warning: t.sshHostKeyCheckDisabled } : {}),
       });
     } catch {
       setTestResult({ key: hostKey(host), message: t.sshTestFailed, ok: false });
@@ -367,6 +412,24 @@ function DiscoveredHosts({
                     >
                       {testResult.message}
                     </p>
+                  )}
+                  {testResult?.key === key && testResult.warning && (
+                    <p data-ssh-host-key-warning className="mt-1 text-xs text-warning">
+                      {testResult.warning}
+                    </p>
+                  )}
+                  {pendingTrust?.key === key && (
+                    <SshHostKeyPrompt
+                      zh={zh}
+                      hostKey={pendingTrust.hostKey}
+                      busy={trusting}
+                      failed={trustFailed}
+                      onTrust={() => void trustPending()}
+                      onCancel={() => {
+                        setPendingTrust(undefined);
+                        setTrustFailed(false);
+                      }}
+                    />
                   )}
                 </li>
               );

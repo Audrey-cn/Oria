@@ -14,6 +14,7 @@ import {
   companionVncPort,
   managedVncPort,
 } from '../../shared/companion-screen';
+import { hostKeyOptions } from '../ssh/host-keys';
 import { resolveSshRoute, wslCommand, type WslRoute } from '../ssh/target';
 import { listLocalSshConfigHosts } from './companion-ssh-config';
 import { companionScreenOptionsSchema, companionVncBootstrapSchema } from './ipc-schemas';
@@ -110,6 +111,13 @@ async function probeRfb(port: number, signal: AbortSignal): Promise<boolean> {
 }
 
 function sshArgs(options: CompanionScreenOptions) {
+  // Target-only args so `ssh -G` resolves the user's own known_hosts / StrictHostKeyChecking.
+  const resolveArgs = [
+    ...(options.port !== undefined ? ['-p', String(options.port)] : []),
+    ...(options.keyPath ? ['-i', options.keyPath] : []),
+    '--',
+    options.user ? `${options.user}@${options.host}` : options.host,
+  ];
   const args = [
     '-T',
     '-S',
@@ -120,8 +128,7 @@ function sshArgs(options: CompanionScreenOptions) {
     'ForkAfterAuthentication=no',
     '-o',
     'BatchMode=yes',
-    '-o',
-    'StrictHostKeyChecking=accept-new',
+    ...hostKeyOptions(resolveArgs),
     '-o',
     'ConnectTimeout=10',
     '-o',
@@ -150,8 +157,10 @@ function sshFailure(stderr: string): string {
     return 'Tailscale SSH requires a browser approval check. Switch the Tailscale ACL to accept, or connect via sshd on port 8022.';
   if (/permission denied|authentication failed|too many authentication failures/i.test(stderr))
     return 'SSH authentication failed. Check the SSH user, identity file and agent.';
-  if (/host key verification failed|remote host identification has changed/i.test(stderr))
-    return 'SSH host key verification failed. Verify the companion host key with your SSH client.';
+  if (/remote host identification has changed|offending .* key/i.test(stderr))
+    return 'SSH host key changed. The connection was refused because the companion host may have been replaced or intercepted. Verify the host key with your SSH client.';
+  if (/host key verification failed/i.test(stderr))
+    return 'SSH host key is not trusted yet. Confirm its fingerprint in Settings → Workspace & Development → SSH remote host management, then retry.';
   if (
     /address already in use|cannot listen to port|could not request local forwarding/i.test(stderr)
   )

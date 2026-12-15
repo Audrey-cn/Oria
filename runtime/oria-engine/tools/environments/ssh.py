@@ -43,6 +43,65 @@ _CANCEL_GRACE_S = 2
 _load_oria_core_env_vars = load_oria_core_env_vars
 
 
+_KNOWN_HOSTS_ENV = "ORIA_SSH_KNOWN_HOSTS_FILE"
+_HOST_KEY_UNTRUSTED_MESSAGE = (
+    "主机指纹未确认，请在 设置 → 工作区与开发 → SSH 远程主机管理 中信任该主机 "
+    "(SSH host key is not trusted yet: confirm its fingerprint in Settings → Workspace & Development → SSH)."
+)
+_HOST_KEY_CHANGED_MESSAGE = (
+    "主机指纹与已记录的不一致，已拒绝连接，可能存在中间人攻击。请先通过可信渠道核对该主机的指纹 "
+    "(SSH host key changed: connection refused)."
+)
+
+
+_FALLBACK_USER_KNOWN_HOSTS = ["~/.ssh/known_hosts", "~/.ssh/known_hosts2"]
+
+
+def _split_ssh_paths(value: str) -> list[str]:
+    """Split an ``ssh -G`` path list: whitespace separated, double quotes group, no escapes."""
+    return [m.group(1) if m.group(1) is not None else m.group(2)
+            for m in re.finditer(r'"([^"]*)"|(\S+)', value or "")]
+
+
+def _known_hosts_option(user_files: list[str] | None = None) -> str:
+    """Oria-managed known_hosts (written only after the user confirms a fingerprint in Settings)
+    first, then every known_hosts file the user's own ssh config would consult (read-only here:
+    StrictHostKeyChecking=yes never writes), so hosts the user or an earlier accept-new run
+    already trusted keep working."""
+    files = []
+    managed = os.environ.get(_KNOWN_HOSTS_ENV, "").strip()
+    if managed:
+        files.append(managed)
+    files.extend(user_files or _FALLBACK_USER_KNOWN_HOSTS)
+    unique = list(dict.fromkeys(f.replace("\\", "/") for f in files if f and '"' not in f))
+    return "UserKnownHostsFile=" + " ".join(f'"{f}"' for f in unique)
+
+
+def _host_key_args(config_dump: str | None = None) -> list[str]:
+    """``-o`` pairs for the host key policy, derived from ``ssh -G`` output (alias-aware).
+
+    A user-configured ``StrictHostKeyChecking no/off`` is the user's own choice and is left
+    untouched (empty list); ``ssh -G`` failing falls back to OpenSSH's default user files."""
+    fields: dict[str, str] = {}
+    for line in (config_dump or "").splitlines():
+        key, _, value = line.partition(" ")
+        fields.setdefault(key.lower(), value.strip())
+    if fields.get("stricthostkeychecking", "").lower() in ("false", "no", "off"):
+        logger.warning("SSH host key checking is disabled by the user's ssh config; leaving it unchanged")
+        return []
+    return ["-o", "StrictHostKeyChecking=yes",
+            "-o", _known_hosts_option(_split_ssh_paths(fields.get("userknownhostsfile", "")))]
+
+
+def _host_key_failure(stderr: str) -> str | None:
+    text = (stderr or "").lower()
+    if "host identification has changed" in text or "offending" in text:
+        return _HOST_KEY_CHANGED_MESSAGE
+    if "host key verification failed" in text:
+        return _HOST_KEY_UNTRUSTED_MESSAGE
+    return None
+
+
 def _ensure_ssh_available() -> None:
     """Fail fast with a clear error when the SSH client is unavailable."""
     for tool in ("ssh", "scp"):
@@ -69,6 +128,8 @@ class SSHEnvironment(BaseEnvironment):
     # they stay out of the remote snapshot under multiplex.
     _profile_scoped_passthrough = True
     _passwordless_sudo_probe_supported = True
+    # Class-level default so instances built without __init__ (tests, subclasses) stay strict.
+    _host_key_args: list = _host_key_args(None)
 
     def __init__(self, host: str, user: str, cwd: str = "~",
                  timeout: int = 60, port: int = 22, key_path: str = "",
@@ -78,6 +139,7 @@ class SSHEnvironment(BaseEnvironment):
             raise ValueError("Invalid SSH destination")
         self.host, self.user, self.port, self.key_path = host, user, port, key_path
         self._destination = f"{user}@{host}" if user else host
+        self._host_key_args = _host_key_args(None)
         self.control_dir = Path(tempfile.gettempdir()) / "oria-core-ssh"
         self.control_dir.mkdir(parents=True, exist_ok=True)
         # Multiplex commands within one environment only. Two simultaneous sessions
@@ -147,7 +209,7 @@ class SSHEnvironment(BaseEnvironment):
         # timeout; the master then exits and the next command rebuilds it.
         cmd.extend(["-o", f"ServerAliveInterval={_SERVER_ALIVE_INTERVAL}",
                     "-o", f"ServerAliveCountMax={_SERVER_ALIVE_COUNT_MAX}"])
-        cmd.extend(["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10"])
+        cmd.extend(["-o", "BatchMode=yes", *self._host_key_args, "-o", "ConnectTimeout=10"])
         # Names only; values ride the ssh client's own environment (never the remote command text).
         cmd.extend(arg for name in send_env for arg in ("-o", f"SendEnv={name}"))
         cmd.extend(self._target_flags("-p"))
@@ -174,6 +236,7 @@ class SSHEnvironment(BaseEnvironment):
             if config.returncode:
                 raise EnvironmentConnectionError("Could not resolve the OpenSSH target configuration")
             self._route = SSHRoute.parse(config.stdout)
+            self._host_key_args = _host_key_args(config.stdout)
             # Alias or identity changes must not pick up a master for an old destination.
             key = f"{self.control_socket.stem}:{self._route!r}"
             self.control_socket = self.control_dir / (hashlib.sha256(key.encode()).hexdigest()[:16] + ".sock")
@@ -194,6 +257,11 @@ class SSHEnvironment(BaseEnvironment):
                 retry_hint=(f"Check that {self.host} is up and reachable on port {self.port} "
                             "and that sshd is running, then retry."))
         if result.returncode == 255:
+            host_key_error = _host_key_failure(result.stderr)
+            if host_key_error:
+                raise EnvironmentConnectionError(
+                    host_key_error,
+                    retry_hint="Do not retry automatically: the user must verify and trust the host key in Oria settings.")
             raise EnvironmentConnectionError(
                 "SSH connection failed", retry_hint="Check the network, SSH server and credentials.")
         if result.returncode != 0:
@@ -239,7 +307,8 @@ class SSHEnvironment(BaseEnvironment):
             if result.returncode:
                 raise _sync_error("WSL upload failed", f"File sync to {self._destination}")
             return
-        scp_cmd = ["scp"] + (["-o", f"ControlPath={self.control_socket}"] if _SSH_MULTIPLEX else [])
+        scp_cmd = ["scp", *self._host_key_args] + (
+            ["-o", f"ControlPath={self.control_socket}"] if _SSH_MULTIPLEX else [])
         scp_cmd += self._target_flags("-P") + ["--", host_path, f"{self._destination}:{remote_path}"]
         result = run_capture(scp_cmd, timeout=30)
         if result.returncode != 0:

@@ -9,7 +9,13 @@ import {
   type SshTransport,
 } from './connection';
 import { discoverLocalSshHosts, isSshConfigAlias } from './discovery';
-import { probeSshConnection, type SshProbeResult } from './probe';
+import { discoverHostKey, hostKeyOptions, userDisabledHostKeyChecking } from './host-keys';
+import {
+  buildSshDestinationArgs,
+  probeSshConnection,
+  sshResolveArgs,
+  type SshProbeResult,
+} from './probe';
 import { classifySshLatency, type RemoteHealthState } from './remote-health-supervisor';
 import {
   getRemoteGitDiffSummary,
@@ -271,8 +277,6 @@ export const sshService = {
       '-o',
       'ConnectTimeout=10',
       '-o',
-      'StrictHostKeyChecking=accept-new',
-      '-o',
       'ClearAllForwardings=yes',
       '-o',
       'ForwardAgent=no',
@@ -291,27 +295,32 @@ export const sshService = {
       '-S',
       'none',
     ];
+    const targetArgs: string[] = [];
     if (target.source !== 'ssh-config') {
       const username = target.source === 'saved' ? saved?.username : target.username;
       if (typeof username !== 'string' || !validSshUser(username)) {
         throw new Error('Invalid SSH username.');
       }
-      args.push('-l', username);
+      targetArgs.push('-l', username);
     }
 
     if (saved) {
       if (!Number.isInteger(saved.port) || saved.port < 1 || saved.port > 65535) {
         throw new Error('Invalid SSH port.');
       }
-      args.push('-p', String(saved.port));
+      targetArgs.push('-p', String(saved.port));
       if (saved.authMethod === 'key' && saved.keyPath !== undefined) {
         if (typeof saved.keyPath !== 'string' || !isSshIdentityPath(saved.keyPath)) {
           throw new Error('Invalid SSH identity file path.');
         }
-        args.push('-i', saved.keyPath);
+        targetArgs.push('-i', saved.keyPath);
       }
     }
-    return [...args, '--', host.startsWith('[') ? host.slice(1, -1) : host];
+    const operand = host.startsWith('[') ? host.slice(1, -1) : host;
+    // Interactive PTY: OpenSSH itself shows the fingerprint and asks; the answer lands in the
+    // Oria-managed known_hosts (first UserKnownHostsFile). Every user known_hosts file stays
+    // read for lookups, and a user-configured StrictHostKeyChecking=no is left untouched.
+    return [...args, ...hostKeyOptions([...targetArgs, '--', operand], 'ask'), ...targetArgs, '--', operand];
   },
 
   onStatusChange(listener: () => void): void {
@@ -521,10 +530,15 @@ export const sshService = {
     try {
       const transport = await openSshTransport({ ...target, remoteDirectory });
       await transport.close();
-      return { ok: true };
+      return userDisabledHostKeyChecking(sshResolveArgs(target))
+        ? { ok: true, hostKeyWarning: true }
+        : { ok: true };
     } catch (error) {
       if (!(error instanceof SshConnectionError)) throw error;
-      return { ok: false, errorClass: error.errorClass, message: error.message };
+      const failure = { ok: false, errorClass: error.errorClass, message: error.message } as const;
+      if (error.errorClass !== 'host-key-unknown') return failure;
+      const hostKey = await discoverHostKey(buildSshDestinationArgs(target));
+      return hostKey ? { ...failure, hostKey } : failure;
     }
   },
 

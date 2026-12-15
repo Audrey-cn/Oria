@@ -331,6 +331,14 @@ def _apply_toolset_selection(tools: set, names: list[str], quiet_mode: bool, *, 
             print(f"{icon} {label} '{name}': {', '.join(resolved) if resolved else 'no tools'}")
 
 
+def _oria_host_connectors_wanted() -> bool:
+    try:
+        from tools.desktop_ui import is_oria_desktop_host
+        return is_oria_desktop_host()
+    except Exception:
+        return False
+
+
 def _select_tool_names(enabled_toolsets: Optional[list[str]], disabled_toolsets: Optional[list[str]], quiet_mode: bool) -> set:
     """Tool names requested by the toolset selection (before check_fn filtering)."""
     tools: set = set()
@@ -341,6 +349,12 @@ def _select_tool_names(enabled_toolsets: Optional[list[str]], disabled_toolsets:
         if (os.environ.get("ORIA_CORE_KANBAN_TASK") and not _is_delegated_child_context()
                 and _is_dispatcher_owned_worker() and "kanban" not in enabled):
             enabled.append("kanban")
+        # The Connector-First prompt (agent.prompt_builder.oria_connector_boundary) sends every host
+        # session, not only GUI ones, to oria_connectors_list. Untrusted webhook payloads stay excluded;
+        # agent.disabled_toolsets still wins because it is subtracted last.
+        if ("oria_connectors" not in enabled and "hermes-webhook" not in enabled
+                and _oria_host_connectors_wanted()):
+            enabled.append("oria_connectors")
         _apply_toolset_selection(tools, enabled, quiet_mode, disable=False)
     else:
         from toolsets import TOOLSET_SESSION_PLATFORMS, get_all_toolsets

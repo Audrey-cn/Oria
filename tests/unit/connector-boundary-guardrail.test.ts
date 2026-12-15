@@ -82,7 +82,7 @@ print(json.dumps({
           expect(hint).toContain('refusal or uncertain outcome');
           expect(hint).toContain('authorized Oria Connector or MCP tool');
           expect(hint).toMatch(/missing.*disabled.*authorization failure.*stop.*immediately/);
-          expect(hint).toContain('Settings → Skills & plugins');
+          expect(hint).toContain('Settings → Connections & Channels → MCP servers');
           expect(hint).toMatch(/Never .*osascript\/AppleScript.*Mail\.app/);
           expect(hint).toMatch(/browser cookies or profiles/);
           expect(hint).toMatch(/download or install a browser/);
@@ -109,7 +109,7 @@ print(json.dumps({
       'utf8'
     );
     expect(manual).toContain('Connector-First');
-    expect(manual).toContain('Settings → Skills & plugins');
+    expect(manual).toContain('Settings → Connections & Channels → MCP servers');
   });
 });
 

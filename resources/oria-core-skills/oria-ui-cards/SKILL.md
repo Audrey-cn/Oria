@@ -139,7 +139,7 @@ Omit status on the first request. The UI recognizes paused/incomplete/retry/retr
 
 ## oria-connector-action
 
-Use in Workbench or Bot chat after checking `oria_connectors_list` when an account or MCP connector needs setup or verification. Use the returned connector ID. Clicking the card opens **Settings → Connections & Channels → MCP**. The user chooses whether to install, test or authorize. An `unverified` connector is installed. Confirm authorization, tool loading and successful data access separately. Keep credentials out of cards and chat.
+Use in Workbench or Bot chat after checking `oria_connectors_list` when an account or MCP connector needs setup or verification. Use the returned connector ID. Clicking the card opens **Settings → Connections & Channels → MCP servers**. The user chooses whether to install, test or authorize. An `unverified` connector is installed. Confirm authorization, tool loading and successful data access separately. Keep credentials out of cards and chat.
 
 When `websiteAvailable` is true the client can offer a secondary button for manual use of that website. It resolves the destination locally. Never supply a URL, auto-open a page or retry a denied operation through the browser. The user chooses whether to open it and signs in manually. Only an explicit request for help on the selected Workbench website can use the desktop_preview assisted actions. A native prompt offers read once or temporary read and fill on this page. Only fill fields requested by the user. Submission requires an explicit request and a separate final confirmation. Browser sign-in is shared across partners, while connector permissions belong to the current partner.
 

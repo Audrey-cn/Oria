@@ -49,7 +49,9 @@ def test_oria_connectors_list_dispatches_profile_and_filters(tmp_path, monkeypat
     token = "%064x" % 41609
     descriptor.write_text(json.dumps({"port": 41609, "token": token}))
     monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
-    assert "oria_connectors_list" in TOOLSETS["desktop_ui"]["tools"]
+    assert "oria_connectors_list" not in TOOLSETS["desktop_ui"]["tools"]
+    assert TOOLSETS["oria_connectors"]["tools"] == ["oria_connectors_list"]
+    assert registry.get_entry("oria_connectors_list").toolset == "oria_connectors"
     assert registry.get_entry("oria_connectors_list").check_fn()
 
     reply = {"ok": True, "profile": "default", "connectors": [{"id": "gmail", "status": "available"}]}
@@ -131,3 +133,56 @@ def test_desktop_host_gates_unbridged_cloud_and_hermes_ui_tools(monkeypatch):
         assert agent.setup_beat_callback is None
     finally:
         local_desktop_ui.release(tok)
+
+
+def test_connectors_list_reaches_non_gui_host_sessions(tmp_path, monkeypatch):
+    """cron / Custody / delegated / channel-Bot sessions never get desktop_ui, yet the Connector-First
+    prompt sends them to oria_connectors_list: the host folds the read-only toolset in for them."""
+    import model_tools
+
+    descriptor = tmp_path / "settings-bridge.json"
+    descriptor.write_text(json.dumps({"port": 41610, "token": "%064x" % 41610}))
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
+    monkeypatch.setenv("ORIA_DESKTOP_HOST", "1")
+    for enabled in (["hermes-telegram"], ["hermes-feishu"], ["hermes-cli"], ["web", "file"]):
+        names = model_tools._select_tool_names(enabled, None, True)
+        assert "oria_connectors_list" in names, enabled
+        assert "oria_settings_set" not in names, enabled  # desktop-only
+    assert "oria_connectors_list" not in model_tools._select_tool_names(["hermes-webhook"], None, True)
+    # agent.disabled_toolsets still wins
+    assert "oria_connectors_list" not in model_tools._select_tool_names(
+        ["hermes-telegram"], ["oria_connectors"], True)
+    # GUI sessions keep the settings tools and the inventory
+    gui = model_tools._select_tool_names(["hermes-cli", "desktop_ui"], None, True)
+    assert {"oria_settings_get", "oria_settings_set", "oria_connectors_list"} <= gui
+    # Outside the Oria host nothing is added.
+    monkeypatch.delenv("ORIA_DESKTOP_HOST")
+    assert "oria_connectors_list" not in model_tools._select_tool_names(["hermes-telegram"], None, True)
+
+
+def test_connectors_list_fails_clearly_when_app_is_down(tmp_path, monkeypatch):
+    descriptor = tmp_path / "settings-bridge.json"
+    descriptor.write_text(json.dumps({"port": 41611, "token": "%064x" % 41611}))
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
+    with patch.object(oria_settings.http.client, "HTTPConnection", side_effect=ConnectionRefusedError):
+        error = json.loads(registry.dispatch("oria_connectors_list", {}))["error"]
+    assert "unavailable" in error and "do not guess" in error
+    descriptor.unlink()
+    error = json.loads(registry.dispatch("oria_connectors_list", {}))["error"]
+    assert "not running" in error or "unavailable" in error
+
+
+def test_connector_boundary_wording_is_conditional_on_desktop(monkeypatch):
+    from agent import prompt_builder
+
+    monkeypatch.delenv("ORIA_SHARED_DESKTOP_TARGET", raising=False)
+    assert prompt_builder.oria_connector_boundary("cron") == ""
+    desktop = prompt_builder.oria_connector_boundary("desktop")
+    assert "emit an oria-connector-action card" in desktop
+    assert "Settings → Connections & Channels → MCP servers" in desktop
+    assert "Skills & plugins" not in desktop
+    monkeypatch.setenv("ORIA_SHARED_DESKTOP_TARGET", "/tmp/target")
+    headless = prompt_builder.oria_connector_boundary("telegram")
+    assert "do not emit an oria-connector-action card" in headless
+    assert "Settings → Connections & Channels → MCP servers" in headless
+    assert "{" not in headless

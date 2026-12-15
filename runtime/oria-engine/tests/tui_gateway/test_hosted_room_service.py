@@ -2090,3 +2090,34 @@ def test_local_profiles_skips_delete_tombstones_and_dot_dirs(tmp_path: Path):
     service = HostedRoomService(_server(), db_path=tmp_path / "shared-state.db")
 
     assert service.local_profiles() == ("default", "ops")
+
+
+def test_lead_routing_prompt_stays_bound_when_capability_notes_change(tmp_path: Path, monkeypatch):
+    from gateway import hosted_room_context
+
+    db = tmp_path / "state.db"
+    service = HostedRoomService(_server(), db_path=db)
+    service.rpc = _FakeRPC()
+    service.runtime.rpc = service.rpc
+    service.local_profiles = lambda: ("default", "ops")
+    service.create_room(
+        room_id="room-lead", name="Lead room",
+        members=[{"member_id": "default", "profile": "default", "handle": "hermes"},
+                 {"member_id": "ops", "profile": "ops", "handle": "ops"}])
+    hosted_room_context.set_room_context(
+        db, room_id="room-lead", event_id="ctx", purpose="", notes="", routing="lead", lead_member_id="default")
+    notes = {"ops": "connectors: gmail"}
+    monkeypatch.setattr(service, "_member_capabilities", lambda room: dict(notes))
+    binding = service.bindings()[0]
+    _append_room_event(
+        db, room_id="room-lead", event_id="u1", kind="message.user", actor={"kind": "user", "id": "desktop"},
+        payload={"text": "who takes this", "thread_id": "t1"})
+    service.prepare_room(binding)
+    tasks = list(service._list_tasks("room-lead", ("queued", "running")))
+    assert len(tasks) == 1 and "connectors: gmail" in tasks[0]["payload"]["prompt"]
+    notes["ops"] = "connectors: none"  # changes after admission: must not conflict or re-admit
+    service.start()
+    _wait_for(lambda: any(event["kind"] == "message.member" for event in service._events("room-lead")))
+    assert service.stop(timeout=5.0)
+    kinds = [event["kind"] for event in service._events("room-lead")]
+    assert "room.assignment" in kinds and "message.member" in kinds

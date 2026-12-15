@@ -1,3 +1,4 @@
+import { readBotConnectors } from '../model/botCapabilityLoader';
 import { useSwitchFrame } from '../../chat-shell';
 import { BotWorkspacePiP } from './BotWorkspacePiP';
 import { WorkspaceTakeoverProvider } from '../../../widgets/detail-panel';
@@ -521,6 +522,12 @@ function BotShellInner({
                     setForwardToast({ id: Date.now(), target });
                   }}
                   onOpenConversation={openForwardedTarget}
+                  loadTargetConnectors={(target) =>
+                    readBotConnectors(
+                      target.profile ??
+                        (target.id.startsWith('profile:') ? target.id.slice(8) : 'default')
+                    )
+                  }
                   onDeliver={async (target, text, id): Promise<BotMaterialDeliveryOutcome> => {
                     if (target.kind === 'group') {
                       if (!groups.available)

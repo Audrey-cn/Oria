@@ -24,6 +24,17 @@ export function openConnectorInSettings(connectorId: string, profile?: string | 
   window.dispatchEvent(new CustomEvent(INSPECT_CONNECTOR_EVENT, { detail: target }));
 }
 
+/** Opens the connector center on a specific Bot's connectors, without inspecting one connector. */
+export function openProfileConnectorsInSettings(profile: string | null): void {
+  if (typeof window === 'undefined') return;
+  clearPendingConnectorInspect();
+  window.dispatchEvent(
+    new CustomEvent('oria:open-settings', {
+      detail: { view: 'mcp', profile: profile === 'default' ? null : profile },
+    })
+  );
+}
+
 function matchesProfile(target: ConnectorTarget, profile?: string | null): boolean {
   return (
     profile === undefined ||

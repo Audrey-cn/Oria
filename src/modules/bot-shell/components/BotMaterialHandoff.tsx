@@ -3,6 +3,13 @@ import { ArrowUpRight, Check, Forward, Search, Users } from 'lucide-react';
 import { shouldSubmitMultilineInput, type ParsedMaterialHandoff } from '@/shared/utils';
 import { readBotBackendConfig } from '../model/botBackendConfig';
 import type { BotLanguage } from '../model/types';
+import {
+  CONNECTOR_DISPLAY_NAMES,
+  detectReferencedConnectors,
+  missingConnectorIds,
+  type BotCapabilityConnector,
+} from '../../../shared/lib/botCapabilityManifest';
+import { openConnectorInSettings } from '../../../shared/lib/connectorNavigation';
 import { BotGlassModal } from './BotGlassModal';
 import { BotOrb } from './BotOrb';
 
@@ -17,6 +24,8 @@ export interface BotMaterialSource {
   slug?: string | null;
   /** Optional contiguous selection captured when the user highlights part of a bubble. */
   selectedExcerpt?: string;
+  /** Connector ids the origin thread's recent tool calls or cards used (optional host hint). */
+  connectorHints?: readonly string[];
 }
 
 export interface BotMaterialTarget {
@@ -192,6 +201,7 @@ export function BotMaterialHandoff({
   onDeliver,
   onAccepted,
   onOpenConversation,
+  loadTargetConnectors,
   onClose,
 }: {
   source: BotMaterialSource;
@@ -205,6 +215,10 @@ export function BotMaterialHandoff({
   /** When supplied by the host shell, accepted sends close the sheet and surface a quiet toast. */
   onAccepted?: (target: BotMaterialTarget) => void;
   onOpenConversation?: (target: BotMaterialTarget) => void;
+  /** Connector facts for a direct Bot target; undefined means unknown, which shows no notice. */
+  loadTargetConnectors?: (
+    target: BotMaterialTarget
+  ) => Promise<readonly BotCapabilityConnector[] | undefined>;
   onClose: () => void;
 }) {
   const zh = language === 'zh';
@@ -236,6 +250,40 @@ export function BotMaterialHandoff({
   const valid = !!destination && destination.available !== false && !!excerpt.trim();
   const locked = status === 'sending' || status === 'accepted';
   const isLongQuote = excerpt.length > 140 || excerpt.split('\n').length > 3;
+
+  const [targetConnectors, setTargetConnectors] = useState<{
+    key: string;
+    connectors: readonly BotCapabilityConnector[] | undefined;
+  } | null>(null);
+  const requiredConnectors = useMemo(
+    () => [
+      ...new Set([
+        ...(source.connectorHints ?? []),
+        ...detectReferencedConnectors([excerpt, trimmedNote]),
+      ]),
+    ],
+    [source.connectorHints, excerpt, trimmedNote]
+  );
+  useEffect(() => {
+    if (!loadTargetConnectors || !destination || destination.kind !== 'bot') return;
+    if (destination.available === false || requiredConnectors.length === 0) return;
+    let cancelled = false;
+    const key = target;
+    void loadTargetConnectors(destination)
+      .catch(() => undefined)
+      .then((connectors) => {
+        if (!cancelled) setTargetConnectors({ key, connectors });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // The destination object is rebuilt per render; its key is the identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, requiredConnectors.length, loadTargetConnectors]);
+  const missingConnectors =
+    destination?.kind === 'bot' && targetConnectors?.key === target
+      ? missingConnectorIds(requiredConnectors, targetConnectors.connectors)
+      : [];
 
   const filteredTargets = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -503,6 +551,38 @@ export function BotMaterialHandoff({
               </p>
             </div>
           </div>
+
+          {missingConnectors.length > 0 && destination && status !== 'accepted' && (
+            <p
+              role="status"
+              className="bot-forward-status bot-forward-status--warn"
+              data-bot-forward-connector-notice
+            >
+              <span>
+                {zh
+                  ? `目标伙伴未连接 ${missingConnectors.map((id) => CONNECTOR_DISPLAY_NAMES[id] ?? id).join('、')}`
+                  : `${destination.name} isn’t connected to ${missingConnectors.map((id) => CONNECTOR_DISPLAY_NAMES[id] ?? id).join(', ')}`}
+              </span>
+              <button
+                type="button"
+                className="bot-forward-inline-link"
+                disabled={locked}
+                onClick={() =>
+                  openConnectorInSettings(missingConnectors[0], resolveTargetProfile(destination))
+                }
+              >
+                {zh ? '去连接' : 'Connect'}
+              </button>
+              <button
+                type="button"
+                className="bot-forward-inline-link"
+                disabled={!valid || locked}
+                onClick={() => void submitForward()}
+              >
+                {zh ? '仍然发送' : 'Send anyway'}
+              </button>
+            </p>
+          )}
 
           {status === 'failed' && failure && (
             <p role="alert" className="bot-forward-status bot-forward-status--error">

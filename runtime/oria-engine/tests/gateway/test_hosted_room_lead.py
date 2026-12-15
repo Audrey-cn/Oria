@@ -290,3 +290,77 @@ def test_batch_bounded_member_turn_publishes_its_real_reply(routing: str):
     assert "room.assignment" not in kinds
     message = next(effect for effect in publication.events if effect.kind == "message.member")
     assert message.payload["text"] == "Review @bob"
+
+
+# ---- roster capability notes -------------------------------------------------------------------------------
+
+from gateway import hosted_room_capabilities as caps  # noqa: E402
+from gateway import hosted_room_lead as lead_mod  # noqa: E402
+
+
+def test_summarize_config_lists_ids_only_and_never_host_user_or_url():
+    config = {
+        "model": {"default": "gpt-5", "provider": "x"},
+        "mcp_servers": {"gmail": {"url": "https://secret.example/x", "enabled": True},
+                        "github": {"enabled": False}, "superpowers": {}},
+        "terminal": {"cwd": "/work", "ssh_host": "10.0.0.7", "ssh_user": "root", "ssh_port": 2222},
+        "desktop": {"device_alias": "mac-mini"},
+    }
+    note = caps.summarize_config(config)
+    assert note == "model gpt-5; connectors: gmail,github(off); terminal on mac-mini; workspace: yes"
+    for leak in ("10.0.0.7", "root", "2222", "secret.example"):
+        assert leak not in note
+
+
+def test_summarize_config_without_alias_or_connectors():
+    assert caps.summarize_config({}) == "connectors: none; workspace: no"
+
+
+def test_inherited_ssh_host_from_default_profile_counts():
+    note = caps.summarize_config({"desktop": {"device_alias": "box"}}, {"terminal": {"ssh_host": "h"}})
+    assert "terminal on box" in note
+
+
+def test_capability_notes_truncate_to_total_limit_and_skip_empty(monkeypatch):
+    monkeypatch.setattr(caps, "member_note", lambda profile: "" if profile == "none" else "x" * 400)
+    notes = caps.capability_notes([f"p{i}" for i in range(10)] + ["none"], limit=1500)
+    assert "none" not in notes and len(notes) == 10
+    assert sum(map(len, notes.values())) <= 1500
+
+
+def test_roster_line_formats_with_and_without_note():
+    assert caps.roster_line("ada", "Ada", True, "connectors: none") == "- @ada (Ada) (you) — connectors: none"
+    assert caps.roster_line("ada", "", False) == "- @ada"
+
+
+def _routing_prompt(db: Path, capabilities):
+    room = discussion.validate_room(_room(db), local_profiles=PROFILES)
+    _say(db, "ship it")
+    event = discussion._validated_events(_events(db), room=room)[0]
+    return lead_mod.routing_prompt(
+        room=room, lead=room.members[0], discussion=event, context_lines=[], capabilities=capabilities)
+
+
+def test_routing_prompt_adds_notes_and_keeps_json_contract(room_db: Path):
+    prompt = _routing_prompt(room_db, {"ada": "connectors: gmail", "linus": "connectors: none"})
+    assert "- @ada (you) — connectors: gmail" in prompt
+    assert "- @linus — connectors: none" in prompt
+    assert "- @grace\n" in prompt + "\n"
+    assert 'Reply with only a JSON object' in prompt and '{"assign": ["handle"]}' in prompt
+
+
+@pytest.mark.parametrize("bad", [None, {}, "oops", ["x"], {"ada": None}])
+def test_routing_prompt_robust_to_missing_or_malformed_notes(room_db: Path, bad):
+    prompt = _routing_prompt(room_db, bad)
+    assert "- @ada (you)\n" in prompt and "—" not in prompt
+
+
+def test_plan_next_task_threads_capabilities_into_lead_prompt(room_db: Path):
+    _lead_room(room_db)
+    seq = _say(room_db, "please review")
+    decision = discussion.plan_next_task(
+        _room(room_db), _events(room_db), local_profiles=PROFILES,
+        room_context=context.room_context(room_db, room_id=ROOM_ID, before_seq=seq),
+        member_capabilities={"linus": "connectors: github"})
+    assert decision.task is not None and decision.task.payload["lead_routing"] is True
+    assert "- @linus — connectors: github" in decision.task.payload["prompt"]

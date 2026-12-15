@@ -12,6 +12,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { readBotConnectors } from '../model/botCapabilityLoader';
+import { readBotBackendConfig } from '../../../shared/lib/botBackendStorage';
+import { openProfileConnectorsInSettings } from '../../../shared/lib/connectorNavigation';
 import { ArrowUpRight, Check, ChevronDown, Pencil, Users } from 'lucide-react';
 import type { BotGroupsController } from '../hooks/useBotGroups';
 import type { BotShellController } from '../hooks/useBotShell';
@@ -355,6 +358,23 @@ export function BotDraftCard({
       setPending(false);
     }
   }
+  const createdProfile = created && !created.removed ? created.profile : undefined;
+  const [noConnectors, setNoConnectors] = useState(false);
+  useEffect(() => {
+    setNoConnectors(false);
+    if (!createdProfile || readBotBackendConfig(createdProfile).engine !== 'oriaCore') return;
+    let cancelled = false;
+    void readBotConnectors(createdProfile)
+      .then((connectors) => {
+        if (!cancelled && connectors && !connectors.some((item) => item.enabled)) {
+          setNoConnectors(true);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [createdProfile]);
   if (created)
     return (
       <section
@@ -377,6 +397,16 @@ export function BotDraftCard({
             {zh ? '前往对话' : 'Open Chat'} <ArrowUpRight size={13} aria-hidden="true" />
           </button>
         )}
+        {!created.removed && noConnectors ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{zh ? '此伙伴尚未连接外部服务' : 'No external services connected yet'}</span>
+            <span aria-hidden="true">·</span>
+            <button type="button" onClick={() => openProfileConnectorsInSettings(created.profile)}>
+              {zh ? '去设置' : 'Set up'}
+            </button>
+          </>
+        ) : null}
       </section>
     );
   return (

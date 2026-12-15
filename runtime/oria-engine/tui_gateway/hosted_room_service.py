@@ -16,6 +16,8 @@ from typing import Any
 
 from gateway import hosted_room_discussion as discussion
 from gateway import hosted_room_driver as driver
+from gateway import hosted_room_lead as lead_routing
+from gateway.hosted_room_capabilities import capability_notes
 from gateway import hosted_room_links
 from gateway import hosted_rooms
 from gateway.hosted_room_context import room_context
@@ -200,6 +202,18 @@ class HostedRoomService:
         """Profiles a SAVED room's roster is checked against. New groups use ``local_profiles``;
         a subclass may keep a seated member valid after it stops being eligible for new groups."""
         return self.local_profiles()
+
+    def _member_capabilities(self, room: Mapping[str, Any]) -> dict[str, str]:
+        """Roster notes for the lead's routing prompt; never raises, so routing never depends on them."""
+        try:
+            local = set(self.room_profiles(room))
+            members = room.get("members") or ()
+            # Peer members' profile names are not local profiles: never read a same-named local config for them.
+            return capability_notes(
+                str(m["profile"]) for m in members
+                if isinstance(m, Mapping) and not m.get("target") and str(m.get("profile")) in local)
+        except Exception:
+            return {}
 
     def bindings(self) -> tuple[HostedRoomBinding, ...]:
         local_gateway_id = hosted_rooms.local_authority_gateway_id()
@@ -510,9 +524,16 @@ class HostedRoomService:
                 room, list(snapshot.events), local_profiles=self.room_profiles(room),
                 initial_watermarks=snapshot.watermarks, freeze_input_context=True, limits=self.discussion_limits,
                 room_context=None if source_seq is None else room_context(
-                    self.db_path, room_id=binding.room_id, before_seq=source_seq))
+                    self.db_path, room_id=binding.room_id, before_seq=source_seq),
+                member_capabilities=self._member_capabilities(room))
             if decision.status == "task" and decision.task is not None:
                 existing = driver.get_task_for_turn(self.db_path, decision.task.identity)
+                if (existing is not None and lead_routing.is_routing_task(decision.task)
+                        and isinstance(existing["payload"].get("prompt"), str)):
+                    # The roster notes (and names) can change after the routing turn was admitted; the
+                    # admitted prompt is the one this task is bound to.
+                    decision = replace(decision, task=replace(
+                        decision.task, payload={**decision.task.payload, "prompt": existing["payload"]["prompt"]}))
                 legacy_payload = dict(decision.task.payload)
                 legacy_payload.pop("input_context", None)
                 if existing is not None and "input_context" in existing["payload"]:

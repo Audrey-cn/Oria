@@ -42,6 +42,7 @@ import {
   botShellPromptWithContext,
   type BotDeviceAwarenessContext,
 } from './useBotShellPromptContext';
+import { readBotCapabilityManifest } from '../model/botCapabilityLoader';
 import { getDesktopMode } from '../model/desktopMode';
 import { useBotDeviceAwareness, referenceRule } from './useBotDeviceAwareness';
 import {
@@ -1082,6 +1083,14 @@ export function useBotShell(
               ? await readBoundDeviceContext(profile, deviceSnapshot.current.get(profile))
               : undefined;
           if (!canSend() || threadsRef.current[id]?.running) return false;
+          const isChief = profile === null || profile.toLowerCase() === 'default';
+          const capabilities =
+            direct && isChief && !text.trimStart().startsWith('/')
+              ? await readBotCapabilityManifest(
+                  profilesRef.current.flatMap((bot) => (bot.profile ? [bot.profile] : []))
+                ).catch(() => undefined)
+              : undefined;
+          if (!canSend() || threadsRef.current[id]?.running) return false;
           submission = {
             draft,
             submissionId: fixedSubmissionId ?? crypto.randomUUID(),
@@ -1091,7 +1100,8 @@ export function useBotShell(
               direct,
               profilesRef.current,
               language,
-              devices
+              devices,
+              capabilities
             ),
           };
           pending.set(id, submission);

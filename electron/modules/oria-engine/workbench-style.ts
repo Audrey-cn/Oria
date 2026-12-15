@@ -12,10 +12,11 @@ const WORKBENCH_SKILL = 'oria-workbench-formatting-v2';
 const CURATED_SKILL = 'oria-curated-skill-creation-v1';
 const WEB_ROUTING_SKILL = 'oria-web-tool-routing-v1';
 const WEB_TOOL_ROUTING_INSTRUCTION = [
-  'Web lookup vs built-in visual browser routing:',
-  '- For ordinary web search, repository/docs lookup, API queries, or reading static web pages, default to background headless web tools (`web_search`, `web_extract`, `web_fetch`, or CLI/API calls). Do NOT open the visual built-in browser for routine information retrieval.',
-  '- Account websites use only the connector card and the user-selected built-in tab. On explicit interactive requests use desktop_preview inspect_page, fill_draft or submit_form. The user chooses read once or temporary read and fill. Fill requested fields sequentially. Submission requires a separate user request and final approval. Never use generic browser tools to operate an account, fill credentials or bypass a refusal.',
-  '- Use the visual built-in browser (`browser_exec` / `browser_navigate`) only when: (1) the user explicitly asks to open/preview/browse a page visually, (2) the task requires live client-side JS rendering or interactive UI actions (clicking or screenshots on public sites), or (3) inspecting a local `localhost` dev server preview.',
+  'Web lookup vs browser routing (match the tool to what the user can actually see):',
+  '- Background lookups (web search, repository/docs lookup, API queries, reading static pages): use `web_search`, `web_extract`, or CLI/API calls. Do NOT open any browser for routine information retrieval.',
+  '- To show a page to the user, or to read what the user currently sees in the built-in browser pane: use `desktop_preview` (`open` / `read` / `close`). This is the only tool that reaches the visible built-in pane, including a local `localhost` dev server preview.',
+  '- Automated multi-step interaction with a public site (JS-rendered pages, clicking, screenshots): use `browser_exec`. It drives a separate automation browser, not the visible built-in pane; by default it is a background headless Chromium the user cannot see. Do not tell the user it is showing them the page. Use `desktop_preview` if they need to see it.',
+  '- Account websites use only the connector card and the user-selected built-in tab. On explicit interactive requests use desktop_preview inspect_page, fill_draft or submit_form. The user chooses read once or temporary read and fill. Fill requested fields sequentially. Submission requires a separate user request and final approval. Never use `browser_exec` or other generic browser tools to operate an account, fill credentials or bypass a refusal.',
 ].join('\n');
 const CURATED_INSTRUCTION = [
   'Curated skill creation mode:',

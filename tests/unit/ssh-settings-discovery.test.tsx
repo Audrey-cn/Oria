@@ -32,6 +32,7 @@ const savedHost = {
 };
 
 function installSshApi(initialEnabled = false, connections: (typeof savedHost)[] = []) {
+  const trustHostKey = vi.fn(async (_request: unknown) => ({ ok: true }));
   let enabled = initialEnabled;
   const listeners = new Set<(enabled: boolean) => void>();
   const scan = vi.fn(async () => [
@@ -62,11 +63,12 @@ function installSshApi(initialEnabled = false, connections: (typeof savedHost)[]
       },
       test,
       add,
+      trustHostKey,
       openTerminal,
     },
     terminal: { onData: () => () => {}, onExit: () => () => {}, kill },
   });
-  return { scan, test, add, openTerminal, kill };
+  return { scan, test, add, openTerminal, kill, trustHostKey };
 }
 
 function renderSshSettings(initialEnabled = false) {
@@ -204,5 +206,75 @@ describe('SSH host settings', () => {
     } finally {
       useAppStore.getState().setPendingLaunchTask(null);
     }
+  });
+
+  describe('host key trust', () => {
+    const fingerprint = 'SHA256:LNpZcwbOQU4d0OLCQOQ929uBmlUSSzDSMn05GPNhVqg';
+    const hostKey = {
+      host: 'build.example.test',
+      port: 2222,
+      keyType: 'ssh-ed25519',
+      fingerprint,
+      keys: [{ keyType: 'ssh-ed25519', fingerprint }],
+    };
+    const unknown = {
+      ok: false,
+      errorClass: 'host-key-unknown',
+      message: 'not trusted',
+      hostKey,
+    };
+
+    it('shows the fingerprint and trusts only after an explicit click, then retests', async () => {
+      const { test, trustHostKey } = renderSshSettings(true);
+      test.mockResolvedValueOnce(unknown as never);
+      fireEvent.click(await screen.findByRole('button', { name: 'Test connection: build' }));
+      expect(await screen.findByText(fingerprint)).toBeTruthy();
+      expect(screen.getByText(/Host key not trusted yet/)).toBeTruthy();
+      expect(trustHostKey).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Trust this host' }));
+      await waitFor(() =>
+        expect(trustHostKey).toHaveBeenCalledExactlyOnceWith({
+          host: 'build.example.test',
+          port: 2222,
+          fingerprints: [fingerprint],
+        })
+      );
+      await waitFor(() => expect(test).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByText(fingerprint)).toBeNull());
+      expect(await screen.findByText('Connection test succeeded.')).toBeTruthy();
+    });
+
+    it('cancel keeps the host untrusted and never writes', async () => {
+      const { test, trustHostKey } = renderSshSettings(true);
+      test.mockResolvedValueOnce(unknown as never);
+      fireEvent.click(await screen.findByRole('button', { name: 'Test connection: build' }));
+      await screen.findByText(fingerprint);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(fingerprint)).toBeNull();
+      expect(trustHostKey).not.toHaveBeenCalled();
+    });
+
+    it('keeps the prompt and reports when trusting is refused', async () => {
+      const { test, trustHostKey } = renderSshSettings(true);
+      trustHostKey.mockResolvedValueOnce({ ok: false, reason: 'changed' } as never);
+      test.mockResolvedValueOnce(unknown as never);
+      fireEvent.click(await screen.findByRole('button', { name: 'Test connection: build' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Trust this host' }));
+      expect(await screen.findByText(/Could not trust this host/)).toBeTruthy();
+      expect(test).toHaveBeenCalledTimes(1);
+    });
+
+    it('never offers to trust a changed host key', async () => {
+      const { test } = renderSshSettings(true);
+      test.mockResolvedValueOnce({
+        ok: false,
+        errorClass: 'host-key-changed',
+        message: 'changed',
+      } as never);
+      fireEvent.click(await screen.findByRole('button', { name: 'Test connection: build' }));
+      expect(await screen.findByText(/Host key changed\. Connection refused/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Trust this host' })).toBeNull();
+    });
   });
 });

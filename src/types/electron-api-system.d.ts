@@ -518,6 +518,7 @@ declare global {
           errorClass?:
             | 'unreachable'
             | 'auth-failed'
+            | 'host-key-unknown'
             | 'host-key-changed'
             | 'workspace-unavailable'
             | 'timeout'
@@ -556,7 +557,28 @@ declare global {
         keyPath?: string;
         remoteDirectory?: string;
         useSshConfig?: boolean;
-      }) => Promise<{ ok: true } | { ok: false; errorClass: string; message: string }>;
+      }) => Promise<
+        | { ok: true }
+        | {
+            ok: false;
+            errorClass: string;
+            message: string;
+            hostKey?: {
+              host: string;
+              port: number;
+              keyType: string;
+              fingerprint: string;
+              keys: Array<{ keyType: string; fingerprint: string }>;
+            };
+          }
+      >;
+      trustHostKey: (request: {
+        host: string;
+        port: number;
+        fingerprints: string[];
+      }) => Promise<
+        { ok: true } | { ok: false; reason: 'unavailable' | 'changed' | 'invalid' | 'failed' }
+      >;
       runWorkspaceCommand: (
         id: string,
         command: string

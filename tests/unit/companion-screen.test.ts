@@ -185,7 +185,8 @@ describe('companion screen', () => {
         'ConnectTimeout=10',
       ])
     );
-    const hostKeyOption = args.indexOf('StrictHostKeyChecking=accept-new');
+    const hostKeyOption = args.indexOf('StrictHostKeyChecking=yes');
+    expect(args.some((arg) => arg.startsWith('UserKnownHostsFile='))).toBe(true);
     expect(hostKeyOption).toBeGreaterThan(0);
     expect(args[hostKeyOption - 1]).toBe('-o');
     expect(args.slice(-4)).toEqual([

@@ -2974,6 +2974,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
       },
       connect: async (id) => setMockSshStatus(id, 'connected'),
       disconnect: async (id) => setMockSshStatus(id, 'disconnected'),
+      trustHostKey: async () => ({ ok: true as const }),
       onStatusChanged: (listener) => makeUnsubscribe(sshStatusListeners, listener),
       listWorkspace: sshDesktopOnly,
       listRemoteDirectory: sshDesktopOnly,

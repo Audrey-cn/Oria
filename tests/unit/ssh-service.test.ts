@@ -71,7 +71,9 @@ describe('sshService truthful connect', () => {
     const args = sshService.buildTerminalArgs({ source: 'ssh-config', host: 'my-build' });
     expect(args).toContain('-tt');
     expect(args).not.toContain('RemoteCommand=none');
-    expect(args).toContain('StrictHostKeyChecking=accept-new');
+    expect(args).toContain('StrictHostKeyChecking=ask');
+    expect(args).not.toContain('StrictHostKeyChecking=accept-new');
+    expect(args.some((arg) => arg.startsWith('UserKnownHostsFile='))).toBe(true);
     expect(args).toContain('ClearAllForwardings=yes');
     expect(args).not.toContain('-l');
     expect(args).not.toContain('-p');

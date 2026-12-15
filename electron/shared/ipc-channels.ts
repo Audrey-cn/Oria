@@ -641,6 +641,7 @@ export const INVOKE_CHANNELS = {
   'ssh:add': { type: 'invoke' as const, preloadParamCount: 1 },
   'ssh:update': { type: 'invoke' as const, preloadParamCount: 1 },
   'ssh:remove': { type: 'invoke' as const, preloadParamCount: 1 },
+  'ssh:trust-host-key': { type: 'invoke' as const, preloadParamCount: 1 },
   'ssh:run-workspace-command': { type: 'invoke' as const, preloadParamCount: 2 },
   'ssh:update-workspace-text': { type: 'invoke' as const, preloadParamCount: 4 },
   'ssh:create-workspace-text': { type: 'invoke' as const, preloadParamCount: 3 },

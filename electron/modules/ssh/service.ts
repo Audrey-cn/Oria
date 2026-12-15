@@ -9,7 +9,8 @@ import {
   type SshTransport,
 } from './connection';
 import { discoverLocalSshHosts, isSshConfigAlias } from './discovery';
-import { probeSshConnection, type SshProbeResult } from './probe';
+import { discoverHostKey, knownHostsOption } from './host-keys';
+import { buildSshDestinationArgs, probeSshConnection, type SshProbeResult } from './probe';
 import { classifySshLatency, type RemoteHealthState } from './remote-health-supervisor';
 import {
   getRemoteGitDiffSummary,
@@ -270,8 +271,12 @@ export const sshService = {
       'BatchMode=no',
       '-o',
       'ConnectTimeout=10',
+      // Interactive PTY: OpenSSH itself shows the fingerprint and asks. The answer is
+      // recorded in the Oria-managed known_hosts (first UserKnownHostsFile), never ~/.ssh.
       '-o',
-      'StrictHostKeyChecking=accept-new',
+      'StrictHostKeyChecking=ask',
+      '-o',
+      knownHostsOption(),
       '-o',
       'ClearAllForwardings=yes',
       '-o',
@@ -524,7 +529,10 @@ export const sshService = {
       return { ok: true };
     } catch (error) {
       if (!(error instanceof SshConnectionError)) throw error;
-      return { ok: false, errorClass: error.errorClass, message: error.message };
+      const failure = { ok: false, errorClass: error.errorClass, message: error.message } as const;
+      if (error.errorClass !== 'host-key-unknown') return failure;
+      const hostKey = await discoverHostKey(buildSshDestinationArgs(target));
+      return hostKey ? { ...failure, hostKey } : failure;
     }
   },
 

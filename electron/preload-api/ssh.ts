@@ -36,13 +36,27 @@ export interface SshConnectionUpdateRequest {
 export type SshErrorClass =
   | 'unreachable'
   | 'auth-failed'
+  | 'host-key-unknown'
   | 'host-key-changed'
   | 'workspace-unavailable'
   | 'timeout'
   | 'unknown';
 
+export interface SshHostKeyInfo {
+  host: string;
+  port: number;
+  keyType: string;
+  fingerprint: string;
+  keys: Array<{ keyType: string; fingerprint: string }>;
+}
+
 export type SshProbeResult =
-  { ok: true } | { ok: false; errorClass: SshErrorClass; message: string };
+  | { ok: true }
+  | { ok: false; errorClass: SshErrorClass; message: string; hostKey?: SshHostKeyInfo };
+
+export type SshTrustHostKeyResult =
+  | { ok: true }
+  | { ok: false; reason: 'unavailable' | 'changed' | 'invalid' | 'failed' };
 
 // The existing Settings toggle owns the runtime flag. Share its successful
 // changes with the discovery panel in this renderer without adding another IPC.
@@ -112,6 +126,8 @@ export function createSshApi(ipcRenderer: IpcRenderer) {
     connect: (id: string) => ipcRenderer.invoke(ch('ssh:connect'), id),
     test: (conn: TestSshConnectionRequest) =>
       ipcRenderer.invoke(ch('ssh:test'), conn) as Promise<SshProbeResult>,
+    trustHostKey: (request: { host: string; port: number; fingerprints: string[] }) =>
+      ipcRenderer.invoke(ch('ssh:trust-host-key'), request) as Promise<SshTrustHostKeyResult>,
     disconnect: (id: string) => ipcRenderer.invoke(ch('ssh:disconnect'), id),
     onStatusChanged: (callback: (data: SshStatusChangedEvent) => void) =>
       onIpcEvent(ipcRenderer, 'ssh:status-changed', callback),

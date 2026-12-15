@@ -50,12 +50,25 @@ vi.mock('electron', () => ({
   ipcMain: {
     handle: vi.fn((channel: string, handler: IpcHandler) => harness.handlers.set(channel, handler)),
   },
-  app: { once: vi.fn() },
+  app: { once: vi.fn(), getPath: vi.fn(() => '/tmp/oria-ipc-boundary-userdata') },
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
 }));
 
 vi.mock('@electron/modules/window-registry/service', () => ({
   windowRegistryService: { getByWebContentsId: harness.getByWebContentsId },
+}));
+
+vi.mock('@electron/modules/ssh/host-keys', () => ({
+  configureOriaKnownHosts: vi.fn(() => '/tmp/oria-ipc-boundary-userdata/ssh/known_hosts'),
+  trustHostKey: vi.fn(async () => ({ written: 1 })),
+  HostKeyTrustError: class HostKeyTrustError extends Error {
+    constructor(
+      readonly reason: string,
+      message: string
+    ) {
+      super(message);
+    }
+  },
 }));
 
 vi.mock('@electron/modules/ssh/service', () => ({
@@ -103,6 +116,7 @@ const channels: Array<[string, keyof typeof harness.service, unknown[]]> = [
   ['ssh:test', 'test', [{ host: 'example.invalid' }]],
   ['ssh:disconnect', 'disconnect', ['c1']],
 ];
+const trustChannel = 'ssh:trust-host-key';
 
 describe('SSH IPC boundary', () => {
   beforeAll(async () => {
@@ -119,6 +133,22 @@ describe('SSH IPC boundary', () => {
     for (const [channel] of channels) {
       expect(harness.handlers.has(channel)).toBe(true);
     }
+  });
+
+  it('gates and validates the host-key trust channel', async () => {
+    const handler = harness.handlers.get(trustChannel)!;
+    const request = { host: 'box.example', port: 22, fingerprints: ['SHA256:' + 'a'.repeat(43)] };
+    for (const [event] of nonMainEvents) {
+      await expect(handler(event, request)).rejects.toThrow('Main window access required.');
+    }
+    harness.flagState.enabled = false;
+    await expect(handler(mainEvent, request)).rejects.toThrow(/disabled/);
+    harness.flagState.enabled = true;
+    await expect(handler(mainEvent, { ...request, extra: 1 })).resolves.toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    await expect(handler(mainEvent, request)).resolves.toEqual({ ok: true });
   });
 
   it('rejects an invalid snippet limit before reading the workspace', async () => {

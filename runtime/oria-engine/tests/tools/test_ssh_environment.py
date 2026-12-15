@@ -63,8 +63,40 @@ class TestBuildSSHCommand:
         env = SSHEnvironment(host="h", user="u")
         cmd = " ".join(env._build_ssh_command())
         for flag in ("ControlMaster=auto", "ControlPersist=300",
-                      "BatchMode=yes", "StrictHostKeyChecking=accept-new"):
+                      "BatchMode=yes", "StrictHostKeyChecking=yes"):
             assert flag in cmd
+
+    def test_known_hosts_files_include_oria_managed_and_user_default(self, monkeypatch):
+        monkeypatch.setenv("ORIA_SSH_KNOWN_HOSTS_FILE", "/Users/a b/Library/ssh/known_hosts")
+        env = SSHEnvironment(host="h", user="u")
+        cmd = env._build_ssh_command()
+        assert "StrictHostKeyChecking=accept-new" not in cmd
+        assert ('UserKnownHostsFile="/Users/a b/Library/ssh/known_hosts" "~/.ssh/known_hosts"'
+                in cmd)
+
+    def test_known_hosts_defaults_to_user_file_without_oria_env(self, monkeypatch):
+        monkeypatch.delenv("ORIA_SSH_KNOWN_HOSTS_FILE", raising=False)
+        env = SSHEnvironment(host="h", user="u")
+        assert 'UserKnownHostsFile="~/.ssh/known_hosts"' in env._build_ssh_command()
+
+    def test_unknown_host_key_gets_actionable_error(self, monkeypatch):
+        failed = subprocess.CompletedProcess([], 255, stdout="", stderr="Host key verification failed.\n")
+        monkeypatch.setattr("tools.environments.ssh.subprocess.run",
+                            lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="hostname box\nuser alice\nport 22\n"))
+        monkeypatch.setattr(ssh_env.SSHEnvironment, "_run_ssh", lambda self, *a, **k: failed)
+        with pytest.raises(ssh_env.EnvironmentConnectionError) as err:
+            SSHEnvironment(host="h", user="u", probe_only=True)
+        assert "主机指纹未确认，请在 设置 → 工作区与开发 → SSH 远程主机管理 中信任该主机" in err.value.reason
+
+    def test_changed_host_key_is_refused_with_warning(self, monkeypatch):
+        failed = subprocess.CompletedProcess(
+            [], 255, stdout="", stderr="WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.\n")
+        monkeypatch.setattr("tools.environments.ssh.subprocess.run",
+                            lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="hostname box\nuser alice\nport 22\n"))
+        monkeypatch.setattr(ssh_env.SSHEnvironment, "_run_ssh", lambda self, *a, **k: failed)
+        with pytest.raises(ssh_env.EnvironmentConnectionError) as err:
+            SSHEnvironment(host="h", user="u", probe_only=True)
+        assert "不一致" in err.value.reason
 
     def test_controlmaster_gated_off_on_windows(self, monkeypatch):
         """#73927: Windows OpenSSH has no Unix-domain ControlMaster, so the
@@ -79,7 +111,7 @@ class TestBuildSSHCommand:
         # Non-multiplex flags must still be present — the backend works,
         # just without connection pooling.
         assert "BatchMode=yes" in cmd
-        assert "StrictHostKeyChecking=accept-new" in cmd
+        assert "StrictHostKeyChecking=yes" in cmd
         assert env._build_ssh_command()[-1] == "u@h"
 
 

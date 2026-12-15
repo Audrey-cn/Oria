@@ -60,7 +60,9 @@ describe('buildProbeArgs', () => {
     const args = buildProbeArgs(KEY_TARGET);
     expect(args).toContain('BatchMode=yes');
     expect(args).toContain('ConnectTimeout=10');
-    expect(args).toContain('StrictHostKeyChecking=accept-new');
+    expect(args).toContain('StrictHostKeyChecking=yes');
+    expect(args).not.toContain('StrictHostKeyChecking=accept-new');
+    expect(args).toContain('UserKnownHostsFile="~/.ssh/known_hosts"');
     expect(args).toEqual(expect.arrayContaining(['-p', '2222', '-i', '/home/u/.ssh/id_ed25519']));
     expect(args.slice(-3)).toEqual(['deploy@box.example', 'exit', '0']);
   });
@@ -102,7 +104,7 @@ describe('classifySshFailure', () => {
   it.each([
     ['WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!', 'host-key-changed'],
     ['Offending ECDSA key in /Users/u/.ssh/known_hosts:3', 'host-key-changed'],
-    ['Host key verification failed.', 'host-key-changed'],
+    ['Host key verification failed.', 'host-key-unknown'],
     ['deploy@box.example: Permission denied (publickey).', 'auth-failed'],
     ['ssh: connect to host box.example port 2222: Connection refused', 'unreachable'],
     ['ssh: connect to host box.example port 22: No route to host', 'unreachable'],
@@ -205,6 +207,51 @@ describe('probeSshConnection', () => {
     });
     const result = await probeSshConnection(KEY_TARGET, { spawn: spawn as never });
     expect(result).toMatchObject({ ok: false, errorClass: 'host-key-changed' });
+  });
+
+  it('reports an unknown host key with its fingerprint instead of failing generically', async () => {
+    const { spawn } = spawnFactory({ exitCode: 255, stderr: 'Host key verification failed.\n' });
+    const hostKey = {
+      host: 'box.example',
+      port: 2222,
+      keyType: 'ssh-ed25519',
+      fingerprint: 'SHA256:LNpZcwbOQU4d0OLCQOQ929uBmlUSSzDSMn05GPNhVqg',
+      keys: [{ keyType: 'ssh-ed25519', fingerprint: 'SHA256:LNpZcwbOQU4d0OLCQOQ929uBmlUSSzDSMn05GPNhVqg' }],
+    };
+    const result = await probeSshConnection(KEY_TARGET, {
+      spawn: spawn as never,
+      discoverHostKey: async () => hostKey,
+    });
+    expect(result).toMatchObject({ ok: false, errorClass: 'host-key-unknown', hostKey });
+  });
+
+  it('still reports an unknown key when the fingerprint cannot be read', async () => {
+    const { spawn } = spawnFactory({ exitCode: 255, stderr: 'Host key verification failed.\n' });
+    const result = await probeSshConnection(KEY_TARGET, {
+      spawn: spawn as never,
+      discoverHostKey: async () => undefined,
+    });
+    expect(result).toMatchObject({ ok: false, errorClass: 'host-key-unknown' });
+    expect(result).not.toHaveProperty('hostKey');
+  });
+
+  it('never offers a fingerprint for a changed key and warns strongly', async () => {
+    const { spawn } = spawnFactory({
+      exitCode: 255,
+      stderr: 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.\n',
+    });
+    let scanned = false;
+    const result = await probeSshConnection(KEY_TARGET, {
+      spawn: spawn as never,
+      discoverHostKey: async () => {
+        scanned = true;
+        return undefined;
+      },
+    });
+    expect(result).toMatchObject({ ok: false, errorClass: 'host-key-changed' });
+    expect(result).not.toHaveProperty('hostKey');
+    expect(scanned).toBe(false);
+    if (!result.ok) expect(result.message).toMatch(/WARNING.*intercepted/);
   });
 
   it('classifies unreachable hosts from stderr', async () => {

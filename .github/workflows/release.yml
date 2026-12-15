@@ -45,6 +45,7 @@ jobs:
       - name: Build desktop and verify optional account sign-in
         env:
           ORIA_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET }}
           ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
           ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
         run: npm run build:release
@@ -80,6 +81,7 @@ jobs:
       - name: Build desktop and verify optional account sign-in
         env:
           ORIA_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET }}
           ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
           ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
         run: npm run build:release
@@ -112,6 +114,7 @@ jobs:
       - name: Build desktop and verify optional account sign-in
         env:
           ORIA_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET }}
           ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
           ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
         run: npm run build:release

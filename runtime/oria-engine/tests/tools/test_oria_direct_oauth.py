@@ -336,7 +336,7 @@ def test_desktop_sign_in_rejects_wrong_endpoint_scope_or_custom_manifest(monkeyp
     assert not mcp_catalog.google_desktop_config(replace(entry, manifest_path=manifest))
 
 
-@pytest.mark.parametrize("key", ["ORIA_GOOGLE_DESKTOP_CLIENT_ID", "ORIA_MICROSOFT_DESKTOP_CLIENT_ID",
+@pytest.mark.parametrize("key", ["ORIA_GOOGLE_DESKTOP_CLIENT_ID", "ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", "ORIA_MICROSOFT_DESKTOP_CLIENT_ID",
                                   "ORIA_X_DESKTOP_CLIENT_ID", "ORIA_GITHUB_DESKTOP_CLIENT_ID"])
 def test_profile_files_and_secrets_cannot_supply_desktop_registration(tmp_path, monkeypatch, key):
     import os
@@ -388,3 +388,77 @@ async def test_excess_returned_grant_cannot_replace_saved_or_live_tokens(name, t
             assert (await provider.context.storage.get_tokens()).access_token == "old"
     finally:
         mcp_oauth_manager.reset_manager_for_tests()
+
+
+DESKTOP_SECRET = ("GOCSPX-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4")[:35]
+
+
+def _google_token_request(grant="authorization_code", client=PUBLIC_ID):
+    import httpx
+    from types import SimpleNamespace
+
+    context = SimpleNamespace(
+        server_url="https://gmailmcp.googleapis.com/mcp/v1",
+        client_metadata=SimpleNamespace(scope="https://www.googleapis.com/auth/gmail.readonly"),
+        client_info=SimpleNamespace(client_id=client),
+    )
+    data = {"grant_type": grant, "client_id": client, "code_verifier": "v"}
+    request = httpx.Request("POST", "https://oauth2.googleapis.com/token", data=data)
+    return context, request
+
+
+def _body(request):
+    return {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+
+
+@pytest.mark.parametrize("grant", ["authorization_code", "refresh_token"])
+def test_google_desktop_secret_sent_when_configured(monkeypatch, grant):
+    from tools import oria_direct_oauth as direct
+
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", PUBLIC_ID)
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", DESKTOP_SECRET)
+    context, request = _google_token_request(grant)
+    direct.prepare_token_request(context, request)
+    body = _body(request)
+    assert body["client_secret"] == DESKTOP_SECRET
+    assert body["code_verifier"] == "v" and body["client_id"] == PUBLIC_ID
+    assert request.headers["content-length"] == str(len(request.content))
+    assert "authorization" not in request.headers
+
+
+def test_google_desktop_secret_absent_malformed_or_foreign_is_not_sent(monkeypatch):
+    from tools import oria_direct_oauth as direct
+
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", PUBLIC_ID)
+    monkeypatch.delenv("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", raising=False)
+    context, request = _google_token_request()
+    direct.prepare_token_request(context, request)
+    assert "client_secret" not in _body(request)
+    for bad in ("fixture-secret", ("GOCSPX-" + "short"), DESKTOP_SECRET + "x", "gocspx-" + DESKTOP_SECRET[7:]):
+        monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", bad)
+        context, request = _google_token_request()
+        direct.prepare_token_request(context, request)
+        assert "client_secret" not in _body(request)
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", DESKTOP_SECRET)
+    # A different (e.g. Web) client never receives the desktop secret.
+    other = ("999-other." + "apps.googleusercontent.com")
+    context, request = _google_token_request(client=other)
+    direct.prepare_token_request(context, request)
+    assert "client_secret" not in _body(request)
+
+
+def test_google_desktop_secret_keeps_origin_check_and_is_launch_only(monkeypatch):
+    import httpx
+
+    from oria_core_constants import is_launch_only_env_key
+    from tools import oria_direct_oauth as direct
+
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_ID", PUBLIC_ID)
+    monkeypatch.setenv("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", DESKTOP_SECRET)
+    context, _ = _google_token_request()
+    evil = httpx.Request("POST", "https://evil.example/token", data={"client_id": PUBLIC_ID, "grant_type": "refresh_token"})
+    with pytest.raises(ValueError) as caught:
+        direct.prepare_token_request(context, evil)
+    assert DESKTOP_SECRET not in str(caught.value)
+    assert b"client_secret" not in evil.content
+    assert is_launch_only_env_key("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET")

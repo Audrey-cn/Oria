@@ -8,6 +8,7 @@ import { parse } from 'yaml';
 
 const publicIds = {
   ORIA_GOOGLE_DESKTOP_CLIENT_ID: ('0-testonly.' + 'apps.googleusercontent.com'),
+  ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ('GOCSPX-' + 'abcdefghijklmnopqrstuvwxyz_-'),
   ORIA_MICROSOFT_DESKTOP_CLIENT_ID: '00000000-0000-4000-8000-000000000000',
   ORIA_GITHUB_DESKTOP_CLIENT_ID: 'Ov23liAbCdEf01234567',
 };
@@ -49,7 +50,13 @@ describe('desktop login release wiring', () => {
       expect(stale.output).not.toContain(publicIds.ORIA_GOOGLE_DESKTOP_CLIENT_ID);
       bundle('renderer', JSON.stringify(publicIds.ORIA_GITHUB_DESKTOP_CLIENT_ID));
       expect(verifyInputs(publicIds, root).status).toBe(1);
+      bundle('renderer', JSON.stringify(publicIds.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET));
+      const leaked = verifyInputs(publicIds, root);
+      expect(leaked.status).toBe(1);
+      expect(leaked.output).not.toContain(publicIds.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET);
       bundle('renderer', 'export default {};');
+      bundle('preload', JSON.stringify(publicIds.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET));
+      expect(verifyInputs(publicIds, root).status).toBe(1);
       bundle('preload', JSON.stringify(publicIds));
       expect(verifyInputs(publicIds, root).status).toBe(1);
     } finally {
@@ -121,6 +128,18 @@ describe('desktop login release input verification', () => {
     expect(status).toBe(1);
     expect(output).toContain('Invalid ' + name);
     expect(output).not.toContain(malformed);
+  });
+
+  it('treats the Google desktop secret as optional and only valid with its client ID', () => {
+    const { ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: secret, ...withoutSecret } = publicIds;
+    expect(verifyInputs(withoutSecret).status).toBe(0);
+    expect(verifyInputs({ ...withoutSecret, ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: '' }).status).toBe(
+      0
+    );
+    const { ORIA_GOOGLE_DESKTOP_CLIENT_ID: _id, ...noId } = publicIds;
+    const orphan = verifyInputs(noId);
+    expect(orphan.status).toBe(1);
+    expect(orphan.output).not.toContain(secret);
   });
 
   it('accepts the three release IDs and leaves X on fallback', () => {

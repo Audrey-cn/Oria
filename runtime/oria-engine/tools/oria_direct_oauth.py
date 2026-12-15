@@ -17,6 +17,9 @@ _GITHUB = "https://api.githubcopilot.com/mcp/readonly"
 _X = "https://api.x.com/mcp?read_only=true"
 _DIRECT = _GOOGLE | {_GITHUB, _X}
 GOOGLE_DESKTOP_ID = re.compile(r"[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com")
+# Google issues installed-app clients a secret that its docs call non-confidential,
+# yet the token endpoint can still demand it alongside PKCE. Optional build input.
+GOOGLE_DESKTOP_SECRET = re.compile(r"GOCSPX-[A-Za-z0-9_-]{28}")
 # OAuth Apps have case-sensitive client IDs. Exclude GitHub App IDs (Iv1./Iv23...).
 GITHUB_DESKTOP_ID = re.compile(r"(?:Ov23li[A-Za-z0-9]{14}|[A-Fa-f0-9]{20})")
 GITHUB_DEVICE_SCOPE = "read:user"
@@ -122,6 +125,7 @@ def prepare_token_request(context, request) -> None:
         return
     if is_workspace(context):
         _require_origin(request.url, "oauth2.googleapis.com")
+        _add_google_desktop_secret(context, request)
     elif context.server_url == _GITHUB:
         _require_origin(request.url, "github.com")
         # GitHub defaults to application/x-www-form-urlencoded.
@@ -134,3 +138,39 @@ def _require_origin(url, host: str) -> None:
     parsed = urlsplit(str(url))
     if parsed.scheme != "https" or parsed.netloc != host:
         raise ValueError(f"Expected OAuth endpoint on https://{host}. Check the server metadata.")
+
+
+def _add_google_desktop_secret(context, request) -> None:
+    """client_secret_post for the publisher's Google desktop client only; PKCE stays in place.
+
+    The value comes from the launch-only environment, never from profile config
+    or disk, and is never logged or put in an error message.
+    """
+    import os
+    from urllib.parse import parse_qsl, urlencode
+
+    secret = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_SECRET", "")
+    client = os.environ.get("ORIA_GOOGLE_DESKTOP_CLIENT_ID", "")
+    if not GOOGLE_DESKTOP_SECRET.fullmatch(secret) or not GOOGLE_DESKTOP_ID.fullmatch(client):
+        return
+    info = getattr(context, "client_info", None)
+    if getattr(info, "client_id", None) != client:
+        return
+    request.read()
+    fields = parse_qsl(request.content.decode("utf-8"), keep_blank_values=True)
+    if dict(fields).get("client_id") != client or any(k in ("client_secret", "client_assertion") for k, _ in fields):
+        return
+    if dict(fields).get("grant_type") not in ("authorization_code", "refresh_token"):
+        return
+    fields.append(("client_secret", secret))
+    body = urlencode(fields).encode("ascii")
+    request.headers.pop("authorization", None)
+    request.headers["Content-Length"] = str(len(body))
+    request._content = body
+    request.stream = _byte_stream(body)
+
+
+def _byte_stream(body: bytes):
+    import httpx
+
+    return httpx.ByteStream(body)

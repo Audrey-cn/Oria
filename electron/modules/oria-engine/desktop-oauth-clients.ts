@@ -1,7 +1,11 @@
 // These are native app identifiers. Never read a credential file, a secret or a
-// profile's settings to populate this build-time allowlist.
+// profile's settings to populate this build-time allowlist. The one exception is
+// Google's installed-app client secret: Google documents it as non-confidential
+// for desktop apps and its token endpoint can require it alongside PKCE. It is
+// optional, main-process only, and never logged or sent to a renderer.
 const clientIdPatterns = {
   ORIA_GOOGLE_DESKTOP_CLIENT_ID: /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/,
+  ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: /^GOCSPX-[A-Za-z0-9_-]{28}$/,
   ORIA_GITHUB_DESKTOP_CLIENT_ID: /^(?:Ov23li[A-Za-z0-9]{14}|[a-fA-F0-9]{20})$/,
   ORIA_X_DESKTOP_CLIENT_ID: /^[a-zA-Z0-9_-]{16,96}$/,
   ORIA_MICROSOFT_DESKTOP_CLIENT_ID:
@@ -18,6 +22,8 @@ export function publicDesktopClientIds(source: NodeJS.ProcessEnv): NodeJS.Proces
       if (id !== '00000000-0000-0000-0000-000000000000') ids[name] = id.toLowerCase();
     } else ids[name] = id;
   }
+  // A secret without its client ID is meaningless; never embed it alone.
+  if (!ids.ORIA_GOOGLE_DESKTOP_CLIENT_ID) delete ids.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET;
   return ids;
 }
 

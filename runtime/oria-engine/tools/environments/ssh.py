@@ -128,6 +128,8 @@ class SSHEnvironment(BaseEnvironment):
     # they stay out of the remote snapshot under multiplex.
     _profile_scoped_passthrough = True
     _passwordless_sudo_probe_supported = True
+    # Class-level default so instances built without __init__ (tests, subclasses) stay strict.
+    _host_key_args: list = _host_key_args(None)
 
     def __init__(self, host: str, user: str, cwd: str = "~",
                  timeout: int = 60, port: int = 22, key_path: str = "",

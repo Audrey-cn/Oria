@@ -208,7 +208,7 @@ describe('automation recipes market', () => {
         /authorized Google Gmail connector exclusively|仅使用已授权的 Google Gmail 连接器/
       );
       expect(payload.prompt).toMatch(
-        /unauthorized[^.]*stop[^.]*Settings → Skills & plugins|未授权[^。]*停止[^。]*设置 → 技能与插件/
+        /unauthorized[^.]*stop[^.]*Settings → Connections & Channels → MCP servers|未授权[^。]*停止[^。]*设置 → 连接与频道 → MCP 服务/
       );
       expect(payload.prompt).toMatch(/no other tool or fallback|禁止使用任何其他工具或备用途径/);
       expect(payload.prompt).not.toMatch(/Mail\.app|osascript/i);

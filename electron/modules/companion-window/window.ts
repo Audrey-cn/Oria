@@ -204,13 +204,17 @@ export function getCompanionPopover(): BrowserWindow | null {
   return window && !window.isDestroyed() ? window : null;
 }
 
-export async function deliverCompanionNotification({
-  title,
-  body,
-}: {
-  title: string;
-  body: string;
-}): Promise<boolean> {
+export async function deliverCompanionNotification(
+  {
+    title,
+    body,
+  }: {
+    title: string;
+    body: string;
+  },
+  // A popover notice cannot route a click, so a clickable notice still gets a system banner.
+  { requireClickable = false }: { requireClickable?: boolean } = {}
+): Promise<boolean> {
   if (!isCompanionVisibleOnDesktop()) return false;
   // A quiet Companion consumes the notice so routing does not fall back to a system banner.
   if (companionMissionBridge.isQuietMode()) return true;
@@ -238,7 +242,7 @@ export async function deliverCompanionNotification({
     // Only suppress the native OS notification when the popover is open and displays
     // readable title/body text. When only the 96x96 orb is visible, pulse the orb ring
     // visually but return false so the OS still delivers a readable notification.
-    return popoverVisible && accepted === true;
+    return popoverVisible && accepted === true && !requireClickable;
   } catch {
     return false;
   } finally {

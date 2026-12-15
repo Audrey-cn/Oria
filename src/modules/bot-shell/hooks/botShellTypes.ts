@@ -48,7 +48,12 @@ export interface BotShellController {
   retryConversation: () => void;
   onAnswer?: ElectronAPI['oriaCore']['respond'];
   sendPrompt: (text: string, attachments?: readonly BotAttachment[]) => Promise<boolean>;
-  sendHandoff?: (botId: string, text: string, receiptId: string) => Promise<boolean>;
+  sendHandoff?: (
+    botId: string,
+    text: string,
+    receiptId: string,
+    sessionOverride?: string
+  ) => Promise<boolean>;
   pendingSteerCount?: number;
   clearContext?: () => Promise<boolean>;
   deleteMessage?: (messageId: string, archivedId?: string) => void;

@@ -18,8 +18,43 @@ type Entry = { at: number; value: Omit<BotCapabilityInput, 'slug' | 'engine'> };
 const cache = new Map<string, Entry>();
 let subscribed = false;
 
+let warmSlugs: readonly string[] = [];
+
 export function invalidateBotCapabilityCache(): void {
-  cache.clear();
+  // Entries stay usable as stale data for a send that cannot wait; refresh them in the background.
+  for (const entry of cache.values()) entry.at = 0;
+  if (warmSlugs.length) void warmBotCapabilities(warmSlugs);
+}
+
+/** Fills the cache ahead of a send. Never throws. */
+export function warmBotCapabilities(slugs: readonly string[]): Promise<void> {
+  warmSlugs = slugs;
+  return readBotCapabilityManifest(slugs).then(
+    () => undefined,
+    () => undefined
+  );
+}
+
+function cachedInputs(slugs: readonly string[]): BotCapabilityInput[] {
+  return slugs.map((slug) => {
+    const engine = readBotBackendConfig(slug).engine;
+    const value = engine === 'oriaCore' ? cache.get(slug)?.value : undefined;
+    return { slug, engine, ...(value ?? {}) };
+  });
+}
+
+/** Send-path read: cached data (possibly stale) when the refresh is not ready within maxWaitMs. */
+export async function readBotCapabilityManifestFast(
+  slugs: readonly string[],
+  maxWaitMs = 100
+): Promise<Record<string, string>> {
+  warmSlugs = slugs;
+  const fresh = readBotCapabilityManifest(slugs);
+  fresh.catch(() => undefined);
+  const timeout = new Promise<undefined>((resolve) =>
+    setTimeout(() => resolve(undefined), maxWaitMs)
+  );
+  return (await Promise.race([fresh, timeout])) ?? buildBotCapabilityManifest(cachedInputs(slugs));
 }
 
 function subscribe(): void {

@@ -29,7 +29,7 @@ import {
   setOpenAtLoginEnabled,
 } from './macos-permissions';
 import { join } from 'node:path';
-import { showNotification } from '../ipc/notifications.ipc';
+import { showNotification, showNotificationWithClick } from '../ipc/notifications.ipc';
 import { installCSPHeaders } from '../shared/csp';
 import {
   registerQuickWindowShortcut,
@@ -134,7 +134,13 @@ import { RoutedBotTaskExecutor } from '../modules/bot-task-runner/routing-adapte
 import { cliAgentBotService } from '../modules/cli-agent-bot';
 import { commandExecutorService } from '../modules/command-executor';
 import { configureCommandOutputRedaction } from '../modules/command-executor/service';
-import { BotGoalStore, BotTaskLedgerService } from '../modules/bot-task-ledger';
+import {
+  BotGoalStore,
+  BotTaskLedgerService,
+  BotTaskNotifier,
+  createBotNameResolver,
+} from '../modules/bot-task-ledger';
+import { registerBotTaskViewingIpc } from '../modules/bot-task-ledger/notifications-ipc';
 import { configureBotTaskLedgerIpc } from '../modules/bot-task-ledger/ipc';
 import {
   BotTaskRunnerService,
@@ -512,11 +518,66 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         },
         { waitForStartup: () => startupPrerequisites }
       );
-      unconfigureBotTaskLedgerIpc = configureBotTaskLedgerIpc(
+      const unconfigureLedgerIpcBase = configureBotTaskLedgerIpc(
         botTaskLedgerService,
         botTaskRunnerService,
         botGoalStore
       );
+      const botNameResolver = createBotNameResolver({
+        loadProfiles: async () => (await oriaCoreRuntimeService?.getProfileCatalog?.(0))?.profiles,
+        onProfilesChanged: (listener) =>
+          oriaCoreRuntimeService?.onProfilesChanged?.(listener) ?? (() => undefined),
+      });
+      // Single owner of OS notifications for ledger-tracked tasks (see notifications.ts).
+      const botTaskNotifier = new BotTaskNotifier({
+        ledger: botTaskLedgerService,
+        show: (payload, onClick) => showNotificationWithClick(payload, onClick),
+        isEnabled: () => sessionStore.getSettings()?.systemNotifications !== false,
+        getLanguage: () => {
+          const stored = (sessionStore.getSettings() as { language?: string } | undefined)
+            ?.language;
+          return (stored === 'zh' || stored === 'en' ? stored : app.getLocale())
+            .toLowerCase()
+            .startsWith('zh')
+            ? 'zh'
+            : 'en';
+        },
+        isWindowFocused: () => {
+          const win = getMainWindow();
+          return Boolean(
+            win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+          );
+        },
+        resolveBotName: (botId) => botNameResolver.resolve(botId),
+        openTaskInbox: (taskId) => {
+          hideCompanionWindow();
+          const existing = getMainWindow();
+          const win = existing ?? createMainWindow();
+          if (existing) {
+            if (win.isMinimized()) win.restore();
+            win.show();
+            win.focus();
+          }
+          const send = () => {
+            if (!win.isDestroyed()) {
+              win.webContents.send('notifications:navigate', { kind: 'open-task-inbox', taskId });
+            }
+          };
+          if (!existing || win.webContents.isLoadingMainFrame()) {
+            win.webContents.once('did-finish-load', send);
+          } else {
+            send();
+          }
+        },
+      });
+      botTaskNotifier.start();
+      const unregisterBotTaskViewingIpc = registerBotTaskViewingIpc(botTaskNotifier);
+      unconfigureBotTaskLedgerIpc = () => {
+        botTaskNotifier.dispose();
+        botNameResolver.dispose();
+        unregisterBotTaskViewingIpc();
+        unconfigureLedgerIpcBase();
+      };
       // Publish every startup IPC surface before either background task can
       // settle, and keep the first window independent of their readiness.
       const startupServices = Promise.all([

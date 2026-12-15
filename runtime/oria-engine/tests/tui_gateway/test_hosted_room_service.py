@@ -2093,6 +2093,8 @@ def test_local_profiles_skips_delete_tombstones_and_dot_dirs(tmp_path: Path):
 
 
 def test_lead_routing_prompt_stays_bound_when_capability_notes_change(tmp_path: Path, monkeypatch):
+    """A deferred (non-live) routing task is re-planned on the next pass. Notes that changed since admission
+    must not change its prompt, or the replan collides with the admitted payload (TaskConflictError)."""
     from gateway import hosted_room_context
 
     db = tmp_path / "state.db"
@@ -2113,11 +2115,11 @@ def test_lead_routing_prompt_stays_bound_when_capability_notes_change(tmp_path: 
         db, room_id="room-lead", event_id="u1", kind="message.user", actor={"kind": "user", "id": "desktop"},
         payload={"text": "who takes this", "thread_id": "t1"})
     service.prepare_room(binding)
-    tasks = list(service._list_tasks("room-lead", ("queued", "running")))
-    assert len(tasks) == 1 and "connectors: gmail" in tasks[0]["payload"]["prompt"]
-    notes["ops"] = "connectors: none"  # changes after admission: must not conflict or re-admit
-    service.start()
-    _wait_for(lambda: any(event["kind"] == "message.member" for event in service._events("room-lead")))
-    assert service.stop(timeout=5.0)
-    kinds = [event["kind"] for event in service._events("room-lead")]
-    assert "room.assignment" in kinds and "message.member" in kinds
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("UPDATE hosted_room_driver_tasks SET status='deferred', execution_generation=1, result_json='{\"error\": \"x\"}', terminal_at=1").rowcount == 1
+    assert not list(service._list_tasks("room-lead", ("queued", "running", "stopping")))
+    notes["ops"] = "connectors: none"
+    service.prepare_room(binding)  # raises TaskConflictError without the prompt freeze
+    with sqlite3.connect(db) as conn:
+        prompts = [row[0] for row in conn.execute("SELECT payload_json FROM hosted_room_driver_tasks")]
+    assert len(prompts) == 1 and "connectors: gmail" in prompts[0] and "connectors: none" not in prompts[0]

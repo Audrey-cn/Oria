@@ -42,7 +42,7 @@ import {
   botShellPromptWithContext,
   type BotDeviceAwarenessContext,
 } from './useBotShellPromptContext';
-import { readBotCapabilityManifest } from '../model/botCapabilityLoader';
+import { readBotCapabilityManifestFast } from '../model/botCapabilityLoader';
 import { getDesktopMode } from '../model/desktopMode';
 import { useBotDeviceAwareness, referenceRule } from './useBotDeviceAwareness';
 import {
@@ -1086,7 +1086,7 @@ export function useBotShell(
           const isChief = profile === null || profile.toLowerCase() === 'default';
           const capabilities =
             direct && isChief && !text.trimStart().startsWith('/')
-              ? await readBotCapabilityManifest(
+              ? await readBotCapabilityManifestFast(
                   profilesRef.current.flatMap((bot) => (bot.profile ? [bot.profile] : []))
                 ).catch(() => undefined)
               : undefined;
@@ -1307,7 +1307,7 @@ export function useBotShell(
     );
   }, []);
   const sendHandoff = useCallback(
-    (botId: string, text: string, receiptId: string) => {
+    (botId: string, text: string, receiptId: string, sessionOverride?: string) => {
       const card = projectBotCards({
         profiles: profilesRef.current,
         sessions: sessionsRef.current,
@@ -1317,7 +1317,10 @@ export function useBotShell(
       if (!card) return Promise.resolve(false);
       const backend = readBotBackendConfig(card.profile);
       if (backend.engine !== 'oriaCore') return Promise.resolve(false);
-      const sessionId = resolveSessionIdForBot(card);
+      const sessionId =
+        sessionOverride && sessionsRef.current.some((entry) => entry.sessionId === sessionOverride)
+          ? sessionOverride
+          : resolveSessionIdForBot(card);
       return sendToBot(
         {
           key: card.id,

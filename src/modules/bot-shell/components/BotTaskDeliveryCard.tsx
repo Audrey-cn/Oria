@@ -6,6 +6,7 @@ import type {
   BotTaskRecord,
   BotTaskTier,
 } from '../../../../electron/modules/bot-task-ledger/types';
+import { readTaskHandoff } from '../../../shared/lib/botHandoff';
 import { formatBotUserError } from '../model/botErrorFormatting';
 import {
   botProposalReferences,
@@ -206,6 +207,11 @@ export function BotTaskDeliveryCard({
         <div className="bot-task-badges">
           {!delivery && (
             <span className="bot-task-badge">{formatTierLabel(task.tier, language)}</span>
+          )}
+          {readTaskHandoff(task).originBotId && (
+            <span className="bot-task-badge" data-handoff-origin>
+              {zh ? '转交任务' : 'Handed over'}
+            </span>
           )}
           <BotTaskOutcomeBadges task={task} language={language} hideVerification />
         </div>

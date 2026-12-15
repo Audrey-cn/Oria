@@ -84,6 +84,11 @@ export interface BotTaskLedgerConfig {
   defaultTierByBackend: Partial<Record<BotBackendMode, BotTaskTier>>;
   budgets: Record<BotTaskTier, BotTaskBudget>;
   backoff: BackoffOptions;
+  /**
+   * Delays (from entering `awaiting_approval`) at which the user is reminded that a
+   * task still waits for a decision. Reminders never decide anything.
+   */
+  approvalReminderDelaysMs: readonly number[];
 }
 
 const MINUTE = 60_000;
@@ -121,6 +126,7 @@ export const DEFAULT_BOT_TASK_LEDGER_CONFIG: BotTaskLedgerConfig = {
     },
   },
   backoff: {},
+  approvalReminderDelaysMs: [30 * MINUTE, 2 * HOUR],
 };
 
 function higherTier(a: BotTaskTier, b: BotTaskTier): BotTaskTier {
@@ -277,6 +283,11 @@ export class BotTaskLedgerService {
   /** The task's trail, oldest first. Damaged lines are skipped. */
   async getTaskEvents(taskId: string): Promise<BotTaskEvent[]> {
     return (await this.store.readEvents(taskId)).events;
+  }
+
+  /** Reminder cadence for tasks parked on an approval (guardrail config). */
+  get approvalReminderDelaysMs(): readonly number[] {
+    return this.config.approvalReminderDelaysMs;
   }
 
   /** Whether the power-save lock is currently held. */

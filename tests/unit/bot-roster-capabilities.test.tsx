@@ -206,3 +206,20 @@ describe('pre-handoff connector notice', () => {
     expect(screen.queryByText(/isn’t connected/)).toBeNull();
   });
 });
+
+describe('capability warm-up', () => {
+  it('returns stale/engine-only data within the wait budget instead of blocking a send', async () => {
+    const { readBotCapabilityManifestFast, invalidateBotCapabilityCache } =
+      await import('../../src/modules/bot-shell/model/botCapabilityLoader');
+    invalidateBotCapabilityCache();
+    const never = new Promise(() => undefined);
+    (window as unknown as { electronAPI: unknown }).electronAPI = {
+      oriaCoreRuntime: { describeProfile: () => never, getWorkspaceConfig: () => never },
+    };
+    const started = Date.now();
+    const manifest = await readBotCapabilityManifestFast(['ops'], 50);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(manifest.ops).toBe('Oria Core');
+    delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+  });
+});

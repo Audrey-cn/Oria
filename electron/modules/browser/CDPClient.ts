@@ -11,7 +11,8 @@ import {
   type BuiltinBrowserTarget,
 } from './builtin-page';
 import {
-  discoverSystemCdpEndpoint,
+  diagnoseSystemCdp,
+  type SystemCdpDiscovery,
   resolveBrowserPolicy,
   type BrowserPolicy,
   type BrowserPolicyTier,
@@ -45,6 +46,8 @@ export interface CDPClientConfig {
   policy?: Partial<BrowserPolicy>;
   getAllowPlaywrightAutoDownload?: () => boolean | undefined;
   resolveBuiltinTarget?: () => Promise<BuiltinBrowserTarget | null>;
+  /** Optional: explains why resolveBuiltinTarget returned null (for routing telemetry). */
+  explainBuiltinTarget?: () => Promise<string>;
   headless?: boolean;
   slowMo?: number;
   viewport?: {
@@ -141,6 +144,13 @@ export async function probePlaywrightAvailability(): Promise<{
   }
 }
 
+export interface BrowserRoutingInfo {
+  tier: BrowserPolicyTier | null;
+  /** One entry per tier that was skipped, formatted "<tier>: <reason>". */
+  fallthroughReasons: string[];
+  systemCdp?: SystemCdpDiscovery;
+}
+
 export class CDPClient {
   private browser: Browser | null = null;
   private context: BrowserContext | null = null;
@@ -154,6 +164,7 @@ export class CDPClient {
   private attachedBuiltinDebugger = false;
   private activeTier: BrowserPolicyTier | null = null;
   private ownsContext = false;
+  private routing: BrowserRoutingInfo = { tier: null, fallthroughReasons: [] };
 
   constructor(config: CDPClientConfig = {}) {
     this.config = {
@@ -178,6 +189,13 @@ export class CDPClient {
         this.config.policy?.allowPlaywrightAutoDownload,
     });
   }
+  getRouting(): BrowserRoutingInfo {
+    return { ...this.routing, fallthroughReasons: [...this.routing.fallthroughReasons] };
+  }
+  private noteFallthrough(tier: BrowserPolicyTier, reason: string): void {
+    this.routing.fallthroughReasons.push(`${tier}: ${reason}`);
+    log.info('Browser tier fell through', { tier, reason });
+  }
   getActiveTier(): BrowserPolicyTier | null {
     return this.activeTier;
   }
@@ -193,7 +211,14 @@ export class CDPClient {
       log.warn('Built-in browser target unavailable', { error });
       return false;
     }
-    if (!target || target.webContents.isDestroyed()) return false;
+    if (!target || target.webContents.isDestroyed()) {
+      const reason = target
+        ? 'target webContents destroyed'
+        : ((await this.config.explainBuiltinTarget?.().catch(() => undefined)) ??
+          'no usable built-in browser view');
+      this.noteFallthrough('builtin', reason);
+      return false;
+    }
     // Do not treat an account page as a missing browser and switch profiles.
     requireGeneralBrowserPage(target.webContents.getURL());
     const debuggerApi = target.webContents.debugger;
@@ -224,10 +249,12 @@ export class CDPClient {
       this.page = createBuiltinPage(target);
       target.setVisible?.(true);
       this.activeTier = 'builtin';
+      this.routing.tier = 'builtin';
       return true;
     } catch (error) {
       await this.disconnect();
       log.warn('Built-in browser debugger unavailable', { error });
+      this.noteFallthrough('builtin', 'debugger attach failed');
       return false;
     }
   }
@@ -248,11 +275,14 @@ export class CDPClient {
       });
     }
 
+    this.routing = { tier: null, fallthroughReasons: [] };
     try {
       const policy = this.getPolicy();
       if (policy.tier === 'builtin' && (await this.connectBuiltin())) return;
       if (policy.tier !== 'playwright-fallback') {
-        const endpoint = await discoverSystemCdpEndpoint(policy.systemCdpEndpoint);
+        const discovery = await diagnoseSystemCdp(policy.systemCdpEndpoint);
+        this.routing.systemCdp = discovery;
+        const endpoint = discovery.endpoint;
         if (endpoint) {
           const { chromium } = await import('playwright');
           this.browser = await chromium.connectOverCDP(endpoint);
@@ -266,11 +296,16 @@ export class CDPClient {
             await this.cdpSession.send(method as never);
           this.listenConsole();
           this.activeTier = 'system-cdp';
+          this.routing.tier = 'system-cdp';
           return;
         }
+        this.noteFallthrough('system-cdp', `${discovery.reason}. ${discovery.hint}`);
         if (!policy.allowPlaywrightAutoDownload) {
           throw new Error(
-            'Built-in browser unavailable and no local Chrome/Edge/Arc CDP endpoint found. Playwright fallback requires explicit opt-in.'
+            `Built-in browser unavailable and no local Chrome/Edge/Arc CDP endpoint found. ${discovery.hint ?? ''} Playwright fallback requires explicit opt-in.`.replace(
+              / {2,}/g,
+              ' '
+            )
           );
         }
       }
@@ -314,12 +349,12 @@ export class CDPClient {
       if (!this.browser) throw launchError ?? new Error('Unable to launch Chromium');
 
       this.context = await this.browser.newContext({
+        // No userAgent override: Chromium's real UA matches the host OS and version.
         viewport: this.config.viewport,
-        userAgent:
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       });
       this.ownsContext = true;
       this.activeTier = 'playwright-fallback';
+      this.routing.tier = 'playwright-fallback';
 
       this.page = await this.context.newPage();
       this.cdpSession = await this.page.context().newCDPSession(this.page);
@@ -416,6 +451,7 @@ export class CDPClient {
       this.cdpSession = null;
       this.builtinTarget = null;
       this.activeTier = null;
+      this.routing.tier = null;
       this.ownsContext = false;
     }
   }

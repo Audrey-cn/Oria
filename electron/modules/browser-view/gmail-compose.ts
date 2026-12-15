@@ -59,15 +59,31 @@ export const GMAIL_COMPOSE = String.raw`
       const y = (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2;
       return r.width > 0 && r.height > 0 && el.contains(document.elementFromPoint(x, y));
     };
-    if (subject.type !== 'text' || !usable(subject) || !usable(editor) ||
-        !/^(邮件正文|邮件内容|message body)$/i.test(editor.getAttribute('aria-label') || '') ||
-        !editor.isContentEditable || editor.parentElement.isContentEditable ||
-        all(editor, '*').some(el => el.tagName !== 'BR') ||
-        showing(root, '.gmail_quote,.gmail_signature,[download],input[type=file]:not([hidden])').length)
-      return fail('gmail_editor');
+    if (subject.type !== 'text' || !usable(subject)) return fail('gmail_subject');
+    const editorLabel = editor.getAttribute('aria-label') ||
+      document.getElementById(editor.getAttribute('aria-labelledby'))?.innerText || '';
+    if (!usable(editor) || !/^(邮件正文|邮件内容|message body)$/i.test(editorLabel.trim()) ||
+        !editor.isContentEditable || editor.parentElement.isContentEditable)
+      return fail('gmail_body');
+    // Gmail keeps its upload input mounted even on a new, empty draft.
+    if (root.querySelector('.gmail_quote,.gmail_signature,[data-attachment-id],[download_url],[download],a[href*="view=att"]') ||
+        all(root, 'input[type=file]').some(el => el.files?.length)) return fail('gmail_attachment');
+    // A reopened plain draft may have a direction wrapper. Accept just one
+    // line with its optional trailing break. Preserve the wrapper on input.
+    let line = editor;
+    for (let depth = 0; depth < 3; depth++) {
+      if (line.childNodes.length !== 1 || !line.firstElementChild?.matches('div,span')) break;
+      const wrap = line.firstElementChild;
+      if (!visible(wrap) || wrap.getAttributeNames().some(k => k !== 'dir' && k !== 'lang') ||
+          (wrap.dir && !/^(ltr|rtl|auto)$/.test(wrap.dir))) return fail('gmail_editor');
+      line = wrap;
+    }
+    if (line.childElementCount > 1 || (line.childElementCount &&
+        (!line.lastChild?.matches?.('br') || line.lastChild.attributes.length)) ||
+        /[\r\n]/.test(line.textContent)) return fail('gmail_editor');
 
     const mail = /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
-    const inputs = all(root, 'input[role=combobox],input[name=to]').filter(el =>
+    const inputs = all(root, 'input[role=combobox],input[name=to]:not([type=hidden])').filter(el =>
       /^(?:发送至收件人|收件人|to|to recipients)$/i.test(el.getAttribute('aria-label') || '') ||
       el.name === 'to');
     const to = inputs[0];
@@ -93,7 +109,7 @@ export const GMAIL_COMPOSE = String.raw`
         address === null) return fail('gmail_recipient');
     const values = [address, subject.value, editor.textContent];
     if (values.some(value => !safe(value))) return null;
-    const nodes = [root, subject, editor];
+    const nodes = [root, subject, editor, line];
     const labels = ['To / 收件人', 'Subject / 主题', 'Message body / 邮件正文', 'Review only / 发送前核对（不会发送）'];
     if (request.op === 'inspect') {
       const controls = [];
@@ -140,7 +156,10 @@ export const GMAIL_COMPOSE = String.raw`
       el.focus({preventScroll:true});
       if (!usable(el) || document.activeElement !== el ||
           (index === 2 ? el.textContent : el.value) !== values[index]) return null;
-      if (index === 2) el.textContent = text;
+      if (index === 2) {
+        if (!editor.contains(line) || !visible(line)) return null;
+        line.textContent = text;
+      }
       else el.value = text;
       el.dispatchEvent(new InputEvent('input', {bubbles:true, inputType:'insertText', data:text}));
       if (index === 0) {

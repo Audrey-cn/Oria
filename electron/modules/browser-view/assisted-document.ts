@@ -16,6 +16,9 @@ export class AssistedInspectionError extends Error {
       | 'read_unavailable'
       | 'gmail_composer'
       | 'gmail_recipient'
+      | 'gmail_subject'
+      | 'gmail_body'
+      | 'gmail_attachment'
       | 'gmail_editor'
   ) {
     super(DENIED);
@@ -262,6 +265,9 @@ async function run<T>(contents: WebContents, url: string, request: Request): Pro
       result === 'embedded_content' ||
       result === 'gmail_composer' ||
       result === 'gmail_recipient' ||
+      result === 'gmail_subject' ||
+      result === 'gmail_body' ||
+      result === 'gmail_attachment' ||
       result === 'gmail_editor'
     )
       throw new AssistedInspectionError(result);

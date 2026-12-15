@@ -6,7 +6,7 @@
     "sourceRoot": "runtime/oria-engine",
     "upstreamSourceSha256": "1698512625ad9f32443f2ca0a193b3be71a54650c574b98f73a92e7f0c0a77e4",
     "dependencyLockSha256": "2a6dbf9d4a4035501bf0fe82e89de552dfeb58367887ba522f712bbe86433ede",
-    "runtimeSourceSha256": "210bde3db256482e98859e1c9e2d6d61be87edf50677f4fd36dc37601b4e94fb"
+    "runtimeSourceSha256": "e12b33639b9a2c1b04410bc583cb6c66a3820bac6b7761a905a6f67fbe3e6b52"
   },
   "python": {
     "version": "3.14.9",

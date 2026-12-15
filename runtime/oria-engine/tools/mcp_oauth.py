@@ -1063,6 +1063,32 @@ _CIMD_CLIENT_METADATA_URL = "https://nousresearch.github.io/hermes-agent/docs/oa
 # below Linux's 32768 ephemeral floor. tests/tools/test_mcp_cimd.py keeps them in sync.
 _CIMD_PORTS = (27890, 27891, 27892, 27893, 27894)
 _CIMD_REDIRECT_HOSTS = frozenset({"127.0.0.1", "localhost"})
+# Launch-only publisher input (see oria_core_constants.DESKTOP_OAUTH_CLIENT_KEYS): the HTTPS URL of Oria's own
+# document (docs/oauth/client-metadata.json). Unset keeps the upstream identity above so connectors keep working.
+_CIMD_URL_ENV = "ORIA_OAUTH_CLIENT_METADATA_URL"
+_cimd_identity_logged = False
+
+
+def _default_cimd_url() -> str:
+    """Default CIMD client_id URL: ``ORIA_OAUTH_CLIENT_METADATA_URL`` when set and valid, else the upstream
+    URL. An invalid value is ignored (warning) rather than disabling CIMD. Logs the chosen identity once."""
+    global _cimd_identity_logged
+    raw = (os.environ.get(_CIMD_URL_ENV) or "").strip()
+    url, note = _CIMD_CLIENT_METADATA_URL, None
+    if raw and _is_valid_cimd_url(raw):
+        url = raw
+    elif raw:
+        note = f"{_CIMD_URL_ENV} is not a valid https client-metadata URL; ignoring it"
+    if not _cimd_identity_logged:
+        _cimd_identity_logged = True
+        if note:
+            logger.warning("MCP OAuth: %s", note)
+        if url == _CIMD_CLIENT_METADATA_URL:
+            logger.info("MCP OAuth: no %s set; presenting the upstream Hermes Agent client identity (%s)",
+                        _CIMD_URL_ENV, url)
+        else:
+            logger.info("MCP OAuth: presenting Oria client identity %s", url)
+    return url
 
 
 def _is_valid_cimd_url(url: str) -> bool:
@@ -1119,7 +1145,7 @@ def _maybe_use_cimd(cfg: dict, storage: OriaCoreTokenStorage | None = None) -> t
     """``(client_id URL, pinned callback port)``, or None to use DCR. Each ineligibility case means the
     redirect URI is not one the document declares, the client identity is already settled, or the
     server is known not to want a document — a metadata URL would be rejected."""
-    url = cfg.get("client_metadata_url") or _CIMD_CLIENT_METADATA_URL
+    url = cfg.get("client_metadata_url") or _default_cimd_url()
     ineligible = (
         cfg.get("cimd") is False
         or not _is_valid_cimd_url(url)

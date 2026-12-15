@@ -1067,6 +1067,7 @@ export const SEND_CHANNELS = {
 
   // ── Preview Chrome (F9 — ⌘W close routing) ──────────────────────────
   // Separate labeled block; NOT part of any region above.
+  'bot-task-notifications:set-viewing': { type: 'send' as const, preloadParamCount: 1 },
   'preview:set-shortcut-active': { type: 'send' as const, preloadParamCount: 1 },
 
   // ── Zoom (F10 — zoom trio) ────────────────────────────────────────────

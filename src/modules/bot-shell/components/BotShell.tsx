@@ -50,7 +50,10 @@ import { BotCompanionStageProvider } from './BotCompanionStageContext';
 import { BotTaskInboxModal } from './BotTaskInboxDrawer';
 import { BotSurfaceVisibleContext } from './BotSurfaceVisibleContext';
 import { useAppStore } from '../../../stores/useAppStore';
-import { useBotDesktopNotifications } from '../hooks/useBotDesktopNotifications';
+import {
+  hasLedgerTaskForThread,
+  useBotDesktopNotifications,
+} from '../hooks/useBotDesktopNotifications';
 import './bot-shell.css';
 import './bot-groups.css';
 import './bot-task-inbox.css';
@@ -190,6 +193,19 @@ function BotShellInner({
     });
   }, [activeEntityKey, wideCollapsed, c.drawerTab]);
   const [globalInboxOpen, setGlobalInboxOpen] = useState(false);
+  // An OS notification click lands here (main sends `open-task-inbox`).
+  useEffect(
+    () => window.electronAPI?.notifications?.onOpenTaskInbox?.(() => setGlobalInboxOpen(true)),
+    []
+  );
+  // Tell main which thread is on screen; ledger notifications skip it while focused.
+  useEffect(() => {
+    window.electronAPI?.notifications?.setBotTaskViewing?.(
+      isVisible
+        ? { sessionId: c.activeSessionId ?? null, groupId: groups.activeGroupId ?? null }
+        : { sessionId: null, groupId: null }
+    );
+  }, [isVisible, c.activeSessionId, groups.activeGroupId]);
   const pendingLaunchTask = useAppStore((state) => state.pendingLaunchTask);
   const { loading, selectBot } = c;
   const selectedCardId = c.selectedBot?.id;
@@ -266,6 +282,7 @@ function BotShellInner({
     running: c.running || c.thread.running,
     lastAssistantText: lastAssistantMessage?.text,
     pendingApprovalCount: c.pendingApprovals?.length ?? 0,
+    ledgerOwnsThread: hasLedgerTaskForThread(tasks.tasks, c.activeSessionId, groups.activeGroupId),
   });
   const onListeningChange = useCallback(
     (listening: boolean) => setListeningCardId(listening ? (selectedCardId ?? null) : null),

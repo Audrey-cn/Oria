@@ -663,8 +663,8 @@ _ORIA_CONNECTOR_BOUNDARY = (
     "per call. Review recipients, content and notifications before sending or inviting. "
     "If the required connector is missing, disabled, "
     "or reports an authorization failure, stop the task immediately. In your final response, "
-    "name the connector, emit an oria-connector-action card when on desktop, and direct the user to "
-    "authorize or reconnect it in Settings → Skills & plugins. "
+    "name the connector, {blocker_guidance}"
+    "If oria_connectors_list says connector status is unavailable, treat it as unverified, stop and report that. "
     "Report this blocker in a scheduled run's final response instead of returning [SILENT]. Never use "
     "hermes setup / CLI OAuth scripts / himalaya, osascript/AppleScript or Mail.app, read or scrape "
     "local browser cookies or profiles, use browser or computer automation, call the service directly "
@@ -685,10 +685,25 @@ _ORIA_CONNECTOR_BOUNDARY = (
 )
 
 
+_ORIA_CONNECTOR_SETTINGS_PATH = "Settings → Connections & Channels → MCP servers"
+_ORIA_CONNECTOR_GUIDANCE_DESKTOP = (
+    "emit an oria-connector-action card, and direct the user to authorize or reconnect it in "
+    f"{_ORIA_CONNECTOR_SETTINGS_PATH}. "
+)
+# Cron, delegated and channel-Bot turns cannot draw cards: name the path in plain text instead.
+_ORIA_CONNECTOR_GUIDANCE_HEADLESS = (
+    "do not emit an oria-connector-action card (it cannot render here), and tell the user to authorize or "
+    f"reconnect it in the Oria desktop app under {_ORIA_CONNECTOR_SETTINGS_PATH}. "
+)
+
+
 def oria_connector_boundary(platform: str | None) -> str:
     # Embedded Oria also runs cron, delegates and Bot messages on non-desktop platforms.
-    if (platform or "").strip().lower() == "desktop" or os.getenv("ORIA_SHARED_DESKTOP_TARGET"):
-        return _ORIA_CONNECTOR_BOUNDARY
+    on_desktop = (platform or "").strip().lower() == "desktop"
+    if on_desktop or os.getenv("ORIA_SHARED_DESKTOP_TARGET"):
+        return _ORIA_CONNECTOR_BOUNDARY.format(
+            blocker_guidance=_ORIA_CONNECTOR_GUIDANCE_DESKTOP if on_desktop else _ORIA_CONNECTOR_GUIDANCE_HEADLESS
+        )
     return ""
 
 

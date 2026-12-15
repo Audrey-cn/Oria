@@ -24,26 +24,41 @@ def _current_profile() -> str:
         return "default"
 
 
+_UNAVAILABLE = "Oria desktop settings are unavailable. Open the desktop app and retry."
+_CONNECTOR_HINT = (
+    " Connector status could not be verified: do not guess it. In a scheduled or background run, stop and "
+    "report this blocker; in chat, ask the user to open the Oria desktop app and retry."
+)
+
+
 def _call(tool, args, *, max_bytes=16384):
+    """POST to the app's loopback bridge. Failures return a clear tool error, never raise: this tool also
+    runs in cron, delegated and channel-Bot sessions whose gateway can outlive the Electron process."""
     connection = None
+    reason = _UNAVAILABLE
     try:
-        descriptor = json.loads(Path(os.environ["ORIA_SETTINGS_BRIDGE_FILE"]).read_text("utf-8"))
-        port, token = descriptor["port"], descriptor["token"]
-        if type(port) is not int or not 0 < port < 65536 or not re.fullmatch(r"[0-9a-f]{64}", token):
-            raise ValueError("Invalid descriptor")
-        # A fixed loopback host, no environment proxy and no redirects.
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        connection.request("POST", "/" + tool, json.dumps(args).encode(),
-                           {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-        response = connection.getresponse()
-        if response.status == 200:
-            return json.dumps(json.loads(response.read(max_bytes)), ensure_ascii=False)
-    except (OSError, KeyError, ValueError, TypeError, http.client.HTTPException):
-        pass
+        try:
+            descriptor = json.loads(Path(os.environ["ORIA_SETTINGS_BRIDGE_FILE"]).read_text("utf-8"))
+            port, token = descriptor["port"], descriptor["token"]
+            if type(port) is not int or not 0 < port < 65536 or not re.fullmatch(r"[0-9a-f]{64}", token):
+                raise ValueError("Invalid descriptor")
+        except (OSError, KeyError, ValueError, TypeError):
+            reason = "Oria desktop settings are unavailable (the desktop app is not running or restarted). Open the desktop app and retry."
+        else:
+            # A fixed loopback host, no environment proxy and no redirects.
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request("POST", "/" + tool, json.dumps(args).encode(),
+                               {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+            response = connection.getresponse()
+            if response.status == 200:
+                return json.dumps(json.loads(response.read(max_bytes)), ensure_ascii=False)
+            reason = f"Oria desktop settings are unavailable (the app answered HTTP {response.status}). Retry once, then report it."
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
+        reason = "Oria desktop settings are unavailable (the desktop app is not reachable). Open the desktop app and retry."
     finally:
         if connection is not None:
             connection.close()
-    return tool_error("Oria desktop settings are unavailable. Open the desktop app and retry.")
+    return tool_error(reason + (_CONNECTOR_HINT if tool == "oria_connectors_list" else ""))
 
 
 def _choices(*values):
@@ -93,7 +108,7 @@ def _call_connectors_list(args: dict) -> str:
 
 registry.register(
     name="oria_connectors_list",
-    toolset="desktop_ui",
+    toolset="oria_connectors",
     check_fn=_available,
     schema={
         "name": "oria_connectors_list",

@@ -213,7 +213,7 @@ def _manage_connections(agent, args: dict, ctx: InlineToolContext) -> Any:
     if is_oria_desktop_host():
         return _oria_desktop_disabled_response(
             "manage_connections",
-            "Use oria_connectors_list to check Oria Extension Center connectors and emit an oria-connector-action card to guide the user to Settings → Skills & plugins.",
+            "Use oria_connectors_list to check Oria Extension Center connectors and emit an oria-connector-action card to guide the user to Settings → Connections & Channels → MCP servers.",
         )
     # The GUI callback lives on the agent; registry dispatch never forwards it.
     from tools.connectors import manage_connections
@@ -256,7 +256,7 @@ def _manage_catalog(agent, args: dict, ctx: InlineToolContext) -> Any:
     if is_oria_desktop_host():
         return _oria_desktop_disabled_response(
             "manage_catalog",
-            "Use oria_connectors_list to inspect Oria Extension Center connectors and direct the user to Settings → Skills & plugins.",
+            "Use oria_connectors_list to inspect Oria Extension Center connectors and direct the user to Settings → Connections & Channels → MCP servers.",
         )
     # The card callback lives on the agent; only a desktop chat draws catalog rows.
     from tools.connectors.catalog_tool import manage_catalog

@@ -139,8 +139,15 @@ TOOLSETS = {
         "reactions, appearance (GUI sessions only)",
         ["read_terminal", "close_terminal", "desktop_preview", "drive_preview",
          "annotate_preview", "read_window_below", "focus_pane", "react_to_message",
-         "gui_tour", "show_tip", "set_theme", "oria_settings_get", "oria_settings_set",
-         "oria_connectors_list"],
+         "gui_tour", "show_tip", "set_theme", "oria_settings_get", "oria_settings_set"],
+    ),
+    # Read-only connector inventory. NOT a GUI affordance: cron jobs, custody/overnight runs, delegated
+    # children and messaging-channel Bot turns also run inside the Oria desktop host and must reach the
+    # same local authenticated bridge the Connector-First prompt tells them to call. model_tools
+    # folds it in whenever the host is present; its check_fn hides it everywhere else.
+    "oria_connectors": _ts(
+        "Read-only Oria Extension Center connector inventory (any session of the Oria desktop host)",
+        ["oria_connectors_list"],
     ),
     "onboarding": _ts("First-run onboarding cards; folded in only for the onboarding chat (tui_gateway/methods_onboarding.py)",
                       ["setup_beat"], platforms=frozenset({"desktop"})),

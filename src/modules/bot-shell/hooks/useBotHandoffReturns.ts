@@ -81,7 +81,13 @@ export function useBotHandoffReturns({
           if (accepted) markHandoffReturned(storage, id);
           else waiting.current = true;
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          // The engine already admitted this submission id with other text (for
+          // example after a language switch): the return was delivered once.
+          if (String((error as { code?: string })?.code ?? error).includes('ADMISSION_MISMATCH')) {
+            markHandoffReturned(storage, id);
+            return;
+          }
           waiting.current = true;
         })
         .finally(() => {

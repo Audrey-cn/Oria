@@ -1,4 +1,7 @@
 import { useSwitchFrame } from '../../chat-shell';
+import type { BotHandoffReturnRef } from '../../../shared/lib/botHandoff';
+import type { BotTaskRecord } from '../../../../electron/modules/bot-task-ledger/types';
+import { BotHandoffNavigationContext } from './BotHandoffNavigationContext';
 import { BotWorkspacePiP } from './BotWorkspacePiP';
 import { WorkspaceTakeoverProvider } from '../../../widgets/detail-panel';
 import {
@@ -7,6 +10,7 @@ import {
   useOptionalBotRuntime,
 } from '../context/BotRuntimeContext';
 import { botTaskAttentionCount, useBotTasks } from '../hooks/useBotTasks';
+import { useBotHandoffReturns } from '../hooks/useBotHandoffReturns';
 import type { BotShellTarget } from '../hooks/useBotShellMode';
 import {
   useCallback,
@@ -124,6 +128,12 @@ function BotShellInner({
   const isVisible = useContext(BotSurfaceVisibleContext);
   const { selectGroup } = groups;
   const tasks = useBotTasks(language);
+  useBotHandoffReturns({
+    tasks: tasks.tasks,
+    cards: c.allCards,
+    language,
+    send: c.sendHandoff,
+  });
   const [materialSource, setMaterialSource] = useState<BotMaterialSource | null>(null);
   const [forwardToast, setForwardToast] = useState<{
     id: number;
@@ -371,249 +381,267 @@ function BotShellInner({
       ))}
     </div>
   );
+  const jumpToTask = (task: BotTaskRecord): boolean => {
+    if (task.groupId) {
+      navigationVersion.current += 1;
+      writeEntityDrawerTab(`group:${task.groupId}`, 'tasks');
+      drawerRef.current.set('tasks');
+      groups.selectGroup(task.groupId);
+      return true;
+    }
+    const card =
+      task.botId === 'default'
+        ? chief
+        : (c.allCards.find(
+            (entry) =>
+              entry.kind === 'direct' &&
+              // Prefer the exact original session so re-locating
+              // an artifact lands in the conversation that owns it.
+              (task.sessionId
+                ? entry.sessionId === task.sessionId
+                : entry.id === task.botId || entry.profile === task.botId)
+          ) ??
+          c.allCards.find(
+            (entry) =>
+              entry.kind === 'direct' && (entry.id === task.botId || entry.profile === task.botId)
+          ));
+    if (!card) return false;
+    navigationVersion.current += 1;
+    groups.selectGroup(null);
+    c.selectBot(card);
+    return true;
+  };
+  const openHandoffReturn = (ref: BotHandoffReturnRef) => {
+    const task = tasks.tasks.find((entry) => entry.id === ref.taskId);
+    if (task) {
+      if (jumpToTask(task)) c.setDrawerTab('tasks');
+      return;
+    }
+    // The ledger no longer has the task: still land in the Bot that did the work.
+    const card = c.allCards.find(
+      (entry) => entry.kind === 'direct' && (entry.profile ?? entry.id) === ref.targetProfileId
+    );
+    if (!card) return;
+    navigationVersion.current += 1;
+    groups.selectGroup(null);
+    c.selectBot(card);
+  };
   return (
-    <BotGatewayStatusProvider>
-      <BotInteractiveCardsProvider>
-        <BotCompanionStageProvider>
-          <section
-            data-entity-switching={isEntitySwitching}
-            aria-label={t.bots}
-            lang={language}
-            className="bot-shell flex h-full min-h-0 w-full overflow-hidden"
-          >
-            <BotListSidebar
-              language={language}
-              cards={sidebarCards}
-              collapsed={collapsed}
-              onCollapsedChange={setCollapsed}
-              listeningCardId={listeningCardId}
-              selectedProfile={groups.activeGroupId ? undefined : c.selectedProfile}
-              selectedCardId={
-                groups.activeGroupId ? `room:${groups.activeGroupId}` : c.selectedBot?.id
-              }
-              memberCards={c.allCards}
-              groupsController={groups}
-              onSelectGroup={(id) => {
-                navigationVersion.current += 1;
-                groups.selectGroup(id);
-              }}
-              search={c.search}
-              onSearch={c.setSearch}
-              onSelect={(profile) => {
-                navigationVersion.current += 1;
-                groups.selectGroup(null);
-                c.selectProfile(profile);
-              }}
-              onSelectBot={(card) => {
-                navigationVersion.current += 1;
-                groups.selectGroup(null);
-                c.selectBot(card);
-              }}
-              onDeleteBot={(card) => c.deleteBot?.(card) ?? Promise.resolve(false)}
-              onDisbandGroup={(id) => groups.disbandRoom(id)}
-              onCreate={async (name) => {
-                const version = navigationVersion.current;
-                const groupId = activeGroupId.current;
-                const created = await c.createBot(name, { throwOnError: true });
-                if (
-                  created &&
-                  version === navigationVersion.current &&
-                  groupId === activeGroupId.current
-                )
-                  groups.selectGroup(null);
-                return created;
-              }}
-              canCreate={c.canCreateBot}
-              creating={c.creating}
-              inboxCount={botTaskAttentionCount(tasks.tasks)}
-              inboxOpen={globalInboxOpen}
-              onOpenInbox={() => setGlobalInboxOpen((value) => !value)}
-              modelState={c.modelState}
-              loading={c.loading}
-              floatingWindowHeader={isMac}
-              onSwitchToWorkbench={() => onSwitchToWorkbench()}
-              onOpenSettings={onOpenSettings}
-              userAvatar={userAvatar}
-              userName={userName}
-            />
-            <div className="bot-canvas">
-              {c.error && !groups.activeGroupId && (
-                <div className="bot-global-error">
-                  <p role="alert">
-                    {/offline|network|ECONN|timeout|timed out/i.test(c.error)
-                      ? language === 'zh'
-                        ? '暂时无法连接助手，请检查网络后重试。'
-                        : 'Could not reach the assistant. Check your connection and try again.'
-                      : language === 'zh'
-                        ? '助手暂时无法更新，请重试。'
-                        : 'The assistant could not update. Please try again.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void c.refresh();
-                    }}
-                    className="bot-retry"
-                  >
-                    {t.retry}
-                  </button>
-                </div>
-              )}
-              {groups.activeGroupId ? (
-                <BotGroupConversationPane
-                  onShareMaterial={
-                    c.allCards.some((card) => card.kind === 'direct') ||
-                    groups.groups.some((room) => room.room_id !== groups.activeGroupId)
-                      ? setMaterialSource
-                      : undefined
-                  }
-                  language={language}
-                  controller={groups}
-                  drawerTab={c.drawerTab}
-                  onDrawerTabChange={c.setDrawerTab}
-                  tasksController={tasks}
-                  cards={c.allCards}
-                  background={background}
-                  sidebarCollapsed={collapsed}
-                  onExpandSidebar={() => setCollapsed(false)}
-                />
-              ) : (
-                <BotConversationPane
-                  onShareMaterial={
-                    c.allCards.some(
-                      (card) => card.kind === 'direct' && card.id !== c.selectedBot?.id
-                    ) || groups.groups.length > 0
-                      ? setMaterialSource
-                      : undefined
-                  }
-                  conversationKey={JSON.stringify([backgroundOwner, c.activeSessionId])}
-                  language={language}
-                  controller={c}
-                  background={background}
-                  groupsController={groups}
-                  onOpenGroup={(id) => {
-                    navigationVersion.current += 1;
-                    groups.selectGroup(id);
-                  }}
-                  sidebarCollapsed={collapsed}
-                  onExpandSidebar={() => setCollapsed(false)}
-                  onListeningChange={onListeningChange}
-                  onInspectInWorkbench={onInspectInWorkbench}
-                  onSwitchToWorkbench={onSwitchToWorkbench}
-                  tasksController={tasks}
-                />
-              )}
-              {materialSource && (
-                <BotMaterialHandoff
-                  key={`${materialSource.conversationId}:${materialSource.messageId}`}
-                  source={materialSource}
-                  language={language}
-                  targets={materialHandoffCandidates(
-                    c.allCards,
-                    groups.groups,
-                    materialSource.entityId,
-                    !!c.sendHandoff,
-                    groups.available
-                  )}
-                  onClose={() => setMaterialSource(null)}
-                  onAccepted={(target) => {
-                    setMaterialSource(null);
-                    setForwardToast({ id: Date.now(), target });
-                  }}
-                  onOpenConversation={openForwardedTarget}
-                  onDeliver={async (target, text, id): Promise<BotMaterialDeliveryOutcome> => {
-                    if (target.kind === 'group') {
-                      if (!groups.available)
-                        return { status: 'not-accepted', reason: 'unavailable' };
-                      const accepted = await groups.sendMessage(text, undefined, target.id, id);
-                      return accepted ? { status: 'accepted' } : { status: 'unconfirmed' };
-                    }
-                    // Re-read the backend at submit time: a candidate can change after it was offered.
-                    const card = c.allCards.find(
-                      (entry) => entry.kind === 'direct' && entry.id === target.id
-                    );
-                    if (!card) return { status: 'not-accepted', reason: 'unavailable' };
-                    if (readBotBackendConfig(card.profile).engine !== 'oriaCore')
-                      return { status: 'not-accepted', reason: 'unsupported' };
-                    if (!c.sendHandoff) return { status: 'not-accepted', reason: 'unavailable' };
-                    const accepted = await c.sendHandoff(target.id, text, id);
-                    return accepted ? { status: 'accepted' } : { status: 'unconfirmed' };
-                  }}
-                />
-              )}
-              {forwardToast && (
-                <BotForwardToast
-                  key={forwardToast.id}
-                  target={forwardToast.target}
-                  language={language}
-                  onOpenConversation={openForwardedTarget}
-                  onDismiss={() => setForwardToast(null)}
-                />
-              )}
-              <BotTaskInboxModal
-                controller={tasks}
+    <BotHandoffNavigationContext.Provider value={openHandoffReturn}>
+      <BotGatewayStatusProvider>
+        <BotInteractiveCardsProvider>
+          <BotCompanionStageProvider>
+            <section
+              data-entity-switching={isEntitySwitching}
+              aria-label={t.bots}
+              lang={language}
+              className="bot-shell flex h-full min-h-0 w-full overflow-hidden"
+            >
+              <BotListSidebar
                 language={language}
-                cards={c.allCards}
-                open={globalInboxOpen}
-                onClose={() => setGlobalInboxOpen(false)}
-                onJumpToTask={(task) => {
-                  if (task.groupId) {
-                    navigationVersion.current += 1;
-                    writeEntityDrawerTab(`group:${task.groupId}`, 'tasks');
-                    drawerRef.current.set('tasks');
-                    groups.selectGroup(task.groupId);
-                    setGlobalInboxOpen(false);
-                    return;
-                  }
-                  const card =
-                    task.botId === 'default'
-                      ? chief
-                      : (c.allCards.find(
-                          (entry) =>
-                            entry.kind === 'direct' &&
-                            // Prefer the exact original session so re-locating
-                            // an artifact lands in the conversation that owns it.
-                            (task.sessionId
-                              ? entry.sessionId === task.sessionId
-                              : entry.id === task.botId || entry.profile === task.botId)
-                        ) ??
-                        c.allCards.find(
-                          (entry) =>
-                            entry.kind === 'direct' &&
-                            (entry.id === task.botId || entry.profile === task.botId)
-                        ));
-                  if (!card) return;
+                cards={sidebarCards}
+                collapsed={collapsed}
+                onCollapsedChange={setCollapsed}
+                listeningCardId={listeningCardId}
+                selectedProfile={groups.activeGroupId ? undefined : c.selectedProfile}
+                selectedCardId={
+                  groups.activeGroupId ? `room:${groups.activeGroupId}` : c.selectedBot?.id
+                }
+                memberCards={c.allCards}
+                groupsController={groups}
+                onSelectGroup={(id) => {
+                  navigationVersion.current += 1;
+                  groups.selectGroup(id);
+                }}
+                search={c.search}
+                onSearch={c.setSearch}
+                onSelect={(profile) => {
+                  navigationVersion.current += 1;
+                  groups.selectGroup(null);
+                  c.selectProfile(profile);
+                }}
+                onSelectBot={(card) => {
                   navigationVersion.current += 1;
                   groups.selectGroup(null);
                   c.selectBot(card);
-                  setGlobalInboxOpen(false);
                 }}
-              />
-            </div>
-            {!c.drawerTab && (
-              <BotWorkspacePiP
-                key={backgroundOwner}
-                sessionId={groups.activeGroupId ?? c.activeSessionId ?? backgroundOwner}
-                language={language}
-                openDrawer={() => c.setDrawerTab('tasks')}
-                onInterrupt={async () => {
-                  if (groups.activeGroupId) return groups.stopRoom();
-                  const bot = c.selectedBot;
-                  const activeTasks = tasks.tasks.filter(
-                    (task) =>
-                      bot &&
-                      task.status === 'running' &&
-                      (task.botId === bot.id || task.botId === bot.profile)
-                  );
-                  const stops = activeTasks.map((task) => tasks.cancelTask(task.id));
-                  if (c.thread.running || !activeTasks.length) stops.push(c.stopTurn());
-                  return (await Promise.all(stops)).every((accepted) => accepted !== false);
+                onDeleteBot={(card) => c.deleteBot?.(card) ?? Promise.resolve(false)}
+                onDisbandGroup={(id) => groups.disbandRoom(id)}
+                onCreate={async (name) => {
+                  const version = navigationVersion.current;
+                  const groupId = activeGroupId.current;
+                  const created = await c.createBot(name, { throwOnError: true });
+                  if (
+                    created &&
+                    version === navigationVersion.current &&
+                    groupId === activeGroupId.current
+                  )
+                    groups.selectGroup(null);
+                  return created;
                 }}
+                canCreate={c.canCreateBot}
+                creating={c.creating}
+                inboxCount={botTaskAttentionCount(tasks.tasks)}
+                inboxOpen={globalInboxOpen}
+                onOpenInbox={() => setGlobalInboxOpen((value) => !value)}
+                modelState={c.modelState}
+                loading={c.loading}
+                floatingWindowHeader={isMac}
+                onSwitchToWorkbench={() => onSwitchToWorkbench()}
+                onOpenSettings={onOpenSettings}
+                userAvatar={userAvatar}
+                userName={userName}
               />
-            )}
-          </section>
-        </BotCompanionStageProvider>
-      </BotInteractiveCardsProvider>
-    </BotGatewayStatusProvider>
+              <div className="bot-canvas">
+                {c.error && !groups.activeGroupId && (
+                  <div className="bot-global-error">
+                    <p role="alert">
+                      {/offline|network|ECONN|timeout|timed out/i.test(c.error)
+                        ? language === 'zh'
+                          ? '暂时无法连接助手，请检查网络后重试。'
+                          : 'Could not reach the assistant. Check your connection and try again.'
+                        : language === 'zh'
+                          ? '助手暂时无法更新，请重试。'
+                          : 'The assistant could not update. Please try again.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void c.refresh();
+                      }}
+                      className="bot-retry"
+                    >
+                      {t.retry}
+                    </button>
+                  </div>
+                )}
+                {groups.activeGroupId ? (
+                  <BotGroupConversationPane
+                    onShareMaterial={
+                      c.allCards.some((card) => card.kind === 'direct') ||
+                      groups.groups.some((room) => room.room_id !== groups.activeGroupId)
+                        ? setMaterialSource
+                        : undefined
+                    }
+                    language={language}
+                    controller={groups}
+                    drawerTab={c.drawerTab}
+                    onDrawerTabChange={c.setDrawerTab}
+                    tasksController={tasks}
+                    cards={c.allCards}
+                    background={background}
+                    sidebarCollapsed={collapsed}
+                    onExpandSidebar={() => setCollapsed(false)}
+                  />
+                ) : (
+                  <BotConversationPane
+                    onShareMaterial={
+                      c.allCards.some(
+                        (card) => card.kind === 'direct' && card.id !== c.selectedBot?.id
+                      ) || groups.groups.length > 0
+                        ? setMaterialSource
+                        : undefined
+                    }
+                    conversationKey={JSON.stringify([backgroundOwner, c.activeSessionId])}
+                    language={language}
+                    controller={c}
+                    background={background}
+                    groupsController={groups}
+                    onOpenGroup={(id) => {
+                      navigationVersion.current += 1;
+                      groups.selectGroup(id);
+                    }}
+                    sidebarCollapsed={collapsed}
+                    onExpandSidebar={() => setCollapsed(false)}
+                    onListeningChange={onListeningChange}
+                    onInspectInWorkbench={onInspectInWorkbench}
+                    onSwitchToWorkbench={onSwitchToWorkbench}
+                    tasksController={tasks}
+                  />
+                )}
+                {materialSource && (
+                  <BotMaterialHandoff
+                    key={`${materialSource.conversationId}:${materialSource.messageId}`}
+                    source={materialSource}
+                    language={language}
+                    targets={materialHandoffCandidates(
+                      c.allCards,
+                      groups.groups,
+                      materialSource.entityId,
+                      !!c.sendHandoff,
+                      groups.available
+                    )}
+                    onClose={() => setMaterialSource(null)}
+                    onAccepted={(target) => {
+                      setMaterialSource(null);
+                      setForwardToast({ id: Date.now(), target });
+                    }}
+                    onOpenConversation={openForwardedTarget}
+                    onDeliver={async (target, text, id): Promise<BotMaterialDeliveryOutcome> => {
+                      if (target.kind === 'group') {
+                        if (!groups.available)
+                          return { status: 'not-accepted', reason: 'unavailable' };
+                        const accepted = await groups.sendMessage(text, undefined, target.id, id);
+                        return accepted ? { status: 'accepted' } : { status: 'unconfirmed' };
+                      }
+                      // Re-read the backend at submit time: a candidate can change after it was offered.
+                      const card = c.allCards.find(
+                        (entry) => entry.kind === 'direct' && entry.id === target.id
+                      );
+                      if (!card) return { status: 'not-accepted', reason: 'unavailable' };
+                      if (readBotBackendConfig(card.profile).engine !== 'oriaCore')
+                        return { status: 'not-accepted', reason: 'unsupported' };
+                      if (!c.sendHandoff) return { status: 'not-accepted', reason: 'unavailable' };
+                      const accepted = await c.sendHandoff(target.id, text, id);
+                      return accepted ? { status: 'accepted' } : { status: 'unconfirmed' };
+                    }}
+                  />
+                )}
+                {forwardToast && (
+                  <BotForwardToast
+                    key={forwardToast.id}
+                    target={forwardToast.target}
+                    language={language}
+                    onOpenConversation={openForwardedTarget}
+                    onDismiss={() => setForwardToast(null)}
+                  />
+                )}
+                <BotTaskInboxModal
+                  controller={tasks}
+                  language={language}
+                  cards={c.allCards}
+                  open={globalInboxOpen}
+                  onClose={() => setGlobalInboxOpen(false)}
+                  onJumpToTask={(task) => {
+                    if (jumpToTask(task)) setGlobalInboxOpen(false);
+                  }}
+                />
+              </div>
+              {!c.drawerTab && (
+                <BotWorkspacePiP
+                  key={backgroundOwner}
+                  sessionId={groups.activeGroupId ?? c.activeSessionId ?? backgroundOwner}
+                  language={language}
+                  openDrawer={() => c.setDrawerTab('tasks')}
+                  onInterrupt={async () => {
+                    if (groups.activeGroupId) return groups.stopRoom();
+                    const bot = c.selectedBot;
+                    const activeTasks = tasks.tasks.filter(
+                      (task) =>
+                        bot &&
+                        task.status === 'running' &&
+                        (task.botId === bot.id || task.botId === bot.profile)
+                    );
+                    const stops = activeTasks.map((task) => tasks.cancelTask(task.id));
+                    if (c.thread.running || !activeTasks.length) stops.push(c.stopTurn());
+                    return (await Promise.all(stops)).every((accepted) => accepted !== false);
+                  }}
+                />
+              )}
+            </section>
+          </BotCompanionStageProvider>
+        </BotInteractiveCardsProvider>
+      </BotGatewayStatusProvider>
+    </BotHandoffNavigationContext.Provider>
   );
 }

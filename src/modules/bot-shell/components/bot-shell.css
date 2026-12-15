@@ -4650,3 +4650,43 @@ details[open] > .bot-disclosure-summary::after {
 .bot-turn-bubble .bot-markdown > p + p {
   margin-top: 0.7em;
 }
+
+.bot-handoff-return {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 11px;
+  border: 1px solid var(--oria-border-hairline);
+  border-radius: var(--oria-card-radius-inner, 8px);
+  background: color-mix(in srgb, var(--oria-text-primary) 3.5%, transparent);
+  color: var(--oria-text-secondary-bot);
+  font-size: var(--oria-text-ui, 13px);
+}
+.bot-handoff-return[data-bot-handoff-return='failed'] svg:first-child {
+  color: var(--oria-danger, currentColor);
+}
+.bot-handoff-return-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bot-handoff-return-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: var(--oria-card-action-height, 28px);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--oria-card-radius-control, 6px);
+  background: transparent;
+  color: var(--oria-text-primary);
+  font-size: var(--oria-text-micro, 11px);
+  font-weight: 500;
+  cursor: pointer;
+}
+.bot-handoff-return-action:hover,
+.bot-handoff-return-action:focus-visible {
+  background: color-mix(in srgb, var(--oria-text-primary) 8%, transparent);
+}

@@ -2,6 +2,8 @@ import {
   rateLimitGuidance,
   rateLimitMessage,
 } from '../../../shared/lib/oria-core/gatewayTurnErrors';
+import { extractHandoffReturn } from '../../../shared/lib/botHandoff';
+import { BotHandoffReturnRow } from './BotHandoffReturnRow';
 import { Fragment, useEffect, useState, useRef, type ReactNode, type RefObject } from 'react';
 import { AlertCircle, RotateCw, Trash2 } from 'lucide-react';
 import {
@@ -600,6 +602,15 @@ function BotMessageTimelineContent({
                     <article className={`bot-message bot-message--${role}`}>
                       {role === 'user' ? (
                         (() => {
+                          const returned = extractHandoffReturn(text);
+                          if (returned)
+                            return (
+                              <BotHandoffReturnRow
+                                handoff={returned}
+                                label={userMessageDisplayText(text, '', language)}
+                                language={language}
+                              />
+                            );
                           const forwarded = parseMaterialHandoffMessage(text, language);
                           return forwarded ? (
                             <BotForwardedMessage handoff={forwarded} language={language} />
@@ -904,6 +915,7 @@ function BotMessageTimelineContent({
                         const dm = parseBotDmEnvelope(message.text, language);
                         const rawBody = dm ? dm.body : message.text;
                         const forwarded = parseMaterialHandoffMessage(rawBody, language);
+                        const returnedHandoff = extractHandoffReturn(rawBody);
                         return (
                           <>
                             {dm && (
@@ -919,7 +931,13 @@ function BotMessageTimelineContent({
                               data-bot-dm={dm ? 'true' : undefined}
                               data-bot-forwarded={forwarded ? 'true' : undefined}
                             >
-                              {forwarded ? (
+                              {returnedHandoff ? (
+                                <BotHandoffReturnRow
+                                  handoff={returnedHandoff}
+                                  label={userMessageDisplayText(rawBody, '', language)}
+                                  language={language}
+                                />
+                              ) : forwarded ? (
                                 <BotForwardedMessage handoff={forwarded} language={language} />
                               ) : (
                                 <p className="bot-message-text">

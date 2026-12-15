@@ -36,9 +36,14 @@ project folders or managed Git worktrees.
 ## Task and workflow ownership
 
 The Companion ledger records desktop task delivery, acknowledgement and
-restart checkpoints. On normal shutdown, an eligible overnight task can start a
-new attempt from its recorded checkpoint after reopening. Runtime session and
-approval state still comes from Oria Core.
+restart checkpoints. After reopening, an overnight task that never reached Oria
+Core restarts from its recorded checkpoint. Once a prompt was admitted, startup
+asks Oria Core (prompt receipt journal) how it ended: a prompt proven finished is
+settled into a result without re-running, and every other outcome (still running,
+failed, or not provable) pauses the task with a Continue action, because
+continuing sends the prompt again. A prompt with an unknown outcome is never
+replayed automatically. Runtime session and approval state still comes from Oria
+Core.
 
 For supported file and workbook operations, Electron talks to a local
 [RPE Host](../electron/modules/rpe-workflow/README.md). The desktop build

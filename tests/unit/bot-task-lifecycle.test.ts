@@ -116,6 +116,7 @@ vi.mock('@electron/modules/bot-task-runner', () => ({
     h.oriaCoreConstructor(options);
     return { mode: 'oriaCore' };
   }),
+  probeOriaCoreAdmission: vi.fn(async () => null),
 }));
 vi.mock('@electron/modules/cli-agent-bot', () => ({
   cliAgentBotService: { shutdown: h.cliShutdown },
@@ -299,7 +300,11 @@ describe('bot task lifecycle composition', () => {
         worktree: { mode: 'worktree' },
         oriaCore: expect.objectContaining({ mode: 'oriaCore', start: expect.any(Function) }),
       },
-      { waitForStartup: expect.any(Function) }
+      {
+        waitForStartup: expect.any(Function),
+        resolveExecutionTarget: expect.any(Function),
+        probeAdmission: expect.any(Function),
+      }
     );
     expect(h.configureTaskIpc).toHaveBeenCalledWith(h.ledger, {
       start: h.runnerStart,

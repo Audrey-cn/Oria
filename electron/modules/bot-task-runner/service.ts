@@ -7,6 +7,7 @@ import {
   type BotBackendMode,
   type BotTaskApprovalDecision,
   type BotTaskDeliveryInput,
+  type BotTaskAdmissionProbe,
   type BotTaskExecutionTarget,
   type BotTaskLedgerService,
   type BotTaskRpeSession,
@@ -35,6 +36,8 @@ export interface BotTaskRunnerOptions {
   oracleVerifier?: BotTaskOracleVerifier;
   /** Shared prerequisites for recovery and execution; never holds the operations queue. */
   waitForStartup?: () => Promise<void>;
+  /** Asks the native runtime how an admitted prompt ended, so restart recovery can settle it. */
+  probeAdmission?: BotTaskAdmissionProbe;
   /** Where the task's terminal runs, captured at start. Best effort: a slow or failed read is skipped. */
   resolveExecutionTarget?: (task: BotTaskRecord) => Promise<BotTaskExecutionTarget | undefined>;
 }
@@ -128,7 +131,10 @@ export class BotTaskRunnerService {
       this.enqueue(async () => {
         if (this.stopping) return;
         // Keep Retry-After/backoff deadlines across restarts as well as in-process retries.
-        await this.ledger.recoverOnStartup({ preserveRetryDeadline: true });
+        await this.ledger.recoverOnStartup({
+          preserveRetryDeadline: true,
+          ...(this.options.probeAdmission ? { probeAdmission: this.options.probeAdmission } : {}),
+        });
         if (this.stopping) return;
         for (const task of await this.ledger.listTasks({ status: 'completed' }))
           this.scheduleOracle(task);

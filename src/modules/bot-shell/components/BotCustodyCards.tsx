@@ -96,6 +96,8 @@ export interface BotCustodyLaunchCardProps {
   onConfirm: (decision: CustodyLaunchDecision) => void;
   onSendAsChat: () => void;
   onCancel: () => void;
+  /** The Agent proposed this task; it is not the user's own message, so it cannot be sent as chat. */
+  fromAgent?: boolean;
 }
 
 export function BotCustodyLaunchCard({
@@ -109,6 +111,7 @@ export function BotCustodyLaunchCard({
   onConfirm,
   onSendAsChat,
   onCancel,
+  fromAgent = false,
 }: BotCustodyLaunchCardProps) {
   const zh = language === 'zh';
   const groupId = useId();
@@ -140,8 +143,8 @@ export function BotCustodyLaunchCard({
   const tierHint =
     tier === 'overnight'
       ? zh
-        ? '含 App 重启后自动续跑、12 小时预算与严格结果验收'
-        : 'Auto-resumes after app restart, 12-hour budget, and strict verification'
+        ? '12 小时预算与严格结果验收；App 重启后若无法确认上次结果，会先暂停等你继续'
+        : '12-hour budget and strict verification; after an app restart it pauses for you to continue if the last result cannot be confirmed'
       : zh
         ? '断点保存、自动重试与防休眠，重启时先暂停等你确认'
         : 'Checkpoints, automatic retries, and sleep prevention; pauses on app restart';
@@ -155,7 +158,13 @@ export function BotCustodyLaunchCard({
       <article className="bot-message bot-message--assistant bot-onboarding-bubble bot-custody-launch">
         <header className="bot-onboarding-meta">
           <span className="bot-onboarding-step-label">
-            {zh ? '准备进入托管模式' : 'Ready for Custody Mode'}
+            {fromAgent
+              ? zh
+                ? 'Oria 建议进入托管模式'
+                : 'Oria suggests Custody Mode'
+              : zh
+                ? '准备进入托管模式'
+                : 'Ready for Custody Mode'}
           </span>
           <button
             type="button"
@@ -347,9 +356,11 @@ export function BotCustodyLaunchCard({
             )}
 
             <footer className="bot-interactive-actions bot-onboarding-actions bot-custody-launch-footer">
-              <button type="button" className="bot-interactive-secondary" onClick={onSendAsChat}>
-                {zh ? '按普通聊天发' : 'Send as chat'}
-              </button>
+              {!fromAgent && (
+                <button type="button" className="bot-interactive-secondary" onClick={onSendAsChat}>
+                  {zh ? '按普通聊天发' : 'Send as chat'}
+                </button>
+              )}
               <button type="submit" className="bot-interactive-primary">
                 {submitting
                   ? zh
@@ -366,6 +377,65 @@ export function BotCustodyLaunchCard({
             </footer>
           </fieldset>
         </form>
+      </article>
+      <AssistantPortrait bot={bot} slug={slug} />
+    </div>
+  );
+}
+
+export function BotAgentCancelCard({
+  language,
+  bot,
+  slug,
+  taskTitle,
+  submitting = false,
+  onConfirm,
+  onKeep,
+}: {
+  language: BotLanguage;
+  bot: BotCardView;
+  slug: string | null;
+  taskTitle: string;
+  submitting?: boolean;
+  onConfirm: () => void;
+  onKeep: () => void;
+}) {
+  const zh = language === 'zh';
+  return (
+    <div
+      className="bot-turn bot-turn--assistant bot-custody-turn"
+      data-portrait-gutter="true"
+      data-agent-cancel-card
+    >
+      <article className="bot-message bot-message--assistant bot-onboarding-bubble bot-custody-launch">
+        <header className="bot-onboarding-meta">
+          <span className="bot-onboarding-step-label">
+            {zh ? 'Oria 想终止一个任务' : 'Oria wants to stop a task'}
+          </span>
+        </header>
+        <p className="bot-custody-launch-lead">
+          {zh
+            ? `确认终止「${taskTitle}」？已完成的进度会保留，但任务不会继续执行。`
+            : `Stop "${taskTitle}"? Finished progress is kept, but the task will not continue.`}
+        </p>
+        <footer className="bot-interactive-actions bot-onboarding-actions bot-custody-launch-footer">
+          <button
+            type="button"
+            className="bot-interactive-secondary"
+            disabled={submitting}
+            onClick={onKeep}
+          >
+            {zh ? '保留任务' : 'Keep running'}
+          </button>
+          <button
+            type="button"
+            className="bot-interactive-primary"
+            disabled={submitting}
+            onClick={onConfirm}
+          >
+            {zh ? '终止任务' : 'Stop task'}
+          </button>
+        </footer>
       </article>
       <AssistantPortrait bot={bot} slug={slug} />
     </div>

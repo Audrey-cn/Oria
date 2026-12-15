@@ -149,6 +149,19 @@ TOOLSETS = {
         "Read-only Oria Extension Center connector inventory (any session of the Oria desktop host)",
         ["oria_connectors_list"],
     ),
+    # Bot task ledger. Start and cancel only file a proposal the user must confirm in the desktop UI;
+    # steer is a soft note. GUI sessions (desktop_ui) get all four. Unattended or remote sessions (cron,
+    # custody/overnight runs, delegated children, messaging-channel Bot turns) get read-only listing:
+    # nobody is there to confirm, and channel text or a task's own output must not be able to redirect
+    # or stop the user's other tasks. model_tools folds the right set in; check_fn hides both elsewhere.
+    "oria_tasks": _ts(
+        "Oria Bot task ledger: list, propose start/cancel (user confirms), soft steer (desktop sessions)",
+        ["oria_task_list", "oria_task_start", "oria_task_steer", "oria_task_cancel"],
+    ),
+    "oria_tasks_readonly": _ts(
+        "Read-only Oria Bot task ledger listing (cron, custody, delegated and channel-Bot sessions)",
+        ["oria_task_list"],
+    ),
     "onboarding": _ts("First-run onboarding cards; folded in only for the onboarding chat (tui_gateway/methods_onboarding.py)",
                       ["setup_beat"], platforms=frozenset({"desktop"})),
     # ``platforms``: the session platforms this toolset exists for (TOOLSET_SESSION_PLATFORMS).

@@ -186,3 +186,81 @@ def test_connector_boundary_wording_is_conditional_on_desktop(monkeypatch):
     assert "do not emit an oria-connector-action card" in headless
     assert "Settings → Connections & Channels → MCP servers" in headless
     assert "{" not in headless
+
+
+TASK_TOOLS = ["oria_task_list", "oria_task_start", "oria_task_steer", "oria_task_cancel"]
+
+
+def test_task_tools_register_in_their_own_toolset_and_fail_closed(tmp_path, monkeypatch):
+    descriptor = tmp_path / "settings-bridge.json"
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(tmp_path / "missing.json"))
+    assert TOOLSETS["oria_tasks"]["tools"] == TASK_TOOLS
+    assert TOOLSETS["oria_tasks_readonly"]["tools"] == ["oria_task_list"]
+    for tool in TASK_TOOLS:
+        assert tool not in TOOLSETS["desktop_ui"]["tools"]
+        assert registry.get_entry(tool).toolset == "oria_tasks"
+        assert registry.get_entry(tool).check_fn() is False
+    descriptor.write_text(json.dumps({"port": 41620, "token": "%064x" % 41620}))
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
+    assert all(registry.get_entry(tool).check_fn() for tool in TASK_TOOLS)
+
+
+def test_task_tools_post_only_declared_string_arguments(tmp_path, monkeypatch):
+    descriptor = tmp_path / "settings-bridge.json"
+    token = "%064x" % 41621
+    descriptor.write_text(json.dumps({"port": 41621, "token": token}))
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
+    reply = {"ok": True, "requires_confirmation": True, "proposal_id": "p1"}
+    cases = [
+        ("oria_task_list", {"status": "active", "bot": "default", "profile": "x"},
+         {"status": "active", "bot": "default"}),
+        ("oria_task_start",
+         {"bot": "default", "prompt": "  ship it ", "mode": "overnight", "title": "", "extra": "no"},
+         {"bot": "default", "prompt": "ship it", "mode": "overnight"}),
+        ("oria_task_steer", {"task_id": "t1", "note": "focus on tests", "status": "done"},
+         {"task_id": "t1", "note": "focus on tests"}),
+        ("oria_task_cancel", {"task_id": "t1"}, {"task_id": "t1"}),
+    ]
+    with patch.object(oria_settings.http.client, "HTTPConnection") as connect:
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps(reply).encode()
+        for tool, args, expected in cases:
+            out = json.loads(registry.dispatch(tool, args))
+            out.pop("_warning", None)  # the registry flags undeclared arguments
+            assert out == reply
+            method, path, body, headers = connect.return_value.request.call_args.args
+            assert (method, path, json.loads(body)) == ("POST", "/" + tool, expected)
+            assert headers["Authorization"] == "Bearer " + token
+
+
+def test_task_tools_report_an_unreachable_app_without_connector_wording(tmp_path, monkeypatch):
+    descriptor = tmp_path / "settings-bridge.json"
+    descriptor.write_text(json.dumps({"port": 41622, "token": "%064x" % 41622}))
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
+    with patch.object(oria_settings.http.client, "HTTPConnection", side_effect=ConnectionRefusedError):
+        error = json.loads(registry.dispatch("oria_task_start", {"bot": "a", "prompt": "b", "mode": "custody"}))["error"]
+    assert "unavailable" in error and "connector" not in error.lower()
+
+
+def test_gui_sessions_get_task_control_and_other_host_sessions_get_list_only(tmp_path, monkeypatch):
+    import model_tools
+
+    descriptor = tmp_path / "settings-bridge.json"
+    descriptor.write_text(json.dumps({"port": 41623, "token": "%064x" % 41623}))
+    monkeypatch.setenv("ORIA_SETTINGS_BRIDGE_FILE", str(descriptor))
+    monkeypatch.setenv("ORIA_DESKTOP_HOST", "1")
+    gui = model_tools._select_tool_names(["hermes-cli", "desktop_ui"], None, True)
+    assert set(TASK_TOOLS) <= gui
+    for enabled in (["hermes-telegram"], ["hermes-feishu"], ["hermes-cli"], ["web", "file"]):
+        names = model_tools._select_tool_names(enabled, None, True)
+        assert "oria_task_list" in names, enabled
+        assert not {"oria_task_start", "oria_task_steer", "oria_task_cancel"} & names, enabled
+    assert not set(TASK_TOOLS) & model_tools._select_tool_names(["hermes-webhook"], None, True)
+    # agent.disabled_toolsets still wins, including over the read-only fold-in
+    assert "oria_task_list" not in model_tools._select_tool_names(
+        ["hermes-telegram"], ["oria_tasks_readonly"], True)
+    assert not set(TASK_TOOLS) & model_tools._select_tool_names(
+        ["hermes-cli", "desktop_ui"], ["oria_tasks"], True)
+    monkeypatch.delenv("ORIA_DESKTOP_HOST")
+    assert not set(TASK_TOOLS) & model_tools._select_tool_names(["hermes-telegram", "desktop_ui"], None, True)

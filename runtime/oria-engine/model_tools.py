@@ -355,6 +355,10 @@ def _select_tool_names(enabled_toolsets: Optional[list[str]], disabled_toolsets:
         if ("oria_connectors" not in enabled and "hermes-webhook" not in enabled
                 and _oria_host_connectors_wanted()):
             enabled.append("oria_connectors")
+        # Task ledger: full control only where a user can confirm (GUI sessions), list-only elsewhere.
+        if ("oria_tasks" not in enabled and "oria_tasks_readonly" not in enabled
+                and "hermes-webhook" not in enabled and _oria_host_connectors_wanted()):
+            enabled.append("oria_tasks" if "desktop_ui" in enabled else "oria_tasks_readonly")
         _apply_toolset_selection(tools, enabled, quiet_mode, disable=False)
     else:
         from toolsets import TOOLSET_SESSION_PLATFORMS, get_all_toolsets

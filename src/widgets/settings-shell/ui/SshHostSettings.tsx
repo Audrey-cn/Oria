@@ -14,6 +14,7 @@ import { validSshHost } from '../../../../electron/shared/companion-screen';
 import { i18n } from '../model/i18n';
 import { BotComputerQuickStartCards } from './BotComputerQuickStartCards';
 import { HostCapabilityRow } from './HostCapabilityRow';
+import { UseHostForBot } from './UseHostForBot';
 import { SshQuickTerminal, useSshQuickTerminal } from './SshQuickTerminal';
 import './SshHostSettings.css';
 
@@ -354,6 +355,18 @@ function DiscoveredHosts({
                         labels={t}
                       />
                     )}
+                    {(host.source === 'ssh-config' || host.username) && (
+                      <UseHostForBot
+                        hostName={host.name}
+                        labels={t}
+                        target={{
+                          alias: host.host,
+                          label: host.name,
+                          user: host.username ?? '',
+                          port: host.source === 'ssh-config' ? (host.port ?? 22) : 22,
+                        }}
+                      />
+                    )}
                     {onOpenTerminal && (
                       <button
                         type="button"
@@ -636,6 +649,21 @@ export function SshHostSettings({ labels, onGuide }: SshHostSettingsProps) {
                     host={{ source: 'saved', id: host.id }}
                     name={host.name}
                     labels={labels}
+                  />
+                )}
+                {enabled && (
+                  <UseHostForBot
+                    hostName={host.name}
+                    labels={labels}
+                    target={{
+                      alias: host.host,
+                      label: host.name,
+                      user: host.username,
+                      port: host.port,
+                      ...(host.authMethod === 'key' && host.keyPath
+                        ? { keyPath: host.keyPath }
+                        : {}),
+                    }}
                   />
                 )}
                 {enabled && openTerminal && (

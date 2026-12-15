@@ -137,6 +137,7 @@ import { configureCommandOutputRedaction } from '../modules/command-executor/ser
 import { BotGoalStore, BotTaskLedgerService } from '../modules/bot-task-ledger';
 import { createBotNameResolver } from '../modules/bot-task-ledger/bot-names';
 import { BotTaskNotifier } from '../modules/bot-task-ledger/notifications';
+import { resolveBotExecutionTarget } from '../modules/bot-task-ledger/execution-target';
 import { registerBotTaskViewingIpc } from '../modules/bot-task-ledger/notifications-ipc';
 import { configureBotTaskLedgerIpc } from '../modules/bot-task-ledger/ipc';
 import {
@@ -513,7 +514,11 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
               }
             : {}),
         },
-        { waitForStartup: () => startupPrerequisites }
+        {
+          waitForStartup: () => startupPrerequisites,
+          resolveExecutionTarget: (task) =>
+            resolveBotExecutionTarget(oriaCoreRuntimeService, task),
+        }
       );
       const unconfigureLedgerIpcBase = configureBotTaskLedgerIpc(
         botTaskLedgerService,

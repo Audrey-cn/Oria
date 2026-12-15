@@ -24,6 +24,7 @@ metadata:
 **Remote companion screen & Docker Bot-Computer**:
 
 - **Remote companion screen** opens a configured SSH/VNC remote desktop viewer (`~/.ssh/config` and Tailscale discovery). Check connection state, connect, and use `oria-takeover-request` whenever a human must sign in or confirm inside the viewer.
+- **Where tools run**: a Bot can be bound to a saved or discovered SSH host (Settings → Workspace & Development → SSH remote host management → *Use for a Bot*, or the Bot's companion-device modal). Its terminal and file tools then run on that host; the browser, MCP connectors and desktop tools (including `desktop_preview` and Computer Use) always stay on this Mac. Tasks in the inbox show a "runs on" chip with the host alias. When a user asks to run something on a remote machine, check the Bot's bound host first and point them to *Use for a Bot* if none is set.
 - **Docker Bot-Computer** offers the `gnome-clean` and `omarchy` desktop presets and four optional profiles (`browser`, `devtools`, `docs-rpe`, `always-on`). Probe the host before provisioning and use adaptive resource quotas.
 
 **Memory Starmap, Memory Dream & Data Migration**:

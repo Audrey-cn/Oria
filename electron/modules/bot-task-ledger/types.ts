@@ -201,6 +201,14 @@ export interface BotTaskErrorInfo {
   at: number;
 }
 
+/** Where a task's terminal and file tools ran. Alias only: never a user, IP or key path. */
+export interface BotTaskExecutionTarget {
+  /** Terminal backend id, e.g. `local`, `ssh`, `docker`. */
+  backend: string;
+  /** Friendly SSH host alias when `backend` is `ssh`. */
+  hostAlias?: string;
+}
+
 export interface BotTaskRecord {
   id: string;
   botId: string;
@@ -233,6 +241,8 @@ export interface BotTaskRecord {
    */
   interruptedByRestart?: boolean;
   lastError?: BotTaskErrorInfo;
+  /** Captured when the task starts running; absent on tasks created before this field existed. */
+  executionTarget?: BotTaskExecutionTarget;
   checkpoint?: BotTaskCheckpoint;
   approvals: BotTaskApproval[];
   tokenUsage: BotTaskTokenUsage;
@@ -315,6 +325,8 @@ export interface BotTaskTransitionMeta {
   error?: unknown;
   /** For `retrying`: when the task should run again. */
   nextRetryAt?: number;
+  /** For `running`: where the task's terminal and file tools execute. */
+  executionTarget?: BotTaskExecutionTarget;
 }
 
 /** Published to subscribers after every committed change. */

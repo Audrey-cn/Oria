@@ -7,6 +7,7 @@ import {
   type BotBackendMode,
   type BotTaskApprovalDecision,
   type BotTaskDeliveryInput,
+  type BotTaskExecutionTarget,
   type BotTaskLedgerService,
   type BotTaskRpeSession,
   type BotTaskRecord,
@@ -34,6 +35,8 @@ export interface BotTaskRunnerOptions {
   oracleVerifier?: BotTaskOracleVerifier;
   /** Shared prerequisites for recovery and execution; never holds the operations queue. */
   waitForStartup?: () => Promise<void>;
+  /** Where the task's terminal runs, captured at start. Best effort: a slow or failed read is skipped. */
+  resolveExecutionTarget?: (task: BotTaskRecord) => Promise<BotTaskExecutionTarget | undefined>;
 }
 
 interface Attempt {
@@ -280,6 +283,26 @@ export class BotTaskRunnerService {
     return this.requireTask(committed.id);
   }
 
+  private async readExecutionTarget(
+    task: BotTaskRecord
+  ): Promise<BotTaskExecutionTarget | undefined> {
+    const resolve = this.options.resolveExecutionTarget;
+    if (!resolve) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        resolve(task).catch(() => undefined),
+        new Promise<undefined>((done) => {
+          timer = setTimeout(() => done(undefined), 1_500);
+        }),
+      ]);
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async pauseTask(taskId: string, reason = 'user_paused'): Promise<BotTaskRecord> {
     return this.enqueue(async () => {
       this.requireOpen();
@@ -496,7 +519,12 @@ export class BotTaskRunnerService {
         void recordRsiRoutineTaskSettlement(failed);
         continue;
       }
-      const running = await this.ledger.transitionTask(task.id, 'running');
+      const executionTarget = await this.readExecutionTarget(task);
+      const running = await this.ledger.transitionTask(
+        task.id,
+        'running',
+        executionTarget ? { executionTarget } : {}
+      );
       const guardrails = await this.ledger.evaluateGuardrails(task.id);
       if (guardrails.violation) continue;
       const attempt: Attempt = {

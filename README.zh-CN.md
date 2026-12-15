@@ -14,7 +14,7 @@
 Oria 是开源的多智能体开发工作台。用 [Oria Core](#oria-core)、`Codex CLI` 或 `Claude Code` 并行开发。<br>
 在一处审查代码、重跑测试，用 [RPE](#文件验真) 在本机核对交付文件。
 
-**[下载 Beta 1.0](#下载)** · [运行示例](docs/demo/ci-retries/README.zh-CN.md) · [源码启动](#从源码运行)
+**[先试一次报表纠错，无需密钥](docs/demo/ci-retries/README.zh-CN.md#build-0069)** · [下载 Beta 1.0](#下载) · [源码启动](#从源码运行)
 
 macOS · Windows · Linux
 
@@ -29,28 +29,21 @@ _工作台截图使用示例对话，补丁和回放结果来自[可复现实验
 
 ## 发布前，揪出 41 个漏报
 
-> 最新构建失败了，面板为什么是绿的？修好后回放所有事件。
+**用 Python 3 在仓库根目录试一次。** 第 11 次失败和第 3 次成功，哪一条应该进报表？
 
-`build-0069` 第 11 次构建失败后，第 3 次的成功通知才送到。旧脚本只看谁最后到。**Oria Core** 调用 MiMo 修改了汇总脚本，只保留每个任务中尝试编号最大的记录。
+```sh
+python3 -B docs/demo/ci-retries/explain.py
+```
+
+看最后两行。旧函数选了最后送达的 `3  passed`，修复后按编号选中 `11  failed`。[回放全部四种顺序](docs/demo/ci-retries/README.zh-CN.md#独立回放)只使用仓库里的代码和模拟事件，无需安装 Oria 或调用模型。
+
+**补丁来源**　Oria Core 在一次历史运行中调用 MiMo 修改了[汇总函数](docs/demo/ci-retries/README.zh-CN.md#一次真实的代码修改)。模型没有看到验收数据。
 
 **回放 10,000 条模拟事件，41 个漏报、185 个误报全部归零。** 混排、逆序、顺序和重复投递四种情况下，修复后的脚本都为 2,000 个任务选对了构建。
 
 **交付前，再验一次文件。** 实验脚本提交固定的 `status = failed` 筛选提案，模拟用户确认后单独启动 **RPE**。导出的 `failed.csv` 与独立复算的 87 条记录逐行吻合。副本改动一个字节，SHA-256 就不再匹配。
 
 [看四种回放结果](docs/demo/ci-retries/result.json) · [检查 RPE 验收脚本](docs/demo/ci-retries/verify_delivery.py) · [查看提案和权限边界](#文件验真)
-
-<details>
-<summary><strong>在自己的电脑上重放这次故障</strong> · 只需 Python 3，无需模型密钥</summary>
-
-在仓库根目录运行以下命令。比较 `mixed` 下修复前后的 `missed_failures` 和 `false_alarms`。
-
-```sh
-python3 -B docs/demo/ci-retries/replay.py --code-only
-```
-
-[完整复现实验](docs/demo/ci-retries/README.zh-CN.md#从报表到文件)还会调用随包的 RPE Host，在临时工作区生成并核对交付文件。
-
-</details>
 
 ## 把 Token 留给推理
 

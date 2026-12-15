@@ -14,7 +14,7 @@
 Oria is an open-source desktop workbench. Run [Oria Core](#oria-core), `Codex CLI` or `Claude Code` in parallel.<br>
 Review diffs, rerun tests and let [RPE](#file-verification) verify your files locally.
 
-**[Download Beta 1.0](#download)** · [Replay](docs/demo/ci-retries/README.md) · [Source](#run-from-source)
+**[Replay a CI failure without a key](docs/demo/ci-retries/README.md#build-0069)** · [Download Beta 1.0](#download) · [Source](#run-from-source)
 
 macOS · Windows · Linux
 
@@ -29,28 +29,21 @@ _Oria Workbench with a sample conversation showing the [actual patch](docs/demo/
 
 ## Catch 41 hidden failures before release
 
-> The build failed. Why is CI green? Fix it and replay the events.
+**Try it from the repository root with Python 3.** Which result belongs in the report, a failure on attempt 11 or a success on attempt 3?
 
-On `build-0069`, the success notice for attempt 3 arrived after attempt 11 failed. The report kept whichever event came last. **Oria Core** used MiMo to patch the report to keep the highest attempt number per job.
+```sh
+python3 -B docs/demo/ci-retries/explain.py
+```
+
+Check the last two lines. The old function picks the last arrival, `3  passed`. The patch picks the highest attempt, `11  failed`. [Replay all four orders](docs/demo/ci-retries/README.md#independent-replay) with the saved code and synthetic data. No desktop install or model call is needed.
+
+In the [original run](docs/demo/ci-retries/README.md#the-actual-patch), Oria Core used MiMo to edit the function. The model never saw the test data.
 
 **We replayed 10,000 synthetic events. All 41 missed failures and 185 false alarms disappeared.** The patched script picked the correct build for all 2,000 jobs in four runs covering shuffled, reversed, ordered and duplicate events.
 
 **One last check before delivery.** The test harness submitted a fixed `status = failed` filter, simulated confirmation and launched **RPE** separately. All 87 rows of `failed.csv` matched an independent check. Changing one byte in a copy broke the SHA-256 match.
 
 [Four replay results](docs/demo/ci-retries/result.json) · [RPE verification script](docs/demo/ci-retries/verify_delivery.py) · [Review and permissions](#file-verification)
-
-<details>
-<summary><strong>Replay the failure on your machine</strong> · Python 3, no model key required</summary>
-
-Run this from the repository root. In `mixed`, compare `missed_failures` and `false_alarms` before and after the patch.
-
-```sh
-python3 -B docs/demo/ci-retries/replay.py --code-only
-```
-
-The [full replay](docs/demo/ci-retries/README.md#from-report-to-file) also runs the bundled RPE Host to generate and check the file in a temporary workspace.
-
-</details>
 
 ## Save tokens for reasoning
 

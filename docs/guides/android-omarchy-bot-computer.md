@@ -16,6 +16,10 @@ Follow the [installation guide](https://github.com/Audrey-cn/omarchy-android/blo
 
 Start with the display on. Record network, charging and background restrictions. Keep these conditions unchanged during the lock test and confirm the screen is off. Charging can keep some displays awake. If the session stalls, use the [device checklist](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/always-on-home-server.md#english).
 
+[Redmi Note 12 Turbo 实测](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/reports/two-device-20261215.md#usb-ssh)中，Android 15 手机接电，锁定并熄屏 623 秒后仍能通过 USB 新建 SSH 连接。验收包的临时服务只监听本机。用 Oria 连接时，请在实际使用的网络上另测 SSH 和 VNC。
+
+In the [Redmi Note 12 Turbo test](https://github.com/Audrey-cn/omarchy-android/blob/main/docs/reports/two-device-20261215.md#usb-ssh), a plugged-in Android 15 phone accepted a fresh SSH connection over USB after 623 seconds asleep and locked. The isolated test server listened only on loopback. Check SSH and VNC separately from Oria on your own network.
+
 ## 3. 选择网络 / Choose a network
 
 在可信局域网内可直接用手机的局域网地址。跨网时，若使用 [Android Tailscale](https://tailscale.com/docs/install/android)，让手机和 Oria 电脑加入同一网络，并确保访问策略允许选定的 SSH 端口。用手机应用显示的地址。独立的 Ubuntu 用户态 Tailscale 节点有自己的地址和登录流程。两者不能混用。

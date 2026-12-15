@@ -4,6 +4,21 @@
 
 The original report kept the last message to arrive. On `build-0069`, attempt 11 failed before the success message from attempt 3 arrived. Attempt numbers come in as strings, so comparing `"11"` with `"3"` also requires a numeric conversion.
 
+## build-0069
+
+Run from the repository root with Python 3. This uses the saved functions and synthetic events offline. You can skip the desktop installation and model setup.
+
+```sh
+python3 -B docs/demo/ci-retries/explain.py
+```
+
+Attempt 11 arrives first. The success from attempt 3 arrives last. The [example](explain.py) passes the same events to both functions and prints the selected rows. It exits with a nonzero status if it cannot reproduce the false green or the fix disagrees with the expected row.
+
+```text
+Before  attempt 3  passed
+After  attempt 11  failed
+```
+
 ## The actual patch
 
 We copied [the original function](before.py) to `latest.py` in an isolated directory. Oria Core 0.22.7 called `mimo-v2.6-pro` with instructions to keep the highest numeric attempt per job, preserve the API and sort by job name. The model used `read_file` and `patch` on one file. It did not see the test data or run the acceptance checks. [The revised function](after.py) preserves its output.

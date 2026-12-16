@@ -54062,7 +54062,7 @@
     },
     {
       "path": "tests/oria_core_cli/test_mcp_oauth_retention.py",
-      "currentSha256": "df583436aa999e847c3790930c549edba774dc88c63f78584784fa2f8acde3ac",
+      "currentSha256": "82cb98ce77ff94abccac9e0a6643939d6fe976f7bdb55ffc58516a50502fc590",
       "executable": false,
       "reason": "oria-connector-ecosystem"
     },
@@ -61718,7 +61718,7 @@
     },
     {
       "path": "tests/tools/test_connector_method_guard.py",
-      "currentSha256": "4b2fd27048d9a4bdd1294957105dd28e7c2ce9e046375650d167347b4084174e",
+      "currentSha256": "39b99e052005e81064c7d6e5225468d2f9a42b82ba6682d103dbdf7326c19386",
       "executable": false,
       "reason": "oria-connector-ecosystem"
     },
@@ -61814,7 +61814,7 @@
     },
     {
       "path": "tests/tools/test_oria_direct_oauth.py",
-      "currentSha256": "360e688fa0a4d13d7caa5b77b2c92ab1614c73cacfe130f1d5fb934bd3419420",
+      "currentSha256": "2c7353740c49dd26b1c0eb10410aee8520744304b3264affbd6f5c6ba21c2de6",
       "executable": false,
       "reason": "oria-connector-ecosystem"
     },

@@ -9,6 +9,8 @@
 
 [English](README.md) · **简体中文**
 
+[![CI](https://github.com/Audrey-cn/Oria/actions/workflows/ci.yml/badge.svg)](https://github.com/Audrey-cn/Oria/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/Audrey-cn/Oria?include_prereleases&label=release)](https://github.com/Audrey-cn/Oria/releases) [![License](https://img.shields.io/github/license/Audrey-cn/Oria)](LICENSE)
+
 # 一张工作台，带一支 AI 开发团队
 
 Oria 是开源的多智能体开发工作台。用 [Oria Core](#oria-core)、`Codex CLI` 或 `Claude Code` 并行开发。<br>

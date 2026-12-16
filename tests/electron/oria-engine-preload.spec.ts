@@ -141,6 +141,7 @@ test('exposes only the fixed Oria Core renderer surface', async () => {
       'listWebhooks',
       'listWorkspaceFiles',
       'localizeSkillDescriptions',
+      'messagingOnboarding',
       'moveQueuedTurn',
       'onEvent',
       'onProfilesChanged',

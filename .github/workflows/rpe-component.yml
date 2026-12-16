@@ -1,8 +1,6 @@
 name: RPE component compatibility
 
 on:
-  push:
-    branches: ['dot/rpe-windows-delivery-ci']
   schedule:
     - cron: '27 3 * * *'
   workflow_dispatch:
@@ -43,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["macos-15","ubuntu-latest","windows-latest"]') }}
+        os: [macos-15, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -69,7 +67,6 @@ jobs:
           export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; print(sys.executable)')"
           node tools/rpe-component-release.mjs verify "$VERSION"
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'push'
         with:
           name: rpe-compatibility-${{ matrix.os }}
           path: dist/rpe-channel/rpe-*.json

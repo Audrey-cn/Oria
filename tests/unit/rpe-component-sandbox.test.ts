@@ -9,11 +9,30 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  checkProbeDelivery,
   prepareRpeComponent,
   verifyProbeDelivery,
   snapshotRpeDatabase,
 } from '../../electron/modules/rpe-workflow/component-sandbox';
 import { RPE_PYTHON_FLAGS, rpePythonEnvironment } from '../../electron/modules/rpe-workflow/runner';
+
+it('reports failing delivery fields without revealing paths or unknown statuses', () => {
+  const expected = 'private-output';
+  const good = { status: 'succeeded', artifact: { path: expected, published: true } };
+  expect(() => checkProbeDelivery(good, expected)).not.toThrow();
+  expect(() => checkProbeDelivery({ ...good, status: 'failed' }, expected)).toThrow(
+    'delivery status=failed published=true pathMatches=true'
+  );
+  expect(() => checkProbeDelivery({ ...good, artifact: { path: expected } }, expected)).toThrow(
+    'delivery status=succeeded published=false pathMatches=true'
+  );
+  expect(() =>
+    checkProbeDelivery(
+      { status: 'untrusted', artifact: { path: 'private-other', published: true } },
+      expected
+    )
+  ).toThrow('RPE component check failed (delivery status=unknown published=true pathMatches=false).');
+});
 
 const provided = process.env.ORIA_VERIFY_RPE_PYTHON;
 const binary = process.platform === 'win32' ? 'oria-engine.exe' : 'bin/oria-engine';

@@ -11,6 +11,20 @@ function check(valid: unknown, stage: string): asserts valid {
   if (!valid) throw new Error('RPE component check failed (' + stage + ').');
 }
 
+export function checkProbeDelivery(result: Record<string, unknown>, expected: string): void {
+  const status = z
+    .enum(['succeeded', 'failed', 'rejected', 'interrupted', 'cancelled', 'running'])
+    .nullable()
+    .catch(null)
+    .parse(result.status);
+  const published = z.object({ published: z.literal(true) }).safeParse(result.artifact).success;
+  const pathMatches = z.object({ path: z.literal(expected) }).safeParse(result.artifact).success;
+  check(
+    status === 'succeeded' && published && pathMatches,
+    `delivery status=${status ?? 'unknown'} published=${published} pathMatches=${pathMatches}`
+  );
+}
+
 function checkPaths(...paths: string[]) {
   check(
     paths.every((p) => path.isAbsolute(p) && !/\p{Cc}/u.test(p)),
@@ -333,13 +347,7 @@ export async function verifyProbeDelivery(
       '--confirmation-id',
       confirmed.confirmation_id,
     ]);
-    check(
-      result.status === 'succeeded' &&
-        z
-          .object({ path: z.literal(output_path), published: z.literal(true) })
-          .safeParse(result.artifact).success,
-      'delivery'
-    );
+    checkProbeDelivery(result, output_path);
     for (const file of [input_path, output_path]) {
       const entry = await inspect(file);
       check(entry?.isFile() && entry.size < 4096, 'probe file');

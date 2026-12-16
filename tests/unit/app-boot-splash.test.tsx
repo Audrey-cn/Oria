@@ -83,6 +83,8 @@ describe('AppBootSplash readiness barrier', () => {
     expect(input.closest('[inert]')).toBeNull();
     rerender(view(false));
     expect(screen.queryByText('Oria')).toBeNull();
+    // Let jsdom's own style-recalculation frame timer fire before counting app timers.
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect(vi.getTimerCount()).toBe(0);
   });
 

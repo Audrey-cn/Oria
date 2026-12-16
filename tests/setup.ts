@@ -212,3 +212,37 @@ if (typeof HTMLCanvasElement !== 'undefined') {
     value: () => null,
   });
 }
+
+// jsdom 31.2 implements pointer capture strictly (only pointerId 1 is an active
+// pointer), while tests synthesize pointer events with arbitrary/default ids
+// and jsdom does not route captured moves anyway. Keep capture inert, matching
+// earlier jsdom versions where it was absent.
+if (typeof Element !== 'undefined') {
+  const noop = () => {};
+  for (const [name, value] of [
+    ['setPointerCapture', noop],
+    ['releasePointerCapture', noop],
+    ['hasPointerCapture', () => false],
+  ] as const) {
+    Object.defineProperty(Element.prototype, name, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  }
+  if (typeof Element.prototype.scrollTo !== 'function') {
+    Object.defineProperty(Element.prototype, 'scrollTo', {
+      configurable: true,
+      writable: true,
+      value(this: Element, first: number | ScrollToOptions, second?: number) {
+        if (typeof first === 'object' && first !== null) {
+          if (typeof first.left === 'number') this.scrollLeft = first.left;
+          if (typeof first.top === 'number') this.scrollTop = first.top;
+          return;
+        }
+        this.scrollLeft = Number(first) || 0;
+        this.scrollTop = Number(second) || 0;
+      },
+    });
+  }
+}

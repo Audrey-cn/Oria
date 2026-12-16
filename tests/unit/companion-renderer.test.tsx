@@ -81,6 +81,9 @@ function setup(mode: 'companion' | 'companion-popover' = 'companion') {
 }
 afterEach(() => {
   cleanup();
+  // Let jsdom's own render-frame timer fire before restoring real timers; a
+  // fake timer discarded mid-flight would wedge jsdom's scheduler for later tests.
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(20);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState({}, '', '/');
@@ -606,13 +609,12 @@ describe('companion renderer', () => {
     const movePosition = vi.fn().mockResolvedValue(undefined);
     Object.assign(api, { movePosition });
     api.snapToEdge.mockResolvedValue({ edge: 'right', yRatio: 0.7 } as never);
-    vi.stubGlobal('PointerEvent', MouseEvent);
     const { container } = render(<QuickApp />);
     const orb = await screen.findByRole('button', { name: 'Oria' });
-    fireEvent.pointerDown(orb, { button: 0, screenX: 10, screenY: 20 });
-    fireEvent.pointerMove(orb, { screenX: 40, screenY: 50 });
+    fireEvent.pointerDown(orb, { button: 0, pointerId: 1, screenX: 10, screenY: 20 });
+    fireEvent.pointerMove(orb, { pointerId: 1, screenX: 40, screenY: 50 });
     await waitFor(() => expect(movePosition).toHaveBeenCalled());
-    fireEvent.pointerUp(orb, { screenX: 40, screenY: 50 });
+    fireEvent.pointerUp(orb, { pointerId: 1, screenX: 40, screenY: 50 });
     fireEvent.click(orb);
     expect(api.snapToEdge).toHaveBeenCalledWith({ x: window.screenX + 30, y: window.screenY + 30 });
     expect(container.querySelector('.companion-panel')).toBeNull();

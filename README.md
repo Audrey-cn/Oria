@@ -9,6 +9,8 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/Audrey-cn/Oria/actions/workflows/ci.yml/badge.svg)](https://github.com/Audrey-cn/Oria/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/Audrey-cn/Oria?include_prereleases&label=release)](https://github.com/Audrey-cn/Oria/releases) [![License](https://img.shields.io/github/license/Audrey-cn/Oria)](LICENSE)
+
 # One workbench for your AI development team
 
 Oria is an open-source desktop workbench. Run [Oria Core](#oria-core), `Codex CLI` or `Claude Code` in parallel.<br>

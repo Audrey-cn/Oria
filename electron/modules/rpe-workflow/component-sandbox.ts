@@ -17,11 +17,43 @@ export function checkProbeDelivery(result: Record<string, unknown>, expected: st
     .nullable()
     .catch(null)
     .parse(result.status);
+  const run = result.run as Record<string, unknown> | undefined;
+  const execution = result.execution_result as Record<string, unknown> | undefined;
+  const error = (run?.error ?? execution?.error) as Record<string, unknown> | undefined;
+  const stage = z
+    .enum(['validate', 'plan', 'route', 'execute', 'verify', 'publish', 'complete'])
+    .safeParse(run?.stage);
+  const reportStage = stage.success ? stage.data : 'unknown';
+  const code = z
+    .enum([
+      'harness_worker_error',
+      'harness_parent_error',
+      'invalid_request',
+      'execution_failed',
+      'harness_timeout',
+      'execution_selection_changed',
+    ])
+    .safeParse(error?.code);
+  const kind = z
+    .enum([
+      'JSONDecodeError',
+      'UnicodeDecodeError',
+      'ValueError',
+      'RuntimeError',
+      'AttributeError',
+      'FileNotFoundError',
+      'PermissionError',
+      'OSError',
+      'TypeError',
+      'ImportError',
+    ])
+    .safeParse(error?.type);
+  const diagnostic = `stage=${reportStage} code=${code.success ? code.data : 'unknown'} type=${kind.success ? kind.data : 'unknown'}`;
   const published = z.object({ published: z.literal(true) }).safeParse(result.artifact).success;
   const pathMatches = z.object({ path: z.literal(expected) }).safeParse(result.artifact).success;
   check(
     status === 'succeeded' && published && pathMatches,
-    `delivery status=${status ?? 'unknown'} published=${published} pathMatches=${pathMatches}`
+    `delivery status=${status ?? 'unknown'} published=${published} pathMatches=${pathMatches} ${diagnostic}`
   );
 }
 

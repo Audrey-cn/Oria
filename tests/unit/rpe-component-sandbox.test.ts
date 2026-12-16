@@ -31,7 +31,7 @@ it('reports failing delivery fields without revealing paths or unknown statuses'
       { status: 'untrusted', artifact: { path: 'private-other', published: true } },
       expected
     )
-  ).toThrow('RPE component check failed (delivery status=unknown published=true pathMatches=false).');
+  ).toThrow('RPE component check failed (delivery status=unknown published=true pathMatches=false stage=unknown code=unknown type=unknown).');
 });
 
 const provided = process.env.ORIA_VERIFY_RPE_PYTHON;

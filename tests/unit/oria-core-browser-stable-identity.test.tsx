@@ -194,6 +194,35 @@ describe('Stable native browser workspace identity', () => {
     ).resolves.toEqual(page);
   });
 
+  it('only forwards paging for foreground reads and omits account URL parameters', async () => {
+    const url = 'https://example.test/demo?code=private#secret';
+    const page = {
+      kind: 'url' as const,
+      requested_url: url,
+      current_url: url,
+      url,
+      title: 'Current',
+      text: 'Page',
+      start: 0,
+      end: 4,
+      total_chars: 4,
+    };
+    const read = vi.fn(async () => ({ ok: true, value: page }));
+    const options = { start: 0, count: 4, manualCopy: true, scopeId: 'other' };
+    expect(
+      await readMatchingBrowserPreview({ read }, 'active', url, options, () => false)
+    ).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    const result = await readMatchingBrowserPreview({ read }, 'active', url, options, () => true);
+    expect(read).toHaveBeenCalledWith({ scopeId: 'active', start: 0, count: 4 });
+    expect(result).toEqual({
+      ...page,
+      url: 'https://example.test/demo',
+      current_url: 'https://example.test/demo',
+      requested_url: 'https://example.test/demo',
+    });
+  });
+
   it('closes an empty active browser without deleting another tab payload', async () => {
     const props = input();
     const { result } = renderHook(() => useOriaCoreDesktopSurface(props));
@@ -388,5 +417,223 @@ describe('Native URL reads during initial navigation', () => {
     const calls = read.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(read).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe('Assisted browser consent lifecycle', () => {
+  const url = 'https://example.test/compose';
+  const props = () =>
+    input({ activeProfile: 'partner', assistanceVisible: true, ownedSessionIds: ['s1', 's2'] });
+  const request = {
+    ownerId: 7,
+    receivedAt: 1,
+    type: 'preview.act.request',
+    session_id: 's1',
+    payload: { request_id: 'act-1', action: 'inspect_page' },
+  };
+  const target = {
+    sessionId: 's1',
+    requestId: 'act-1',
+    scopeId: `oria-core-preview:s1:url:${url}`,
+  };
+  const native = '{"title": "Approved", "text":"private", "controls":[]}';
+  const ref = '12345678-abcd-abcd-abcd-0123456789ab.1';
+  const draft = JSON.stringify({ success: true, controls: [{ ref, kind: 'field' }] });
+  const assist = vi.fn<NonNullable<typeof window.electronAPI.browserView>['assist']>();
+  const cancelAssist = vi.fn(async () => ({ ok: true }));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    assist.mockReset();
+    Object.assign(window.electronAPI.browserView!, { assist, cancelAssist });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function start(overrides: Partial<UseOriaCoreDesktopSurfaceInput> = {}, page = url) {
+    const hook = renderHook((options) => useOriaCoreDesktopSurface(options), {
+      initialProps: { ...props(), ...overrides },
+    });
+    if (page) await act(async () => hook.result.current.openPreview(page));
+    await act(async () => onHostEvent?.(request));
+    return hook;
+  }
+
+  it('passes the exact foreground scope and already encoded answer through once', async () => {
+    assist.mockResolvedValueOnce({ ok: true, value: native });
+    await start();
+    expect(assist).toHaveBeenCalledExactlyOnceWith({
+      ...target,
+      expectedUrl: url,
+      operation: { action: 'inspect_page' },
+    });
+    expect(respond).toHaveBeenCalledExactlyOnceWith({
+      kind: 'previewAct',
+      sessionId: 's1',
+      requestId: 'act-1',
+      text: native,
+    });
+    expect(cancelAssist).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'release',
+    'unmount',
+    'session',
+    'partner',
+    'pending ownership',
+    'switch back',
+    'hide',
+    'visibility',
+    'replace',
+    'close',
+    'explicit hide',
+  ])('cancels a settled draft on %s even if the view comes back', async (reason) => {
+    assist.mockResolvedValueOnce({ ok: true, value: draft });
+    const { result, rerender, unmount } = await start();
+    expect(respond).toHaveBeenCalledOnce();
+    expect(cancelAssist).not.toHaveBeenCalled();
+    if (reason === 'release') rerender({ ...props(), ownedSessionIds: ['s2'] });
+    if (reason === 'session') rerender({ ...props(), activeSessionId: 's2' });
+    if (reason === 'partner') rerender({ ...props(), activeProfile: 'other' });
+    if (reason === 'pending ownership') rerender({ ...props(), sessionOwnershipPending: true });
+    if (reason === 'hide') rerender({ ...props(), assistanceVisible: false });
+    if (reason === 'visibility') {
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      visibility.mockRestore();
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    if (reason === 'explicit hide')
+      await act(async () => {
+        await result.current.hidePreview();
+      });
+    if (reason === 'replace') await act(async () => result.current.openPreview(url));
+    if (reason === 'close') act(() => result.current.closePreview());
+    if (reason === 'switch back') {
+      const id = result.current.activeTabId!;
+      act(() => {
+        result.current.selectView('files');
+        result.current.activateTab(id);
+      });
+    }
+    if (reason === 'unmount') unmount();
+    else rerender(props());
+    expect(cancelAssist).toHaveBeenCalledExactlyOnceWith(target);
+    expect(respond).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the latest draft target across normal completions and consecutive fills', async () => {
+    assist.mockResolvedValueOnce({ ok: true, value: draft });
+    const { unmount } = await start();
+    for (const id of ['act-2', 'act-3']) {
+      assist.mockResolvedValueOnce({ ok: true, value: '{"success":true,"action":"fill_draft"}' });
+      await act(async () => {
+        onHostEvent?.({ ...request, type: 'message.complete', payload: { status: 'complete' } });
+        onHostEvent?.({ ...request, type: 'turn.complete', payload: {} });
+        onHostEvent?.({
+          ...request,
+          payload: { request_id: id, action: 'fill_draft', ref, text: id },
+        });
+      });
+    }
+    expect(respond).toHaveBeenCalledTimes(3);
+    expect(cancelAssist).not.toHaveBeenCalled();
+    unmount();
+    expect(cancelAssist).toHaveBeenCalledExactlyOnceWith({ ...target, requestId: 'act-3' });
+  });
+
+  it.each([
+    'inactive',
+    'draft',
+    'hidden',
+    'not owned',
+    'pending ownership',
+    'no tab',
+    'unsupported',
+    'no cancel API',
+    'denied',
+    'IPC error',
+  ])('declines %s without opening a browser or reflecting native errors', async (reason) => {
+    if (reason === 'no cancel API')
+      Object.assign(window.electronAPI.browserView!, { cancelAssist: undefined });
+    const overrides =
+      reason === 'inactive'
+        ? { activeSessionId: 's2' }
+        : reason === 'draft'
+          ? { activeProfile: undefined }
+          : reason === 'hidden'
+            ? { assistanceVisible: false }
+            : reason === 'not owned'
+              ? { ownedSessionIds: ['s2'] }
+              : reason === 'pending ownership'
+                ? { sessionOwnershipPending: true }
+                : {};
+    if (reason === 'denied')
+      assist.mockResolvedValueOnce({ ok: false, value: native, error: 'private' });
+    if (reason === 'IPC error') assist.mockRejectedValueOnce(new Error('private'));
+    await start(
+      overrides,
+      reason === 'no tab' ? '' : reason === 'unsupported' ? 'file:///private' : url
+    );
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(assist).toHaveBeenCalledTimes(['denied', 'IPC error'].includes(reason) ? 1 : 0);
+    expect(read).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledOnce();
+    expect(JSON.stringify(respond.mock.calls)).not.toContain('private');
+  });
+
+  it.each([
+    'expire',
+    'release',
+    'unmount',
+    'timeout',
+    'switch session',
+    'switch partner',
+    'close',
+    'switch back',
+    'hide',
+    'replace',
+    'abort',
+  ])('cancels the original native request after %s and discards late results', async (reason) => {
+    let finish!: () => void;
+    assist.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, value: native });
+        })
+    );
+    const { result, rerender, unmount } = await start();
+    expect(assist).toHaveBeenCalledOnce();
+    if (reason === 'expire')
+      onHostEvent?.({ ...request, type: 'preview.act.expire', payload: { request_id: 'act-1' } });
+    if (reason === 'release')
+      rerender({ ...props(), activeSessionId: 's2', ownedSessionIds: ['s2'] });
+    if (reason === 'unmount') unmount();
+    if (reason === 'timeout') {
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(cancelAssist).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    if (reason === 'switch session') rerender({ ...props(), activeSessionId: 's2' });
+    if (reason === 'switch partner') rerender({ ...props(), activeProfile: 'other' });
+    if (reason === 'close') act(() => result.current.closePreview());
+    if (reason === 'switch back') {
+      const id = result.current.activeTabId!;
+      act(() => {
+        result.current.selectView('files');
+        result.current.activateTab(id);
+      });
+    }
+    if (reason === 'hide') rerender({ ...props(), assistanceVisible: false });
+    if (reason === 'replace') await act(async () => result.current.openPreview(url));
+    if (reason === 'abort') onHostEvent?.({ ...request, type: 'host.runtime-exit', payload: {} });
+    expect(cancelAssist).toHaveBeenCalledExactlyOnceWith(target);
+    finish();
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(assist).toHaveBeenCalledOnce();
+    expect(respond).toHaveBeenCalledTimes(
+      ['expire', 'release', 'unmount', 'abort'].includes(reason) ? 0 : 1
+    );
+    expect(JSON.stringify(respond.mock.calls)).not.toContain('private');
   });
 });

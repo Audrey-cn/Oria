@@ -2,13 +2,16 @@
 
 import asyncio
 import json
+import os
 import re
 import sys
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .transport import Limit, Query, excerpt, json_request, setting
+from . import graph_auth
+from .transport import Limit, Query, Unauthorized, excerpt, json_request, setting
 
 
 async def _graph(path, fields, limit, *, drive=False, order=None):
@@ -16,11 +19,30 @@ async def _graph(path, fields, limit, *, drive=False, order=None):
     params = {"$select": fields, "$top": str(limit)}
     if order:
         params["$orderby"] = order
-    result = await json_request(
-        "https://graph.microsoft.com/v1.0/me/" + path,
-        headers={"Authorization": "Bearer " + setting(key)},
-        params=params,
-    )
+    service = "onedrive" if drive else "microsoft-365"
+    session = os.environ.get(graph_auth.SESSION)
+    token = await graph_auth.access_token(service, session) if session else setting(key)
+
+    async def fetch(bearer):
+        return await json_request(
+            "https://graph.microsoft.com/v1.0/me/" + path,
+            headers={"Authorization": "Bearer " + bearer},
+            params=params,
+        )
+
+    try:
+        result = await fetch(token)
+    except Unauthorized:
+        if not session:
+            raise
+        token = await graph_auth.access_token(service, session, rejected=token)
+        result = await fetch(token)
+    # The generic stdio guard sees only static credentials. Inspect rotated
+    # bearer values before any Graph fields are truncated for display.
+    if session:
+        encoded = json.dumps(result, ensure_ascii=False)
+        if any(value[:64] in encoded for value in (json.dumps(token)[1:-1], quote(token, safe=""))):
+            raise ToolError("Response withheld because it may contain credentials.")
     return result["value"][:limit]
 
 

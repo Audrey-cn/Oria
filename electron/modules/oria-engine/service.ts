@@ -64,6 +64,7 @@ import type { RpeWorkflowService } from '../rpe-workflow/service';
 import { resolveHarnessProfile } from '../agent-bridge/harness-profile';
 import { rpeOperationFromToolCompletion } from '../rpe-workflow/mcp-connector';
 import { createOriaCoreModelService } from './service-models';
+import { createMessagingOnboarding } from './messaging-onboarding';
 import { createOriaCoreProfileService } from './service-profiles';
 import { createOriaCoreProfilesWatcher } from './profiles-watcher';
 import { createOriaCoreGroupService } from './service-groups';
@@ -202,6 +203,7 @@ export function createOriaCoreRuntimeService(
   getRpeWorkflow?: () => Pick<RpeWorkflowService, 'getMcpServerConfig' | 'adoptMcpTask'>
 ): RuntimeServiceWithLifecycleHooks {
   const hubRest = createOriaCoreHubRestRequest(restBackend);
+  const channelSetup = createMessagingOnboarding(supervisor);
   const promptOutbox = createPromptOutbox(supervisor);
   const sessionInterrupted = createSessionLifecycleHook();
   const sessionClosed = createSessionLifecycleHook();
@@ -897,6 +899,7 @@ export function createOriaCoreRuntimeService(
   // Instance maintenance drains calls and stops children before rewriting their home.
   // The same service, subscriptions and profile watcher are reused after restart.
   const stopForMaintenance = async () => {
+    channelSetup.dispose();
     flushPendingEvents();
     clearDreamTurns();
     pendingMemoryInjections.clear();
@@ -972,11 +975,13 @@ export function createOriaCoreRuntimeService(
       },
     }),
     listSessions,
+    messagingOnboarding: channelSetup.run,
     ...createOriaCoreProfileService({
       supervisor,
       requestVoid,
       parseProfileListResponse,
       notifyProfilesChanged,
+      selectMessagingProfile: channelSetup.cancel,
       hubRest: restBackend ? hubRest : undefined,
     }),
     ...createOriaCoreGroupService({ supervisor }),
@@ -1269,6 +1274,7 @@ export function createOriaCoreRuntimeService(
       const target = ownedDurableSessionTarget(ownerId, sessionId);
       const liveId = liveSessionId(sessionId);
       const generation = executionGenerations.get(sessionId);
+      desktopPrompts.cancelPreviews(sessionId);
       void sessionInterrupted.emit(sessionId);
       const response = object(
         await supervisor.request('session.interrupt', {
@@ -1448,8 +1454,14 @@ export function createOriaCoreRuntimeService(
       };
       return result;
     },
+    async resolveBrowserAssistance(ownerId, request) {
+      return desktopPrompts.resolvePreview(ownerId, request);
+    },
     async respondDesktopRead(ownerId, input: OriaCoreDesktopReadResponse) {
       requireOwner(ownerId, input.sessionId);
+      if (input.kind === 'previewAct') {
+        return desktopPrompts.respondPreview(ownerId, input.sessionId, input.requestId, input.text);
+      }
       await requestVoid(desktopReadMethod[input.kind], {
         request_id: input.requestId,
         text: input.text,
@@ -1460,6 +1472,7 @@ export function createOriaCoreRuntimeService(
       flushPendingEvents(sessionId);
       const liveId = liveSessionId(sessionId);
       const sessionOwners = owners.get(sessionId)!;
+      desktopPrompts.cancelPreviews(sessionId, { ownerId });
       legacyVaultPrompts.release(sessionId, ownerId);
       sessionOwners.delete(ownerId);
       if (sessionOwners.size) return;
@@ -1523,12 +1536,14 @@ export function createOriaCoreRuntimeService(
       ownerGenerations.set(ownerId, ownerGeneration(ownerId) + 1);
       queueWindowIds.delete(ownerId);
       listedManagedOwners.delete(ownerId);
+      channelSetup.cancel(ownerId);
       profileHandoff.releaseOwner(ownerId);
       const owned = [...owners.entries()]
         .filter(([, candidates]) => candidates.has(ownerId))
         .map(([sessionId]) => ({ sessionId, liveId: liveSessionId(sessionId) }));
       const releases = owned.map(({ sessionId, liveId }) => {
         const sessionOwners = owners.get(sessionId);
+        desktopPrompts.cancelPreviews(sessionId, { ownerId });
         legacyVaultPrompts.release(sessionId, ownerId);
         sessionOwners?.delete(ownerId);
         if (sessionOwners?.size) return Promise.resolve();

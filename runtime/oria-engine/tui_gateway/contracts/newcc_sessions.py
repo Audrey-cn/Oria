@@ -1150,6 +1150,24 @@ class NewccPreviewReadExpirePayload(Payload):
 
 event('preview.read.expire', NewccPreviewReadExpirePayload)
 
+class NewccPreviewActRespondParams(Params):
+    request_id: str
+    text: str
+
+class NewccPreviewActRespondResult(Result):
+    status: Literal["ok", "expired"]
+
+method('preview.act.respond', params=NewccPreviewActRespondParams, result=NewccPreviewActRespondResult)
+
+class NewccPreviewActRequestPayload(Payload):
+    request_id: str
+    action: Literal["inspect_page", "fill_draft", "submit_form"]
+    ref: str | None = None
+    text: str | None = None
+
+event('preview.act.request', NewccPreviewActRequestPayload)
+event('preview.act.expire', NewccPreviewReadExpirePayload)
+
 class NewccWindowReadRespondParams(Params):
     request_id: str
     text: JsonValue = None

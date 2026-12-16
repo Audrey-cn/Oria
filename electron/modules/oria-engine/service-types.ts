@@ -1,3 +1,4 @@
+import type { BrowserAssistanceResolver } from '../../shared/browser-assistance';
 import type { OriaCoreRestEndpoint } from './rest-sidecar';
 import type { OriaCoreServerRequest } from './json-rpc-client';
 import type { OriaCoreGatewayEvent, OriaCoreRpcMethod } from './protocol';
@@ -267,6 +268,7 @@ export interface OriaCoreHubMcpCreateInput extends OriaCoreCapabilityHubDetailIn
 export interface OriaCoreHubMcpInstallInput extends OriaCoreCapabilityHubProfileInput {
   name: string;
   env: Record<string, string>;
+  browserSignIn?: true;
 }
 
 export interface OriaCoreHubMcpOAuthFlowInput extends OriaCoreCapabilityHubProfileInput {
@@ -780,6 +782,7 @@ export interface OriaCoreMessagingPlatform {
   gatewayRunning: boolean;
   errorMessage: string | null;
   restartGeneration: string | null;
+  qrAvailable?: boolean;
   fields: OriaCoreMessagingField[];
   dependencies?: OriaCoreMessagingDependencies;
 }
@@ -1010,7 +1013,7 @@ export interface OriaCoreHistoryMessage {
   reactions?: OriaCoreMessageReaction[];
 }
 
-export type OriaCoreDesktopReadKind = 'terminal' | 'preview' | 'window';
+export type OriaCoreDesktopReadKind = 'terminal' | 'preview' | 'previewAct' | 'window';
 
 export interface OriaCoreDesktopReadResponse {
   sessionId: string;
@@ -1563,6 +1566,10 @@ export interface OriaCoreRuntimeService extends OriaCoreGroupApi {
     ownerId: number,
     input: OriaCoreProfileConfigureInput
   ): Promise<OriaCoreProfileConfigureResult>;
+  messagingOnboarding(
+    ownerId: number,
+    input: import('./messaging-onboarding-contract').MessagingOnboardingInput
+  ): Promise<import('./messaging-onboarding-contract').MessagingOnboardingResult>;
   listMessagingPlatforms(
     ownerId: number,
     input: { profile: string | null }
@@ -1772,6 +1779,7 @@ export interface OriaCoreRuntimeService extends OriaCoreGroupApi {
     ownerId: number,
     input: OriaCoreApprovalResponseInput
   ): Promise<OriaCoreApprovalResolution>;
+  resolveBrowserAssistance: BrowserAssistanceResolver;
   respondDesktopRead(ownerId: number, input: OriaCoreDesktopReadResponse): Promise<void>;
   closeSession(ownerId: number, sessionId: string): Promise<void>;
   setSessionArchived(ownerId: number, sessionId: string, archived: boolean): Promise<void>;

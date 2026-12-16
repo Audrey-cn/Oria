@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { type OriaCoreInstance } from './instance';
 import { SHARED_DESKTOP_TARGET_FILE } from '../../shared/shared-desktop';
+import { oriaKnownHostsPathFor, SSH_KNOWN_HOSTS_ENV } from '../ssh/host-keys';
 
 export function resolveOriaCoreCuaDriverCommand(
   source: NodeJS.ProcessEnv,
@@ -149,7 +150,14 @@ export function sanitizeOriaCorePythonEnvironment(
     removedEnvironmentNames.flatMap((name) => [name, name.replace('ORIA_CORE_', 'HERMES_')])
   );
   for (const name of Object.keys(env)) {
-    if (removed.has(name.toUpperCase())) delete env[name];
+    // Reserve the desktop OAuth namespace, including case aliases on Windows.
+    // Only gateway and REST spawns restore the two validated public IDs.
+    if (
+      removed.has(name.toUpperCase()) ||
+      /^ORIA_(GOOGLE|MICROSOFT|GITHUB|X)_DESKTOP_/i.test(name)
+    ) {
+      delete env[name];
+    }
   }
   env.PYTHONUTF8 = '1';
   env.PYTHONIOENCODING = 'utf-8';
@@ -167,6 +175,8 @@ export function sanitizeOriaCorePythonEnvironment(
   env.ORIA_DESKTOP_HOST = '1';
   env.ORIA_DISABLE_HOSTED_CONNECTORS = '1';
   env.ORIA_SHARED_DESKTOP_TARGET = path.join(instance.userDataPath, SHARED_DESKTOP_TARGET_FILE);
+  // Engine ssh trusts only this Oria-managed file plus ~/.ssh/known_hosts (read-only).
+  env[SSH_KNOWN_HOSTS_ENV] = oriaKnownHostsPathFor(instance.userDataPath);
   env.ORIA_CORE_HOME_MODE = '700';
   env.ORIA_CORE_GATEWAY_LOCK_DIR = instance.gatewayLockDir;
   // Only our instance-owned directory is trusted. Isolated (-I) Oria Core

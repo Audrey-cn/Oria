@@ -1,17 +1,37 @@
 import { ExternalKnowledgeSources } from '../../memory-starmap';
 import { EnginesRoutingSettingsSection } from './EnginesRoutingSettingsSection';
-import { ConnectorGuide, useWorkspaceClient } from './ConnectorGuide';
+import {
+  ConnectorGuide,
+  SetupLink,
+  WorkspaceImport,
+  useConnectorCredentials,
+} from './ConnectorGuide';
+import {
+  connectorRoute,
+  websiteForConnector,
+} from '../../../../electron/shared/connector-discovery';
+import {
+  setupKind,
+  setupLabels,
+  setupPriority,
+  prefersTemplate,
+  reusableKeys,
+  type SetupKind,
+} from '../model/connectorSetup';
 import {
   integrations,
   connectorGroups,
   inGroup,
   fieldNames,
+  fieldHints,
   publicFields,
   oauthGuide,
   googleClient,
   type ConnectorGroup,
 } from '../model/connectorIntegrations';
 import { SearchConnections } from './SearchConnections';
+import { GoogleSuperGuide, googleWorkspaceServices } from './GoogleWorkspaceOptions';
+import { ConnectorBrowserOption } from './ConnectorBrowserOption';
 import { McpProfileContext } from '../../../shared/lib/mcpProfile';
 import { RpeVersionPanel } from './RpeVersionPanel';
 import { useRpeComponent } from './useRpeComponent';
@@ -35,7 +55,14 @@ import {
   notifyCapabilitiesChanged,
 } from '../../../shared/lib/capabilityLifecycle';
 import { useReducedMotion } from '../../../shared/motion/useReducedMotion';
-import { Button, Modal, SegmentedControl, SettingsStateRow } from '../../../shared/ui';
+import {
+  Button,
+  Modal,
+  SegmentedControl,
+  Select,
+  SettingsStateRow,
+  Toggle,
+} from '../../../shared/ui';
 import {
   consumePendingConnectorInspect,
   subscribeConnectorInspect,
@@ -53,6 +80,7 @@ import {
   type ConnectorInstallAuditPreview,
 } from './ConnectorInstallAuditModal';
 import { McpBrandIcon } from '../../../shared/ui/McpBrandIcons';
+import { GitHubDevicePrompt } from './GitHubDevicePrompt';
 import './connector-storefront.css';
 
 interface ConnectorStorefrontSectionProps {
@@ -70,6 +98,47 @@ type RpeStatus = Awaited<ReturnType<DesktopApi['rpeWorkflow']['getStatus']>>;
 interface Capability extends ConnectorStorefrontItem {
   entry?: Catalog['entries'][number];
   server?: Catalog['servers'][number];
+}
+
+function isGoogleSuper(item: Capability) {
+  return (
+    item.entry?.name === 'google-super' &&
+    item.entry.transport === 'http' &&
+    item.entry.authType === 'oauth' &&
+    (!item.server ||
+      (item.server.name === 'google-super' &&
+        item.server.url === 'https://connect.composio.dev/mcp' &&
+        item.server.auth === 'oauth'))
+  );
+}
+
+const manualSignIn = {
+  github: { zh: '使用个人访问令牌', en: 'Use a personal access token' },
+  x: { zh: '使用应用令牌', en: 'Use an app-only token' },
+  microsoft: { zh: '使用 Graph 访问令牌', en: 'Use a Graph access token' },
+  google: { zh: '高级选项 · 使用自己的 Google 应用', en: 'Advanced · Use your own Google app' },
+};
+
+function alternativeRoute(
+  id: string,
+  catalog: boolean,
+  google: boolean,
+  developerApp: boolean,
+  locale: Locale
+) {
+  const zh = locale === 'zh';
+  if (id === 'feishu') {
+    if (catalog) return zh ? '高级选项 · 使用飞书自建应用' : 'Advanced · Use a Feishu app';
+    return zh ? '返回飞书个人账号授权' : 'Back to Feishu account sign-in';
+  }
+  if (google) {
+    if (catalog) return zh ? '高级选项 · 使用本机 Workspace MCP' : 'Advanced · Local Workspace MCP';
+    return zh ? '返回 Google 官方直连' : 'Back to Google direct setup';
+  }
+  if (catalog && (id === 'github' || id === 'x')) return manualSignIn[id][locale];
+  if (developerApp)
+    return zh ? '高级选项 · 使用自建 OAuth 应用' : 'Advanced · Use your own OAuth app';
+  return zh ? '返回网页授权' : 'Back to browser sign-in';
 }
 
 const CUSTOM_CONNECTOR_BUSY = Symbol('custom connector');
@@ -137,7 +206,11 @@ function mergeCapabilities(catalog: Catalog | null, locale: Locale): Capability[
     if (isManagedBuiltinConnector(server.name)) continue;
     const item = find(server.name);
     if (item) {
-      if (item.tier === 'mcp') item.server = server;
+      if (item.entry?.name === 'google-super' && !isGoogleSuper({ ...item, server })) {
+        // A custom server can occupy this name. Never attach a third-party sign-in
+        // or the catalog's permission claims to a different URL or auth method.
+        add({ ...extraMcpItem(server.name, server.transport), server });
+      } else if (item.tier === 'mcp') item.server = server;
       continue;
     }
     add({ ...extraMcpItem(server.name, server.transport), server });
@@ -167,6 +240,19 @@ function displayError(cause: unknown, language: Locale, fallback?: string): stri
   if (cause instanceof ConnectorInputError) return cause.message;
   const message = cause instanceof Error ? cause.message : String(cause);
   const zh = language === 'zh';
+  if (message.startsWith('GitHub sign-in:')) {
+    if (message.endsWith('expired_token'))
+      return zh ? '短码已过期，请重新登录。' : 'The code expired. Sign in again.';
+    if (message.endsWith('access_denied'))
+      return zh ? '已拒绝 GitHub 授权。' : 'GitHub authorization was declined.';
+    if (message.endsWith('device_flow_disabled'))
+      return zh
+        ? '此应用尚未启用 GitHub 设备登录。'
+        : 'This GitHub app has not enabled device sign-in.';
+    return zh
+      ? 'GitHub 登录未完成，请检查网络和应用权限。'
+      : 'GitHub sign-in failed. Check your connection and app permissions.';
+  }
   if (/timeout|timed out|ETIMEDOUT|超时/i.test(message))
     return zh
       ? '连接器响应超时，请稍后重试。'
@@ -552,10 +638,13 @@ function ProfileStorefront({
   );
   const [showEngines, setShowEngines] = useState(false);
   const [group, setGroup] = useState<ConnectorGroup>('all');
-  const [manual, setManual] = useState(false);
+  const [showFields, setShowFields] = useState(false);
+  const [installSource, setInstallSource] = useState<'template' | 'catalog' | 'browser'>();
+  const [allowWrites, setAllowWrites] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [checks, setChecks] = useState<Record<string, { count: number; at: number }>>({});
   const checkGeneration = useRef(0);
+  const [method, setMethod] = useState('all');
   const [query, setQuery] = useState('');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [revision, setRevision] = useState(0);
@@ -566,35 +655,33 @@ function ProfileStorefront({
   useEffect(() => {
     const focusConnector = (rawId: string) => {
       const normalized = normalizeCapabilityId(rawId);
-      const known = CONNECTOR_STOREFRONT.some(
+      const matched = CONNECTOR_STOREFRONT.find(
         (item) =>
           normalizeCapabilityId(item.id) === normalized ||
-          (item.mcpCatalogId ? normalizeCapabilityId(item.mcpCatalogId) === normalized : false)
+          (item.mcpCatalogId && normalizeCapabilityId(item.mcpCatalogId) === normalized)
       );
       setEnv(new Map());
-      setManual(false);
+      setInstallSource(undefined);
+      setAllowWrites(false);
+      setShowFields(false);
       setAcknowledged(false);
-      if (known) {
-        const matched = CONNECTOR_STOREFRONT.find(
-          (item) =>
-            normalizeCapabilityId(item.id) === normalized ||
-            (item.mcpCatalogId ? normalizeCapabilityId(item.mcpCatalogId) === normalized : false)
-        );
-        setTab('discover');
-        setGroup('all');
-        setQuery('');
-        setInspectedId(normalizeCapabilityId(matched?.id ?? normalized));
-      } else {
-        setTab('installed');
-        setQuery(rawId.trim());
-      }
+      setTab('discover');
+      setGroup('all');
+      setMethod('all');
+      setQuery('');
+      // A runtime-only card can resolve after the catalog finishes loading.
+      setInspectedId(normalizeCapabilityId(matched?.id ?? normalized));
     };
-    const pending = consumePendingConnectorInspect();
+    const pending = consumePendingConnectorInspect(profile);
     if (pending) focusConnector(pending);
-    return subscribeConnectorInspect(focusConnector);
-  }, []);
+    return subscribeConnectorInspect(focusConnector, profile);
+  }, [profile]);
   const [busy, setBusy] = useState<ReadonlySet<string | symbol>>(() => new Set());
   const busyRef = useRef(new Set<string | symbol>());
+  const [githubChallenge, setGithubChallenge] = useState<{
+    code: string;
+    request: AbortController;
+  }>();
   const oauthRuns = useRef(new Map<string, AbortController>());
   useEffect(() => {
     const runs = oauthRuns.current;
@@ -603,6 +690,12 @@ function ProfileStorefront({
       runs.clear();
     };
   }, []);
+  useEffect(() => {
+    const runs = oauthRuns.current;
+    return () => {
+      if (inspectedId) runs.get(inspectedId)?.abort();
+    };
+  }, [inspectedId]);
   const [authorizing, setAuthorizing] = useState<ReadonlySet<string>>(() => new Set());
   const [feedback, setFeedback] = useState<
     Record<string, { error: boolean; text: string; test?: boolean }>
@@ -694,15 +787,43 @@ function ProfileStorefront({
     [capabilities, rpeStatus?.available]
   );
   const inspected = capabilities.find(({ id }) => normalizeCapabilityId(id) === inspectedId);
-  const googleSetup =
-    !!inspected?.entry &&
-    !manual &&
-    !installedIds.has(inspectedId ?? '') &&
-    !!oauthGuide(inspected.entry.requiredEnv.map((field) => field.name))?.google;
-  const workspace = useWorkspaceClient(profile, googleSetup, revision);
-  const workspaceBlocked = googleSetup && !['new', 'saved'].includes(workspace.status);
+  const superEntry = capabilities.find(isGoogleSuper);
+  const api = typeof window !== 'undefined' ? window.electronAPI : undefined;
+  const mcp = api?.oriaCore;
+  const catalogInstallEntry = (item: Capability) => {
+    if (!mcp?.installHubMcpEntry || !item.entry) return undefined;
+    if (!item.template || !mcp.addHubMcpServer) return item.entry;
+    const source = inspectedId === normalizeCapabilityId(item.id) ? installSource : undefined;
+    const useTemplate = source ? source === 'template' : prefersTemplate(item.template, item.entry);
+    return useTemplate ? undefined : item.entry;
+  };
+  const activeEntry =
+    inspected && !installedIds.has(inspectedId ?? '') ? catalogInstallEntry(inspected) : undefined;
+  const credentials = useConnectorCredentials(profile, reusableKeys(activeEntry), revision);
+  // A saved client or token belongs to this profile. Never silently replace it
+  // after a desktop update adds an alternative sign-in method.
+  const signInProvider = mcp?.authMcpServer && activeEntry?.browserSignIn;
+  const useSignIn =
+    !!signInProvider &&
+    (installSource === 'browser' || (!installSource && !credentials.saved.length));
+  const loginOption =
+    signInProvider ||
+    (installSource === 'template' && mcp?.authMcpServer && inspected?.entry?.browserSignIn);
+  const methods = new Set(
+    capabilities
+      .filter((i) => i.tier === 'mcp' && (i.entry || i.template))
+      .map((i) => setupKind(i, i.entry))
+  );
   const search = query.trim().toLowerCase();
   const visible = capabilities.filter((item) => {
+    if (
+      tab === 'discover' &&
+      method !== 'all' &&
+      (item.tier !== 'mcp' ||
+        (!item.entry && !item.template) ||
+        setupKind(item, item.entry) !== method)
+    )
+      return false;
     if (tab === 'discover' && !inGroup(item.id, group)) return false;
     if (tab === 'installed' && !installedIds.has(normalizeCapabilityId(item.id))) return false;
     return [
@@ -723,7 +844,9 @@ function ProfileStorefront({
 
   const inspect = (item: ConnectorStorefrontItem) => {
     setEnv(new Map());
-    setManual(false);
+    setInstallSource(undefined);
+    setAllowWrites(false);
+    setShowFields(false);
     setAcknowledged(false);
     setInspectedId(normalizeCapabilityId(item.id));
   };
@@ -753,15 +876,18 @@ function ProfileStorefront({
     }
   }
 
-  const api = typeof window !== 'undefined' ? window.electronAPI : undefined;
-  const mcp = api?.oriaCore;
-  const authorize = (id: string, name: string) => {
+  // A local fallback may share its ID with a catalog OAuth entry. Never let
+  // latency or a failed refresh pick the fallback on the user's behalf.
+  const catalogPending = !!mcp?.getHubMcpCatalog && (!catalog || catalogLoadError);
+  const authorize = (id: string, name: string, installFirst?: () => Promise<void>) => {
     if (!mcp || busyRef.current.has(id)) return;
     const request = new AbortController();
     oauthRuns.current.set(id, request);
     setAuthorizing(new Set(oauthRuns.current.keys()));
     void perform(id, async () => {
       let flowId: string | undefined;
+      let terminal = false;
+      let installed = !installFirst;
       let cancellation: Promise<unknown> | undefined;
       const cancel = () => {
         if (flowId && !cancellation) {
@@ -776,16 +902,46 @@ function ProfileStorefront({
       };
       request.signal.addEventListener('abort', onAbort, { once: true });
       try {
+        if (installFirst) {
+          await installFirst();
+          installed = true;
+          notifyCapabilitiesChanged();
+          window.dispatchEvent(
+            new CustomEvent('oria-core:invalidate', { detail: ['mcp', 'config'] })
+          );
+        }
+        if (request.signal.aborted) return;
+        let failures = 0;
         let flow = await mcp.authMcpServer({ profile, name });
         flowId = flow.flowId;
         let opened = false;
-        for (let poll = 0; poll < 120; poll++) {
+        const maxPolls = name === 'github' ? 400 : 240;
+        for (let poll = 0; poll <= maxPolls; poll++) {
           if (request.signal.aborted) return;
-          if (flow.status === 'approved') return zh ? '已授权。' : 'Authorized.';
+          if (flow.serverName && flow.serverName !== name)
+            throw new Error('Invalid authorization target');
+          terminal = flow.status === 'approved' || flow.status === 'error';
+          if (flow.status === 'approved') {
+            if (name === 'google-super' && inspected && isGoogleSuper(inspected))
+              return zh
+                ? '已授权 Composio。请在对话中继续连接 Google Super。'
+                : 'Composio authorized. Continue in chat to connect Google Super.';
+            return zh ? '已授权。' : 'Authorized.';
+          }
           if (flow.status === 'error') {
             throw new Error(flow.error || 'Authorization failed');
           }
-          if (flow.authorizationUrl && !opened) {
+          if (poll === maxPolls) break;
+          if (flow.userCode && !opened) {
+            if (
+              name !== 'github' ||
+              flow.authorizationUrl !== 'https://github.com/login/device' ||
+              !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(flow.userCode)
+            )
+              throw new Error('Invalid GitHub verification');
+            setGithubChallenge({ code: flow.userCode, request });
+            opened = true;
+          } else if (flow.authorizationUrl && !opened) {
             const result = await api?.openExternalUrl?.(flow.authorizationUrl);
             if (!result?.ok && !request.signal.aborted) {
               throw new ConnectorInputError(
@@ -797,17 +953,30 @@ function ProfileStorefront({
           await waitForPoll();
           if (!request.signal.aborted) {
             try {
-              flow = await mcp.getMcpOAuthFlow({ profile, flowId: flow.flowId });
+              const next = await mcp.getMcpOAuthFlow({ profile, flowId: flow.flowId });
+              if (next.flowId !== flowId) throw new Error('Invalid authorization flow');
+              flow = next;
+              failures = 0;
             } catch (error) {
-              if (!request.signal.aborted) throw error;
+              if (!request.signal.aborted && ++failures >= 3) throw error;
             }
           }
         }
         if (request.signal.aborted) return;
         throw new Error(zh ? '等待授权超时。' : 'Timed out waiting for authorization.');
+      } catch (error) {
+        if (request.signal.aborted) return;
+        if (!installed) throw error;
+        const reason = displayError(error, locale);
+        throw new ConnectorInputError(
+          zh
+            ? `配置已保留，授权未完成。${reason} 可再次点击“授权”。`
+            : `Setup saved. Authorization incomplete. ${reason} Select Authorize to retry.`
+        );
       } finally {
         request.signal.removeEventListener('abort', onAbort);
-        if (request.signal.aborted) await cancel();
+        if (name === 'github') setGithubChallenge(undefined);
+        if (!terminal) await cancel();
         oauthRuns.current.delete(id);
         setAuthorizing(new Set(oauthRuns.current.keys()));
       }
@@ -815,11 +984,6 @@ function ProfileStorefront({
   };
   const canInstall = (item: Capability) =>
     Boolean((mcp?.installHubMcpEntry && item.entry) || (mcp?.addHubMcpServer && item.template));
-  const catalogInstallEntry = (item: Capability) =>
-    mcp?.installHubMcpEntry &&
-    !(manual && inspectedId === normalizeCapabilityId(item.id) && item.template)
-      ? item.entry
-      : undefined;
   const needsConfig = (item: Capability) => {
     const entry = catalogInstallEntry(item);
     const { template } = item;
@@ -831,19 +995,20 @@ function ProfileStorefront({
 
   const configFields = (item: Capability) => {
     const entry = catalogInstallEntry(item);
+    if (useSignIn && entry === activeEntry) return [];
     const { template } = item;
     return entry
       ? entry.requiredEnv
           .filter(
             ({ name }) =>
-              !(googleSetup && workspace.status === 'saved' && googleClient.includes(name))
+              !(inspectedId === normalizeCapabilityId(item.id) && credentials.saved.includes(name))
           )
           .map(({ name, prompt, required }) => ({
             name,
             label: (zh && fieldNames.get(name)) || sanitizeBrandDisplayText(prompt || name, locale),
             required,
             secret: !publicFields.has(name),
-            hint: '',
+            hint: fieldHints.get(name)?.[locale] ?? '',
           }))
       : (template?.requiredEnv ?? []).map(({ name, label, hint, secret }) => ({
           name,
@@ -854,7 +1019,8 @@ function ProfileStorefront({
         }));
   };
 
-  const install = (item: Capability) => {
+  const install = (item: Capability, withAuthorization = false) => {
+    if (catalogPending) return;
     const id = normalizeCapabilityId(item.id);
     const { template } = item;
     const entry = catalogInstallEntry(item);
@@ -863,7 +1029,7 @@ function ProfileStorefront({
       inspect(item);
       return;
     }
-    if ((item.confirmSetup && !acknowledged) || (id === inspectedId && workspaceBlocked)) return;
+    if ((item.confirmSetup && !acknowledged) || (id === inspectedId && credentials.blocked)) return;
     const fields = configFields(item);
     const values = Object.fromEntries(
       fields.flatMap(({ name }) => {
@@ -878,7 +1044,7 @@ function ProfileStorefront({
       });
       return;
     }
-    void perform(id, async () => {
+    const save = async () => {
       if (!entry && template) {
         if (!mcp?.addHubMcpServer) throw new ConnectorInputError(unavailable);
         const input = { profile, name: item.id };
@@ -892,7 +1058,7 @@ function ProfileStorefront({
         } else {
           await mcp.addHubMcpServer({
             ...input,
-            url: template.url,
+            url: allowWrites && template.writeUrl ? template.writeUrl : template.url,
             auth: 'header',
             bearer_token: values[template.bearerTokenEnv],
           });
@@ -901,7 +1067,12 @@ function ProfileStorefront({
         return;
       }
       if (!entry || !mcp?.installHubMcpEntry) throw new ConnectorInputError(unavailable);
-      const result = await mcp.installHubMcpEntry({ profile, name: entry.name, env: values });
+      const result = await mcp.installHubMcpEntry({
+        profile,
+        name: entry.name,
+        env: values,
+        ...(useSignIn && entry === activeEntry && { browserSignIn: true as const }),
+      });
       if (!result.ok)
         throw new ConnectorInputError(
           zh
@@ -938,7 +1109,10 @@ function ProfileStorefront({
           throw new Error(zh ? '等待安装超时。' : 'Timed out waiting for installation.');
       }
       setEnv((current) => (current === env ? new Map() : current));
-    });
+    };
+    if (withAuthorization && entry && (entry.authType === 'oauth' || useSignIn))
+      authorize(id, entry.name, save);
+    else void perform(id, save);
   };
 
   const addCustom = async (input: CustomServerInput) => {
@@ -998,6 +1172,11 @@ function ProfileStorefront({
     if (item.tier === 'bundled')
       return <span className="text-xs text-text-400">{bundledBadge}</span>;
     if (installedIds.has(id)) {
+      const status = item.server?.browserSignInUnavailable
+        ? zh
+          ? '登录不可用'
+          : 'Sign-in unavailable'
+        : installedBadge;
       return (
         <>
           <span className="text-xs text-text-400">
@@ -1017,7 +1196,7 @@ function ProfileStorefront({
                     : zh
                       ? '检查失败'
                       : 'Failed'
-                : installedBadge}
+                : status}
           </span>
           <Button
             size="sm"
@@ -1038,7 +1217,7 @@ function ProfileStorefront({
         aria-label={zh ? `安装 ${name}` : `Install ${name}`}
         disabled={busy.has(id)}
         onClick={() => {
-          if (needsConfig(item)) inspect(item);
+          if (catalogPending || needsConfig(item)) inspect(item);
           else install(item);
         }}
       >
@@ -1080,8 +1259,20 @@ function ProfileStorefront({
               </span>
             )}
             <span className="min-w-0">
-              <span className="block truncate text-[13.5px] font-medium text-text-100">
-                {sanitizeBrandDisplayText(item.name, locale)}
+              <span className="flex items-center gap-2">
+                <span className="truncate text-[13.5px] font-medium text-text-100">
+                  {sanitizeBrandDisplayText(item.name, locale)}
+                </span>
+                {item.tier === 'mcp' &&
+                  !installedIds.has(normalizeCapabilityId(item.id)) &&
+                  canInstall(item) && (
+                    <span
+                      className="shrink-0 text-[11px] text-text-300"
+                      data-setup-kind={setupKind(item, item.entry)}
+                    >
+                      {setupLabels[setupKind(item, item.entry)][zh ? 0 : 1]}
+                    </span>
+                  )}
               </span>
               <span className="block truncate text-xs text-text-400">
                 {sanitizeBrandDisplayText(zh ? item.zhDescription : item.enDescription, locale)}
@@ -1094,6 +1285,42 @@ function ProfileStorefront({
     </div>
   );
 
+  const preferSuper = !!(
+    superEntry &&
+    mcp?.authMcpServer &&
+    !installSource &&
+    !useSignIn &&
+    !credentials.blocked &&
+    !credentials.saved.length &&
+    activeEntry &&
+    oauthGuide(activeEntry.requiredEnv.map(({ name }) => name))?.google
+  );
+  const renderSuperOption = (item: Capability) =>
+    superEntry &&
+    !catalogPending && (
+      <div
+        className={
+          preferSuper
+            ? 'flex flex-col gap-2'
+            : 'flex flex-col items-start gap-2 border-t border-border-subtle pt-3'
+        }
+      >
+        <p className="text-xs leading-relaxed text-text-300">
+          {zh
+            ? 'Google Super 可跨服务读写，使用第三方 Composio 的个人账号和额度。'
+            : 'Google Super works across services using your personal Composio account and quota.'}
+        </p>
+        <Button
+          size={preferSuper ? 'md' : 'sm'}
+          variant={preferSuper ? 'primary' : 'secondary'}
+          disabled={busy.has(normalizeCapabilityId(item.id))}
+          onClick={() => inspect(superEntry)}
+        >
+          {zh ? '查看 Google Super' : 'View Google Super'}
+        </Button>
+      </div>
+    );
+
   const renderManagement = (item: Capability) => {
     const id = normalizeCapabilityId(item.id);
     const installed = installedIds.has(id);
@@ -1102,8 +1329,18 @@ function ProfileStorefront({
     const guide = oauthGuide(guideKeys);
     const check = checks[id];
     const serverName = item.server?.name ?? item.entry?.name;
-    const usesHeaderAuth = item.server && 'auth' in item.server && item.server.auth === 'header';
+    const route = connectorRoute(item.server, item.entry, item.template);
     const enabled = item.server?.enabled ?? item.entry?.enabled;
+    if (id === 'github' && githubChallenge && authorizing.has(id)) {
+      return (
+        <GitHubDevicePrompt
+          code={githubChallenge.code}
+          zh={zh}
+          signal={githubChallenge.request.signal}
+          cancel={() => githubChallenge.request.abort()}
+        />
+      );
+    }
     if (item.managedBy === 'rpe-workflow') {
       return (
         <>
@@ -1177,58 +1414,179 @@ function ProfileStorefront({
     }
     if (item.tier === 'bundled') return <p className="text-sm text-text-400">{bundledBadge}</p>;
     if (!installed) {
+      if (catalogPending) {
+        return catalogLoadError ? (
+          <>
+            <p role="alert" className="text-sm text-text-300">
+              {zh
+                ? '无法确认接入方式，请重新加载。'
+                : 'Could not check connection options. Reload to retry.'}
+            </p>
+            <Button onClick={() => setRevision((value) => value + 1)}>
+              {zh ? '重新加载' : 'Reload'}
+            </Button>
+          </>
+        ) : (
+          <p role="status" className="text-sm text-text-300">
+            {zh ? '正在检查接入方式…' : 'Checking connection options…'}
+          </p>
+        );
+      }
+      const changeRoute = (source: 'template' | 'catalog' | 'browser') => {
+        setEnv(new Map());
+        setShowFields(false);
+        updateFeedback(id, null);
+        setAllowWrites(false);
+        setInstallSource(source);
+      };
+      const entry = catalogInstallEntry(item);
+      const browser = useSignIn || (entry?.authType === 'oauth' && !!mcp?.authMcpServer);
+      const fields = configFields(item);
+      const googleImport =
+        !!entry &&
+        guide?.google &&
+        !credentials.blocked &&
+        !credentials.partial &&
+        fields.length > 0;
+      if (googleImport && preferSuper) {
+        return (
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-xs leading-relaxed text-text-300">
+              {zh
+                ? '本版本的官方直连需要 Google 应用配置文件。已有文件可直接导入。'
+                : 'Google direct access in this build requires a Google app file. Import one if you have it.'}
+            </p>
+            <Button variant="secondary" disabled={disabled} onClick={() => changeRoute('catalog')}>
+              {zh ? '配置 Google 官方直连' : 'Set up Google direct access'}
+            </Button>
+          </div>
+        );
+      }
+      const tokenTemplate =
+        !entry && item.template?.transport === 'http' ? item.template : undefined;
+      const dualRoute = !!(
+        (item.template?.transport === 'http' ||
+          (item.template && (guide?.google || item.id === 'feishu'))) &&
+        item.entry &&
+        mcp?.addHubMcpServer &&
+        mcp.installHubMcpEntry
+      );
+      // A developer app is the last resort. Explain it before asking for its IDs.
+      // Returning users can go straight to consent or fill just a missing field.
+      const requiresApp =
+        !googleImport &&
+        !credentials.blocked &&
+        !credentials.saved.length &&
+        !installSource &&
+        fields.length > 0 &&
+        setupKind(item, item.entry) === 'app';
+      if (requiresApp && !showFields) {
+        const summaries =
+          item.id === 'outlook' &&
+          capabilities.find(
+            (candidate) =>
+              candidate.id === 'microsoft-365' &&
+              candidate.entry &&
+              (canInstall(candidate) || candidate.server)
+          );
+        return (
+          <div className="flex flex-col gap-3">
+            {summaries && (
+              <>
+                <p className="text-sm text-text-300">
+                  {summaries.entry?.browserSignIn === 'microsoft'
+                    ? zh
+                      ? '只看收件箱和日程摘要？可直接登录 Microsoft 365。'
+                      : 'Sign in to Microsoft 365 for inbox and calendar summaries.'
+                    : zh
+                      ? '只看收件箱和日程摘要？可使用 Microsoft 365 的 Graph 访问令牌。'
+                      : 'For inbox and calendar summaries, Microsoft 365 accepts a Graph access token.'}
+                </p>
+                <Button variant="primary" onClick={() => inspect(summaries)}>
+                  {zh ? '查看 Microsoft 365' : 'View Microsoft 365'}
+                </Button>
+              </>
+            )}
+            <p className="text-sm text-text-300">
+              {zh
+                ? '首次连接需要你或管理员提供已注册的应用。'
+                : 'You or your administrator need a registered app to connect this service.'}
+            </p>
+            <Button variant="secondary" onClick={() => setShowFields(true)}>
+              {zh ? '展开自建应用设置' : 'Set up a developer app'}
+            </Button>
+          </div>
+        );
+      }
+      const needsInput =
+        googleImport && !showFields && !googleClient.every((k) => env.get(k)?.trim());
+      const locked = disabled || credentials.blocked || !!(item.confirmSetup && !acknowledged);
       return (
         <>
-          {guide && item.template && mcp && (
-            <SegmentedControl
-              value={manual ? 'manual' : 'direct'}
-              onChange={(value) => {
-                setEnv(new Map());
-                updateFeedback(id, null);
-                setManual(value === 'manual');
-              }}
-              options={[
-                { value: 'direct', label: zh ? '官方直连' : 'Direct OAuth' },
-                {
-                  value: 'manual',
-                  label: guide.google
-                    ? zh
-                      ? '本机 Workspace MCP'
-                      : 'Local Workspace MCP'
-                    : zh
-                      ? '个人令牌'
-                      : 'Personal token',
-                },
-              ]}
-            />
+          {entry && (!useSignIn || credentials.blocked) && (
+            <ConnectorGuide id={item.id} keys={guideKeys} zh={zh} credentials={credentials} />
           )}
-          {catalogInstallEntry(item) && (
-            <ConnectorGuide id={item.id} keys={guideKeys} zh={zh} workspace={workspace} />
-          )}
-          {catalogInstallEntry(item)?.authType === 'oauth' ? (
-            <p className="text-xs text-text-400">
-              {zh
-                ? '安装后在管理面板授权。'
-                : 'Authorize from the management panel after installation.'}
-            </p>
-          ) : null}
-          {!catalogInstallEntry(item) && item.template ? (
-            <p className="text-xs text-text-400">
-              {item.template.setupHint[locale]}{' '}
+          {googleImport && (
+            <>
+              <WorkspaceImport
+                zh={zh}
+                disabled={disabled}
+                onDraft={(draft) => {
+                  setEnv(draft);
+                  updateFeedback(id, null);
+                  setShowFields(false);
+                }}
+              />
               <button
                 type="button"
-                className="text-accent underline"
-                onClick={() => {
-                  const url = item.template?.sourceUrl;
-                  if (!url) return;
-                  if (api?.openExternalUrl) void api.openExternalUrl(url);
-                  else window.open(url, '_blank', 'noopener,noreferrer');
-                }}
+                className="self-start text-xs text-accent"
+                disabled={disabled}
+                aria-expanded={showFields}
+                onClick={() => setShowFields(!showFields)}
               >
-                {zh ? '设置文档' : 'Setup docs'}
+                {showFields
+                  ? zh
+                    ? '收起应用凭据'
+                    : 'Hide client credentials'
+                  : zh
+                    ? '手动填写应用凭据'
+                    : 'Enter client credentials manually'}
               </button>
+            </>
+          )}
+          {!entry && item.template ? (
+            <p className="text-xs text-text-400">
+              {item.template.setupHint[locale]}{' '}
+              <SetupLink
+                url={item.id === 'slack' ? 'https://api.slack.com/apps' : item.template.sourceUrl}
+                zh={zh}
+                text={
+                  tokenTemplate && item.id === 'github'
+                    ? zh
+                      ? '在 GitHub 创建 Token'
+                      : 'Create a token on GitHub'
+                    : item.id === 'slack'
+                      ? zh
+                        ? '打开 Slack 应用管理'
+                        : 'Open Slack apps'
+                      : item.id === 'x'
+                        ? zh
+                          ? '打开 X 开发者控制台'
+                          : 'Open X developer console'
+                        : zh
+                          ? '设置文档'
+                          : 'Setup docs'
+                }
+              />
             </p>
           ) : null}
+          {entry && item.id === 'feishu' && (
+            <p className="text-xs text-text-300">
+              {zh
+                ? '使用中国大陆飞书账号授权搜索、列出和阅读云文档。请核对授权范围，部分组织需管理员批准。不会创建机器人。'
+                : 'Use a mainland Feishu account to search, list and read cloud documents. Review permissions. Your organization may require approval. No bot is created.'}
+            </p>
+          )}
           {item.confirmSetup && (
             <label className="flex items-start gap-2 text-sm text-text-200">
               <input
@@ -1246,42 +1604,170 @@ function ProfileStorefront({
                   : 'Allow downloading and running this developer tool.'}
             </label>
           )}
-          {configFields(item).map(({ name, label, hint, required, secret }) => (
-            <label key={name} className="flex flex-col gap-1 text-xs text-text-300">
-              {label}
-              {required ? ' *' : ''}
-              <input
-                type={secret ? 'password' : 'text'}
-                autoComplete="off"
-                value={env.get(name) ?? ''}
-                disabled={disabled}
-                onChange={(event) => setEnv(new Map(env).set(name, event.target.value))}
-                className="rounded-md border border-border bg-control px-3 py-1.5 text-sm text-text-100"
-              />
-              {hint ? <span className="text-text-400">{hint}</span> : null}
-            </label>
-          ))}
+          {!credentials.blocked &&
+            (!googleImport || showFields) &&
+            fields.map(({ name, label, hint, required, secret }) => (
+              <label key={name} className="flex flex-col gap-1 text-xs text-text-300">
+                {label}
+                {required ? ' *' : ''}
+                <input
+                  type={secret ? 'password' : 'text'}
+                  data-sensitive={secret || undefined}
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={env.get(name) ?? ''}
+                  disabled={disabled}
+                  onChange={(event) => setEnv(new Map(env).set(name, event.target.value))}
+                  className="rounded-md border border-border bg-control px-3 py-1.5 text-sm text-text-100"
+                />
+                {hint ? <span className="text-text-400">{hint}</span> : null}
+              </label>
+            ))}
+          {tokenTemplate?.writeUrl && (
+            <Toggle
+              checked={allowWrites}
+              disabled={disabled}
+              onChange={setAllowWrites}
+              label={zh ? '允许在 Token 权限内写入' : 'Allow writes within the token’s permissions'}
+            />
+          )}
           {canInstall(item) ? (
-            <Button
-              variant="primary"
-              disabled={disabled || workspaceBlocked || (item.confirmSetup && !acknowledged)}
-              onClick={() => install(item)}
-            >
-              {busy.has(id) ? (zh ? '安装中…' : 'Installing…') : zh ? '安装' : 'Install'}
-            </Button>
+            <div className="flex flex-col gap-2">
+              {item.id === 'figma' && browser && (
+                <p className="text-xs text-text-300">
+                  {zh
+                    ? '需 Figma 接受 Oria 的应用注册。若平台拒绝，可在 Figma 桌面端启用本机 MCP。'
+                    : 'Figma must accept Oria as a client. If declined, enable the local MCP server in Figma Desktop.'}
+                </p>
+              )}
+              {useSignIn && !credentials.blocked ? (
+                <p className="text-xs text-text-300">
+                  {zh
+                    ? signInProvider === 'github'
+                      ? '在 GitHub 输入短码，只读访问公开仓库和个人资料。私有仓库请使用个人访问令牌。'
+                      : signInProvider === 'x'
+                        ? '登录 X 后仅申请读取帖子和用户资料的权限。调用可能计费，同一账号再次授权可能使其他伙伴的连接失效。'
+                        : '将在浏览器中选择账号，仅为当前伙伴申请此服务的只读权限。'
+                    : signInProvider === 'github'
+                      ? 'Enter a code on GitHub for read-only access to public repositories and your profile. Use a personal token for private repositories.'
+                      : signInProvider === 'x'
+                        ? 'Read posts and user profiles. API fees may apply. Authorizing the same account again may disconnect another profile.'
+                        : 'Choose an account in your browser. This profile requests read-only access to this service.'}
+                </p>
+              ) : (
+                browser &&
+                !isGoogleSuper(item) &&
+                !credentials.blocked &&
+                !needsInput && (
+                  <p className="text-xs text-text-300">
+                    {zh
+                      ? '将添加到当前伙伴，并打开浏览器确认访问权限。'
+                      : 'Adds to this profile and opens your browser to review access.'}
+                  </p>
+                )
+              )}
+              {!needsInput && (
+                <Button variant="primary" disabled={locked} onClick={() => install(item, browser)}>
+                  {disabled
+                    ? zh
+                      ? '正在连接…'
+                      : 'Connecting…'
+                    : useSignIn
+                      ? (zh ? '使用 ' : 'Sign in with ') +
+                        { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', x: 'X' }[
+                          signInProvider
+                        ] +
+                        (zh ? ' 登录' : '')
+                      : browser
+                        ? zh
+                          ? isGoogleSuper(item)
+                            ? '连接个人 Composio 账号'
+                            : '连接并授权'
+                          : isGoogleSuper(item)
+                            ? 'Connect personal Composio account'
+                            : 'Connect and authorize'
+                        : tokenTemplate
+                          ? zh
+                            ? '保存连接'
+                            : 'Save connection'
+                          : zh
+                            ? '安装'
+                            : 'Install'}
+                </Button>
+              )}
+              {browser && !needsInput && (
+                <Button variant="ghost" disabled={locked} onClick={() => install(item)}>
+                  {zh ? '仅安装' : 'Install only'}
+                </Button>
+              )}
+            </div>
           ) : (
             <p className="text-sm text-text-400">{unavailable}</p>
+          )}
+          {loginOption && !disabled && !credentials.blocked && (
+            <button
+              type="button"
+              className="self-start text-xs text-text-400 underline"
+              onClick={() =>
+                changeRoute(
+                  useSignIn
+                    ? item.template?.transport === 'http'
+                      ? 'template'
+                      : 'catalog'
+                    : 'browser'
+                )
+              }
+            >
+              {useSignIn
+                ? manualSignIn[loginOption][locale]
+                : zh
+                  ? '使用网页登录'
+                  : 'Sign in with a browser'}
+            </button>
+          )}
+          {dualRoute && !disabled && !useSignIn && (
+            <button
+              type="button"
+              className="self-start text-xs text-text-400 underline"
+              onClick={() => changeRoute(entry ? 'template' : 'catalog')}
+            >
+              {alternativeRoute(item.id, !!entry, !!guide?.google, !!guide, locale)}
+            </button>
           )}
         </>
       );
     }
     const toggle = enabled ? (zh ? '停用' : 'Disable') : zh ? '启用' : 'Enable';
+    const signInUnavailable = item.server?.browserSignInUnavailable;
     return (
       <>
         <p className="text-sm text-text-400">
           {installedBadge} · {enabled ? (zh ? '已启用' : 'Enabled') : zh ? '已停用' : 'Disabled'}
         </p>
-        {item.tier === 'mcp' && (
+        {signInUnavailable && (
+          <p role="status" className="text-sm text-text-300">
+            {id === 'github' || id === 'x'
+              ? zh
+                ? '此版本未提供原登录应用。连接设置已保留。请恢复使用原应用的版本，或移除后改用令牌。移除会清除本机授权。'
+                : 'Settings retained. Restore a build with the original sign-in app, or remove this connection to use a token. Removal clears the local grant.'
+              : zh
+                ? '当前版本无法使用原来的 Microsoft 登录应用。连接设置已保留。请使用支持原应用的 Oria 版本，或联系管理员恢复原配置。若要改用 Graph 访问令牌，请先移除连接器再重新安装。移除会清除本机保存的授权。'
+                : 'This version cannot use the original Microsoft sign-in app. Your settings are saved. Use an Oria build with the original app or ask your administrator to restore it. To switch to a Graph access token, remove and reinstall the connector. Removal clears the saved local authorization.'}
+          </p>
+        )}
+        {route === 'stdio' && guide?.google && (
+          <p className="text-xs text-text-300">
+            {zh
+              ? '本机 Workspace 工具会在首次使用时提示登录。'
+              : 'Sign in on first use of your local Workspace tools.'}
+          </p>
+        )}
+        {authorizing.has(id) && (
+          <p role="status" className="text-sm text-text-300">
+            {zh ? '正在等待浏览器授权…' : 'Waiting for browser authorization…'}
+          </p>
+        )}
+        {item.tier === 'mcp' && !signInUnavailable && (
           <p className="text-xs text-text-400">
             {check ? (
               <>
@@ -1332,7 +1818,7 @@ function ProfileStorefront({
               {toggle}
             </Button>
             <Button
-              disabled={disabled}
+              disabled={disabled || signInUnavailable}
               onClick={async () => {
                 if (busyRef.current.has(id)) return;
                 const generation = checkGeneration.current;
@@ -1349,13 +1835,17 @@ function ProfileStorefront({
                       ? zh
                         ? '服务已响应，但没有可用工具。'
                         : 'The server responded with no available tools.'
-                      : integrations.get(item.id)?.packaged
+                      : isGoogleSuper(item)
                         ? zh
-                          ? '本机工具已加载 · ' + count + ' 个工具'
-                          : 'Local tools loaded · ' + count
-                        : zh
-                          ? '连接成功 · ' + count + ' 个工具'
-                          : 'Connection passed · ' + count + ' tools';
+                          ? 'Composio 已响应。Google 授权状态需在对话中核实。'
+                          : 'Composio responded. Check Google access in chat.'
+                        : integrations.get(item.id)?.packaged
+                          ? zh
+                            ? '本机工具已加载 · ' + count + ' 个工具'
+                            : 'Local tools loaded · ' + count
+                          : zh
+                            ? '连接成功 · ' + count + ' 个工具'
+                            : 'Connection passed · ' + count + ' tools';
                   updateFeedback(id, { error: false, text: message, test: true });
                 } catch (error) {
                   if (generation === checkGeneration.current)
@@ -1373,13 +1863,16 @@ function ProfileStorefront({
             >
               {zh ? '测试连接' : 'Test connection'}
             </Button>
-            {!usesHeaderAuth &&
-            (item.entry?.authType === 'oauth' || (!item.entry && item.server?.url)) ? (
-              <Button disabled={disabled} onClick={() => authorize(id, serverName)}>
+            {!signInUnavailable &&
+            (route === 'oauth' || (route === 'http' && !item.entry && item.server?.url)) ? (
+              <Button
+                disabled={disabled || enabled === false}
+                onClick={() => authorize(id, serverName)}
+              >
                 {zh ? '授权' : 'Authorize'}
               </Button>
             ) : null}
-            {authorizing.has(id) && api?.connectors?.cancelMcpOAuthFlow ? (
+            {authorizing.has(id) ? (
               <Button onClick={() => oauthRuns.current.get(id)?.abort()}>
                 {zh ? '取消授权' : 'Cancel authorization'}
               </Button>
@@ -1514,6 +2007,20 @@ function ProfileStorefront({
           role="group"
           aria-label={zh ? '按用途筛选' : 'Filter by purpose'}
         >
+          <div className="w-36">
+            <Select
+              aria-label={zh ? '按接入方式筛选' : 'Filter by setup'}
+              value={method}
+              placeholder=""
+              onChange={setMethod}
+              options={[
+                { value: 'all', label: zh ? '全部接入方式' : 'All setup methods' },
+                ...(Object.keys(setupLabels) as SetupKind[])
+                  .filter((key) => methods.has(key))
+                  .map((key) => ({ value: key, label: setupLabels[key][zh ? 0 : 1] })),
+              ]}
+            />
+          </div>
           {(Object.keys(connectorGroups) as ConnectorGroup[]).map((key) => (
             <button
               type="button"
@@ -1532,6 +2039,13 @@ function ProfileStorefront({
         </div>
       )}
       {tab === 'search' && <SearchConnections language={locale} profile={profile} />}
+      {tab === 'discover' && method !== 'all' && (
+        <p className="text-xs text-text-400">
+          {zh
+            ? '按首次接入要求筛选。当前伙伴已有的配置可在详情中确认。'
+            : 'Based on first-time setup. Check details for saved profile settings.'}
+        </p>
+      )}
       {catalogLoadError && tab !== 'search' && tab !== 'knowledge' ? (
         <div className="flex items-center gap-2">
           <SettingsStateRow
@@ -1594,7 +2108,7 @@ function ProfileStorefront({
           )}
         </div>
       )}
-      {tab === 'discover' && group === 'all' && !search ? (
+      {tab === 'discover' && group === 'all' && method === 'all' && !search ? (
         <FeaturedHeroBanner
           items={heroItems}
           language={locale}
@@ -1608,6 +2122,13 @@ function ProfileStorefront({
         TIERS.map((tier) => {
           const items = visible.filter((item) => item.tier === tier);
           if (!items.length) return null;
+          if (tier === 'mcp' && tab === 'discover') {
+            const rank = (item: Capability) =>
+              installedIds.has(normalizeCapabilityId(item.id))
+                ? -1
+                : setupPriority[setupKind(item, item.entry)];
+            items.sort((a, b) => rank(a) - rank(b));
+          }
           const title =
             tier === 'mcp' && tab === 'installed'
               ? zh
@@ -1622,7 +2143,11 @@ function ProfileStorefront({
               className="flex flex-col gap-2"
             >
               <h3 className="px-3 text-sm font-semibold text-text-100">{title}</h3>
-              {tier === 'mcp' && tab === 'discover' && group === 'all' && !search
+              {tier === 'mcp' &&
+              tab === 'discover' &&
+              group === 'all' &&
+              method === 'all' &&
+              !search
                 ? ([1, 2, 3, 4, 5] as const).map((shelf) => {
                     const shelfItems = items.filter((item) => item.shelf === shelf);
                     if (!shelfItems.length) return null;
@@ -1666,7 +2191,7 @@ function ProfileStorefront({
           )
         }
         onCloseInspected={() => {
-          if (inspectedId && api?.connectors?.cancelMcpOAuthFlow) {
+          if (inspectedId) {
             oauthRuns.current.get(inspectedId)?.abort();
           }
           setInspectedId(null);
@@ -1676,8 +2201,9 @@ function ProfileStorefront({
           <div className="flex flex-col gap-4">
             <p className="text-sm text-text-300">
               {sanitizeBrandDisplayText(
-                (integrations.has(item.id) ? undefined : item.entry?.description) ||
-                  (zh ? item.zhDescription : item.enDescription),
+                (integrations.has(item.id) || (item.template && (zh || !catalogInstallEntry(item)))
+                  ? undefined
+                  : item.entry?.description) || (zh ? item.zhDescription : item.enDescription),
                 locale
               )}
             </p>
@@ -1700,8 +2226,20 @@ function ProfileStorefront({
                 </Button>
               </div>
             )}
+            {isGoogleSuper(item) && <GoogleSuperGuide zh={zh} installed={!!item.server?.enabled} />}
+            {preferSuper && googleWorkspaceServices.has(item.id) && renderSuperOption(item)}
             {renderManagement(item)}
             {inspectedId && feedbackRow(inspectedId)}
+            {!preferSuper && googleWorkspaceServices.has(item.id) && renderSuperOption(item)}
+            {!catalogPending &&
+              item.tier === 'mcp' &&
+              websiteForConnector(item.id, item.entry, item.template, item.server) && (
+                <ConnectorBrowserOption
+                  id={item.id}
+                  zh={zh}
+                  disabled={busy.has(normalizeCapabilityId(item.id))}
+                />
+              )}
           </div>
         )}
       />
@@ -1814,7 +2352,7 @@ function ConnectorAuditLauncher({
       >
         <div className="flex flex-col gap-4">
           {renderBody(inspected)}
-          {inspected.tier === 'mcp' ? (
+          {inspected.tier === 'mcp' && !isGoogleSuper(inspected) ? (
             <div className="border-t border-border-subtle pt-3">
               <Button variant="ghost" size="sm" onClick={() => void openAudit()}>
                 {zh ? '权限审查与单工具裁剪' : 'Audit Permissions & Prune Tools'}

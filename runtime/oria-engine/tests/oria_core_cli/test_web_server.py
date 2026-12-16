@@ -2941,11 +2941,16 @@ class TestNewEndpoints:
             "url": "https://example.com/oauth-mcp",
             "auth": "oauth",
         }
-        assert servers["local-server"] == {
-            "command": "uvx",
-            "args": ["mcp-server", "--debug"],
-            "env": {"API_KEY": "stdio-secret"},
-        }
+        from oria_core_cli.mcp_stdio_credentials import stdio_launch_config
+        from oria_core_cli.web_server_profiles import _config_profile_scope
+
+        local = servers["local-server"]
+        assert local["command"] == "uvx"
+        assert local["args"] == ["mcp-server", "--debug"]
+        assert local["env"]["API_KEY"].startswith("oria-mcp-env:")
+        assert "stdio-secret" not in config_text
+        with _config_profile_scope("builder-auth"):
+            assert stdio_launch_config("local-server", local)["env"] == {"API_KEY": "stdio-secret"}
 
         assert secret not in config_text
         profile_env = (profile_dir / ".env").read_text(encoding="utf-8")

@@ -10,6 +10,7 @@ import { redactSecrets } from '../shared/secret-redaction';
 import { adoptCoreInstanceLayout } from '../modules/oria-engine/instance-layout-migration';
 import { hasOriaEnvFlag, readOriaEnv } from '../shared/oria-env';
 import { startSettingsBridge } from '../modules/session-store/settings-bridge';
+import { getAgentTaskPort } from '../modules/bot-task-ledger/agent-tasks';
 import { sessionStore } from '../modules/session-store/service';
 import { publishPonytailSkill } from '../modules/oria-engine/ponytail-skill';
 import {
@@ -526,6 +527,7 @@ export async function createOriaCoreRuntimeComposition(input: {
     ? createInvalidOriaCoreRuntimeService(new Error(upgradeFailure.message), identity)
     : (() => {
         const supervisor = new OriaCoreRuntimeSupervisor({
+          isPackaged: input.isPackaged,
           profileVaultAvailable: () => profileSecretVault.isAvailable(),
           createStderrRedactor: () => getSecretVaultService().createStreamRedactor(),
           paths,
@@ -563,6 +565,7 @@ export async function createOriaCoreRuntimeComposition(input: {
           ? e2eRestBackend
           : (() => {
               const sidecar = new OriaCoreRestSidecar({
+                isPackaged: input.isPackaged,
                 paths,
                 instance,
                 environment: env,
@@ -1168,7 +1171,10 @@ export async function createOriaCoreRuntimeComposition(input: {
   if (!useFakeGateway && !upgradeFailure) {
     try {
       closeSettingsBridge = await startSettingsBridge(instance.controlDir, {
-        oriaCoreHome: instance.home,
+        // Owner 0 is the desktop itself. Use the gated read-only service so
+        // maintenance and shutdown also cover headless connector discovery.
+        getConnectorCatalog: (profile) => service.getHubMcpCatalog(0, { profile }),
+        getTaskPort: getAgentTaskPort,
       });
     } catch {
       console.error('[Oria Core] Desktop settings bridge is unavailable.');

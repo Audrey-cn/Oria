@@ -1,3 +1,7 @@
+import type {
+  BrowserAssistanceRequest,
+  BrowserAssistanceTarget,
+} from '../shared/browser-assistance';
 import type { IpcRenderer } from 'electron';
 import type {
   BrowserViewBounds,
@@ -124,7 +128,17 @@ export function createBrowserViewApi(ipcRenderer: IpcRenderer) {
         ok: boolean;
         error?: string;
       }>,
-    read: (input: BrowserViewScopeRequest & { start?: number; count?: number }) =>
+    assist: (input: BrowserAssistanceRequest) =>
+      ipcRenderer.invoke(ch('browser-view:assist'), input) as Promise<{
+        ok: boolean;
+        value?: string;
+        error?: string;
+      }>,
+    cancelAssist: (input: BrowserAssistanceTarget) =>
+      ipcRenderer.invoke(ch('browser-view:cancel-assist'), input) as Promise<{ ok: boolean }>,
+    read: (
+      input: BrowserViewScopeRequest & { start?: number; count?: number; manualCopy?: true }
+    ) =>
       ipcRenderer.invoke(ch('browser-view:read'), input) as Promise<{
         ok: boolean;
         value?: BrowserViewReadResult;

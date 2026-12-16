@@ -1,3 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
+import type {
+  BrowserAssistanceRequest,
+  BrowserAssistanceAction,
+} from '../../shared/browser-assistance';
 import type { OriaCoreServerRequest } from './json-rpc-client';
 import type { OriaCoreGatewayEvent } from './protocol';
 import type { OriaCorePromptResponse } from './service-types';
@@ -17,8 +22,20 @@ interface PendingPrompt {
   submitting: boolean;
 }
 
+interface PreviewPrompt {
+  identity: string;
+  operation: BrowserAssistanceAction;
+  sessionId: string;
+  ownerId: number;
+  isCurrent(): boolean;
+  reply(text: string): Promise<void>;
+  expire(): void;
+}
+
 export class OriaCoreDesktopPrompts {
   private readonly pending = new Map<string, PendingPrompt>();
+  private readonly previews = new Map<string, PreviewPrompt & { timer: NodeJS.Timeout }>();
+  private readonly settledPreviews = new Map<string, number>();
 
   constructor(
     private readonly emit: (sessionId: string, event: OriaCoreGatewayEvent) => void,
@@ -30,6 +47,70 @@ export class OriaCoreDesktopPrompts {
     ) => Promise<{ status: string; remaining?: string[] }>,
     private readonly checkVaultGrant?: (sessionId: string, envVar: string) => void
   ) {}
+
+  // Both transports use opaque request ids. Never resolve by method alone or
+  // let a disconnected server request fall through to a new RPC connection.
+  acceptPreview(id: string, prompt: PreviewPrompt): boolean {
+    if (this.previews.has(id) || (this.settledPreviews.get(id) ?? 0) > Date.now()) return false;
+    const timer = setTimeout(() => this.cancelPreviews(prompt.sessionId, { id }), 120_000);
+    timer.unref?.();
+    this.previews.set(id, { ...prompt, timer });
+    return true;
+  }
+
+  // Re-check the live gateway request before any read, input or submit. A renderer
+  // cannot substitute a different operation or reuse a prompt after interruption.
+  resolvePreview(ownerId: number, request: BrowserAssistanceRequest) {
+    const { requestId, sessionId, operation } = request;
+    const prompt = this.previews.get(requestId);
+    if (
+      !prompt ||
+      prompt.ownerId !== ownerId ||
+      prompt.sessionId !== sessionId ||
+      !isDeepStrictEqual(prompt.operation, operation) ||
+      !prompt.isCurrent()
+    )
+      return null;
+    return {
+      identity: prompt.identity,
+      isCurrent: () => this.previews.get(requestId) === prompt && prompt.isCurrent(),
+    };
+  }
+
+  private retirePreview(id: string) {
+    const prompt = this.previews.get(id);
+    if (!prompt) return;
+    clearTimeout(prompt.timer);
+    this.previews.delete(id);
+    // A renderer reload resets its own ledger. Keep one-shot ids in main too.
+    this.settledPreviews.delete(id);
+    this.settledPreviews.set(id, Date.now() + 120_000);
+    if (this.settledPreviews.size > 4096)
+      this.settledPreviews.delete(this.settledPreviews.keys().next().value!);
+  }
+
+  async respondPreview(ownerId: number, sessionId: string, id: string, text: string) {
+    const prompt = this.previews.get(id);
+    if (!prompt || prompt.ownerId !== ownerId || prompt.sessionId !== sessionId) {
+      throw new Error('Browser assistance request is unavailable.');
+    }
+    this.retirePreview(id);
+    if (!prompt.isCurrent()) {
+      prompt.expire();
+      throw new Error('Browser assistance session changed.');
+    }
+    await prompt.reply(text);
+  }
+
+  cancelPreviews(sessionId?: string, filter?: { id?: string; ownerId?: number }): void {
+    for (const [id, prompt] of this.previews) {
+      if (sessionId !== undefined && sessionId !== prompt.sessionId) continue;
+      if (filter?.id !== undefined && filter.id !== id) continue;
+      if (filter?.ownerId !== undefined && filter.ownerId !== prompt.ownerId) continue;
+      this.retirePreview(id);
+      prompt.expire();
+    }
+  }
 
   accept(sessionId: string, request: OriaCoreServerRequest): boolean {
     const { method, params } = request;
@@ -181,6 +262,7 @@ export class OriaCoreDesktopPrompts {
   }
 
   clear(sessionId?: string): void {
+    this.cancelPreviews(sessionId);
     for (const [id, prompt] of this.pending) {
       if (sessionId === undefined || prompt.sessionId === sessionId) {
         this.withdraw(id, prompt.sessionId);

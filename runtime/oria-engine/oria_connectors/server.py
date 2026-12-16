@@ -14,7 +14,7 @@ from mcp.types import ToolAnnotations
 
 if __package__ in (None, ""):
     # -I excludes both cwd and the script directory. Load only our runtime package.
-    sys.path.append(str(Path(__file__).resolve().parent.parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from oria_connectors import desktop, media, services
 

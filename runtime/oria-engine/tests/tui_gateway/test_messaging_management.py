@@ -14,9 +14,9 @@ from types import SimpleNamespace
 import pytest
 import oria_core_yaml as yaml
 
-import tui_gateway.server as server
+from tui_gateway import server
 from gateway.pairing import PairingStore
-import oria_core_cli.messaging_management as messaging_management
+from oria_core_cli import messaging_management
 from oria_core_cli.messaging_management import (
     _inventory_platform,
     _list_platform_payloads,
@@ -109,6 +109,18 @@ def test_messaging_catalog_reads_only_target_profile(tmp_profiles):
     assert "FEISHU_APP_SECRET" not in encoded
 
 
+def test_wecom_needs_both_bot_id_and_secret(tmp_profiles):
+    env = tmp_profiles.research / ".env"
+    env.write_text("WECOM_BOT_ID=test-bot\n", encoding="utf-8")
+    bot = _platform(list_messaging_platforms("research"), "wecom")
+    assert not bot["configured"]
+    assert {f["key"] for f in bot["fields"] if f["required"]} == {"bot_id", "secret"}
+    env.write_text("WECOM_BOT_ID=test-bot\nWECOM_SECRET=test-bot-secret\n", encoding="utf-8")
+    configured = _platform(list_messaging_platforms("research"), "wecom")
+    assert configured["configured"]
+    assert "test-bot-secret" not in json.dumps(configured)
+
+
 def test_gateway_messaging_list_is_exact_and_secret_free(gateway_rpc, tmp_profiles):
     assert (
         gateway_rpc("messaging.platforms.list", {"profile": "work", "extra": 1})[
@@ -175,7 +187,7 @@ def test_named_current_is_exact_across_gateway_while_http_current_remains_alias(
     assert tested["profile"] == "current"
     assert tested["state"] == "gateway_stopped"
 
-    import oria_core_cli.web_server as web_server
+    from oria_core_cli import web_server
 
     spawned: list[tuple[list[str], str]] = []
     from oria_core_cli import web_server_gateway as action_owner
@@ -212,6 +224,22 @@ def test_named_current_is_exact_across_gateway_while_http_current_remains_alias(
         runtime_pid_probe=lambda *args, **kwargs: None,
     )
     assert http_alias["state"] == "disabled"
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_whatsapp_inventory_reports_only_local_qr_availability(tmp_profiles, monkeypatch, ready):
+    from tui_gateway import whatsapp_onboarding as wa
+
+    def probe():
+        if ready:
+            return "/private/node", "/private/bridge.js"
+        raise wa.MissingBridge("/private/not-installed")
+
+    monkeypatch.setattr(wa, "bridge_command", probe)
+    catalog = _gateway_rpc("messaging.platforms.list", {"profile": "default"})["result"]
+    assert _platform(catalog, "whatsapp")["qr_available"] is ready
+    assert all("qr_available" not in row for row in catalog["platforms"] if row["id"] not in {"whatsapp", "feishu", "dingtalk", "wecom", "qqbot"})
+    assert "/private/" not in json.dumps(catalog)
 
 
 def test_public_inventory_sanitizes_sensitive_runtime_errors():

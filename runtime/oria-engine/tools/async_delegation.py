@@ -169,7 +169,7 @@ def _capture_routing_origin() -> dict[str, Any]:
     Best-effort: empty values are omitted."""
     try:
         from gateway.session_context import get_session_env
-        return {k: v for k in _ROUTING_KEYS if (v := get_session_env(f"HERMES_SESSION_{k.upper()}", ""))}
+        return {k: v for k in _ROUTING_KEYS if (v := get_session_env(f"ORIA_CORE_SESSION_{k.upper()}", ""))}
     except Exception:
         return {}
 
@@ -830,11 +830,20 @@ def failed_delegations_for_session(
             error = entry.get("error") or result.get("error")
             failed.append({
                 "delegation_id": delegation_id, "task_index": index, "status": status,
-                # ``goals`` is the whole call's list (split units store it too); task_index indexes it.
-                "goal": str((goals[index] if 0 <= index < len(goals) else goals[0]) or ""),
+                "goal": str(_failed_task_goal(task, goals, index) or ""),
                 "error": str(error) if error else None,
                 "dispatched_at": dispatched_at, "completed_at": completed_at})
     return failed[:limit]
+
+
+def _failed_task_goal(task: dict[str, Any], goals: list, index: int) -> str:
+    """Goal of result ``task_index`` *index*. ``goals`` is normally the whole call's list (task_index indexes it), but
+    a unit may carry only its own goals aligned with ``task_indexes``: then the position in ``task_indexes`` wins, so
+    a failed sibling is never labelled with another task's goal."""
+    indexes = task.get("task_indexes")
+    if isinstance(indexes, list) and index in indexes and len(goals) == len(indexes) and index >= len(goals):
+        return goals[indexes.index(index)]
+    return goals[index] if 0 <= index < len(goals) else goals[0]
 
 
 # ── In-memory registry queries ──────────────────────────────────────────────
@@ -906,15 +915,15 @@ def _prune_completed_locked() -> None:
 
 
 def _current_origin_session_id() -> str:
-    """Raw session id of the ORIGINATING api_server request, or ``""``. ``HERMES_SESSION_ID``
+    """Raw session id of the ORIGINATING api_server request, or ``""``. ``ORIA_CORE_SESSION_ID``
     is unsafe here: building the child agent calls ``set_current_session_id(child.session_id)``
     just before dispatch, so the wake would self-post into the subagent's own session. The
-    request-scoped ``HERMES_SESSION_CHAT_ID`` (raw X-Hermes-Session-Id on api_server) survives
+    request-scoped ``ORIA_CORE_SESSION_CHAT_ID`` (raw X-Oria-Session-Id on api_server) survives
     child construction; on push platforms chat_id is a chat, not a session => ``""``."""
     try:
         from gateway.session_context import get_session_env
-        is_api = get_session_env("HERMES_SESSION_PLATFORM", "") == "api_server"
-        return (get_session_env("HERMES_SESSION_CHAT_ID", "") or "") if is_api else ""
+        is_api = get_session_env("ORIA_CORE_SESSION_PLATFORM", "") == "api_server"
+        return (get_session_env("ORIA_CORE_SESSION_CHAT_ID", "") or "") if is_api else ""
     except Exception:
         return ""
 

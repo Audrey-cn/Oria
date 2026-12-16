@@ -1,6 +1,7 @@
 import { resolve } from 'path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+import { publicDesktopClientIds } from './electron/modules/oria-engine/desktop-oauth-clients';
 
 function sanitizeEmitName(name: string): string {
   return name
@@ -40,6 +41,11 @@ function mermaidElkStubPlugin() {
 
 export default defineConfig({
   main: {
+    // Only publisher-provided public client IDs are embedded at build time.
+    // Unset or malformed IDs stay absent. Keep these definitions main-only.
+    define: {
+      __ORIA_DESKTOP_CLIENT_IDS__: JSON.stringify(publicDesktopClientIds(process.env)),
+    },
     resolve: {
       alias: {
         // Bundle the owned agent-core package from source into the main process

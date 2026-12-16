@@ -45,6 +45,9 @@ PLATFORMS = {
         "httpx": ["httpx"],
     }, ["httpx"]),
     "wecom": ("messaging", {"aiohttp": ["aiohttp"], "httpx": ["httpx"]}, ["aiohttp", "httpx"]),
+    # Only bind-task decryption needs AESGCM. The QR preflight checks that
+    # separately. A manual QQ text connection needs only the HTTP clients.
+    "qqbot": ("messaging", {"aiohttp": ["aiohttp"], "httpx": ["httpx"]}, ["aiohttp", "httpx"]),
     "wecom_callback": ("wecom", {
         "defusedxml": ["defusedxml.ElementTree"], "aiohttp": ["aiohttp.web"],
         "httpx": ["httpx"], "cryptography": ["cryptography.hazmat.primitives.ciphers"],
@@ -159,9 +162,9 @@ def build_requirements(source_root, platform_id, environment=None):
     for package in packages:
         index.setdefault(canonicalize_name(package["name"]), []).append(package)
     extra, _, supplemental = PLATFORMS[platform_id]
-    # WeCom/Weixin use the messaging transport, without installing unrelated
+    # WeCom/Weixin/QQ use the messaging transport, without installing unrelated
     # Telegram/Discord SDKs. Every root still comes from a project declaration.
-    selected_extra = None if platform_id in ("wecom", "weixin", "wechat") else extra
+    selected_extra = None if platform_id in ("wecom", "weixin", "wechat", "qqbot") else extra
     requirements = []
     if selected_extra:
         requirements.extend(project.get("optional-dependencies", {}).get(selected_extra, []))

@@ -796,8 +796,10 @@ export const en: Record<string, string> = {
     'Authentication failed. Use an SSH key or agent (password authentication does not support non-interactive probes).',
   'settings.ssh.workspace-unavailable':
     'The remote working directory could not be opened or now points to a different location.',
+  'settings.ssh.host-key-unknown':
+    'The host key is not trusted yet. Verify and trust it in Settings → Workspace & Development → SSH remote host management.',
   'settings.ssh.host-key-changed':
-    'The host key differs from the known record. If you have verified the host was reinstalled, manually remove its old known_hosts entry.',
+    'WARNING: the host key differs from the recorded one, so the host may have been replaced or intercepted. Connection refused. Only if you verified through a trusted channel that the host was reinstalled, manually remove its old known_hosts entry.',
   'settings.ssh.timeout':
     'Connection timed out. Check that the host is online and the port is correct.',
   'settings.ssh.unreachable': 'Cannot reach the host. Check the address, network and port.',

@@ -647,6 +647,11 @@ export function McpPanel({
                             <p className="text-text-500">
                               {t.authStatus}: {oauthStatusLabel(t, flow.flow?.status, flow.polling)}
                             </p>
+                            {pendingFlow?.userCode && (
+                              <code data-sensitive className="block select-all font-mono text-base">
+                                {pendingFlow.userCode}
+                              </code>
+                            )}
                             {authUrl ? (
                               <button
                                 type="button"

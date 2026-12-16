@@ -1,0 +1,28 @@
+manifest_version: 1
+name: feishu
+description: Search, list and read cloud documents with your mainland Feishu account.
+source: https://open.feishu.cn/document/mcp_open_tools/end-user-use-remote-mcp-server
+
+transport:
+  type: http
+  url: https://mcp.feishu.cn/mcp
+
+auth:
+  type: oauth
+  scopes:
+    - mcp-tool:docs:search-doc
+    - mcp-tool:docs:fetch-doc
+    - mcp-tool:docs:list-docs-v2
+    - offline_access
+  oauth:
+    scope: mcp-tool:docs:search-doc mcp-tool:docs:fetch-doc mcp-tool:docs:list-docs-v2 offline_access
+
+suggest:
+  keywords: [feishu, 飞书]
+  hosts: [feishu.cn]
+
+post_install: |
+  Sign in to Feishu in your browser. Oria requests document search, reading,
+  listing and offline access to renew the connection. Check the tools and
+  permissions selected on Feishu's consent page before approving. If the
+  service is unavailable, ask your administrator to enable Feishu MCP.

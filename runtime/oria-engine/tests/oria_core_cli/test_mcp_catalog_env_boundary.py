@@ -60,6 +60,22 @@ def client():
         yield test_client
 
 
+def test_catalog_failure_is_not_an_empty_list(client, catalog_env, monkeypatch):
+    from oria_core_cli import mcp_catalog
+
+    def unavailable():
+        raise OSError("private details")
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(mcp_catalog, "list_catalog", unavailable)
+        response = client.get("/api/mcp/catalog", headers=HEADERS)
+    assert response.status_code == 503
+    assert "private details" not in response.text
+    retry = client.get("/api/mcp/catalog", headers=HEADERS)
+    assert retry.status_code == 200
+    assert "demo" in {item["name"] for item in retry.json()["entries"]}
+
+
 def test_catalog_rejects_undeclared_key_before_any_write_or_install(
     client: TestClient,
     catalog_env: Path,

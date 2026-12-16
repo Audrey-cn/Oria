@@ -88,9 +88,18 @@ async def get_config(profile: Optional[str] = None, include_defaults: bool = Tru
     # the whole gateway for >1s. asyncio.to_thread copies the contextvar
     # context, so the profile override stays scoped to the worker thread.
     # Opt in to saved values so clients can distinguish user choices from defaults.
-    config = await scoped_to_thread(
-        profile, lambda: _normalize_config_for_web(load_config() if include_defaults else read_raw_config())
-    )
+    def _read():
+        config = _normalize_config_for_web(load_config() if include_defaults else read_raw_config())
+        if include_defaults and "mcp_servers" in config:
+            # The editor needs round-trippable templates. The runtime loader
+            # expands header tokens and OAuth client secrets for connections.
+            from oria_core_cli.managed_scope import load_managed_config
+
+            templates = _deep_merge(read_raw_config(), load_managed_config())
+            config["mcp_servers"] = templates.get("mcp_servers", {})
+        return config
+
+    config = await scoped_to_thread(profile, _read)
     # Strip internal keys that the frontend shouldn't see or send back
     return {k: v for k, v in config.items() if not k.startswith("_")}
 

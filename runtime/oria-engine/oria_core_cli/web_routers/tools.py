@@ -358,6 +358,15 @@ async def toggle_toolset(name: str, body: ToolsetToggle, profile: Optional[str] 
         "post_setup_started": post_setup_started}
 
 
+def _tavily_keyless_allowed() -> bool:
+    """Mirror the bundled plugin's explicit opt-in route, including forced free/paid tiers."""
+    from agent.web_search_registry import get_provider
+    from plugins.web.keyless_mcp import use_keyless
+    from plugins.web.tavily.provider import TavilyWebSearchProvider
+
+    return isinstance(get_provider("tavily"), TavilyWebSearchProvider) and use_keyless("tavily", "")
+
+
 @router.get("/api/tools/toolsets/{name}/config")
 async def get_toolset_config(name: str, profile: Optional[str] = None):
     """Provider matrix + key status for a toolset's config panel (the CLI picker
@@ -411,6 +420,10 @@ async def get_toolset_config(name: str, profile: Optional[str] = None):
                         # row's backend key + capabilities for per-capability selection.
                         row["web_backend"] = prov["web_backend"]
                         row["capabilities"] = web_provider_capabilities(prov["web_backend"])
+                        # Selecting Tavily is the opt-in. Keep is_set false and leave autodetect alone.
+                        if (prov["web_backend"] == "tavily" and row["status"] == "needs_keys"
+                                and _tavily_keyless_allowed()):
+                            row["status"] = "ready"
                     if name == "tts" and prov.get("tts_provider"):
                         # Key written to tts.provider; doubles as the config section
                         # (tts.<key>.*) holding the provider's voice/model settings.

@@ -1,8 +1,10 @@
-import { channelFieldChoices } from '../../../shared/lib/channelFieldChoices';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
-import { ChevronDown } from 'lucide-react';
+import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { channelFieldChoices } from '../../../shared/lib/channelFieldChoices';
+import { getSecretProvider } from '../../../shared/lib/secretProviderCatalog';
 import { Button, SettingsCard, SettingsRowStack } from '../../../shared/ui';
+import { ChannelOnboarding } from './ChannelOnboarding';
 import type { ChannelsCopy } from './copy';
 import type { AppSettings } from '../../../types';
 import { localizeMessagingField } from './fieldCopy';
@@ -14,7 +16,7 @@ import type {
   OriaCoreMessagingSecretSubmission,
   OriaCorePairingRequest,
 } from '../model/types';
-import { channelStatusTone } from '../model/types';
+import { channelQrSetup, channelStatusTone } from '../model/types';
 
 const STATE_PILL_CLASS = {
   success: 'bg-success/10 text-success border-success/20',
@@ -22,6 +24,44 @@ const STATE_PILL_CLASS = {
   warning: 'bg-warning/10 text-warning border-warning/20',
   muted: 'bg-control text-text-400 border-border-subtle',
 } as const;
+
+// These pages issue tokens. Opening one never authorizes or connects the channel.
+const tokenPages = new Map([
+  ['telegram', getSecretProvider('TELEGRAM_BOT_TOKEN')?.dashboard],
+  ['discord', 'https://discord.com/developers/applications'],
+  ['slack', getSecretProvider('SLACK_BOT_TOKEN')?.dashboard],
+]);
+
+function TokenPageLink({ url, label, copy }: { url: string; label: string; copy: ChannelsCopy }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <a
+        className="inline-flex items-center gap-1 text-xs text-accent"
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={async (event) => {
+          const open = window.electronAPI?.openExternalUrl;
+          if (!open) return;
+          event.preventDefault();
+          try {
+            setFailed(!(await open(url)).ok);
+          } catch {
+            setFailed(true);
+          }
+        }}
+      >
+        {label} <ArrowUpRight size={13} aria-hidden />
+      </a>
+      {failed && (
+        <p role="alert" className="w-full select-text break-all text-xs text-danger">
+          {copy.tokenPageError} {url}
+        </p>
+      )}
+    </>
+  );
+}
 
 function ChannelFieldRow({
   field,
@@ -62,6 +102,7 @@ function ChannelFieldRow({
           <input
             ref={inputRef}
             type="password"
+            data-sensitive
             disabled={disabled}
             autoComplete="off"
             aria-label={field.label}
@@ -131,16 +172,36 @@ export function ChannelPlatformDetail({
   controller,
   copy,
   language,
-  onNotice,
 }: {
   catalog: OriaCoreMessagingCatalog;
   platform: OriaCoreMessagingPlatform;
   controller: OriaCoreMessagingController;
   copy: ChannelsCopy;
   language: AppSettings['language'];
-  onNotice(message: string): void;
 }) {
+  const [loginActive, setLoginActive] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const manualId = useId();
+  const onboarding =
+    typeof window === 'undefined' ? undefined : window.electronAPI?.oriaCore?.messagingOnboarding;
+  const qrSetup = channelQrSetup(platform);
+  const offerManualToggle = Boolean(
+    onboarding &&
+    qrSetup &&
+    qrSetup !== 'bridge_missing' &&
+    !controller.stale &&
+    !platform.enabled &&
+    !platform.restartGeneration &&
+    !platform.fields.some((field) => field.isSet)
+  );
+  const [notice, setNotice] = useState('');
   const inputNodesRef = useRef<Record<string, HTMLInputElement | HTMLSelectElement>>({});
+  const manualHidden = offerManualToggle && !manualOpen;
+  function revealDraft() {
+    const hasDraft = Object.values(inputNodesRef.current).some((node) => Boolean(node.value));
+    if (hasDraft && manualHidden) setManualOpen(true);
+    return hasDraft;
+  }
   const inputRefCallbacksRef = useRef<
     Record<string, (node: HTMLInputElement | HTMLSelectElement | null) => void>
   >({});
@@ -150,6 +211,8 @@ export function ChannelPlatformDetail({
   const approved =
     controller.pairings?.approved.filter((request) => request.platform === platform.id) ?? [];
 
+  // Each profile/channel owns a keyed form. Clear secrets as their nodes detach.
+  // A passive cleanup on channel changes can erase the next form's newly attached refs.
   const inputRef = (fieldKey: string) => {
     if (!inputRefCallbacksRef.current[fieldKey]) {
       inputRefCallbacksRef.current[fieldKey] = (node) => {
@@ -161,14 +224,6 @@ export function ChannelPlatformDetail({
     }
     return inputRefCallbacksRef.current[fieldKey];
   };
-
-  useEffect(
-    () => () => {
-      for (const node of Object.values(inputNodesRef.current)) node.value = '';
-      inputNodesRef.current = {};
-    },
-    [catalog.profile, platform.id]
-  );
 
   const submission = (
     enabled: boolean | null,
@@ -206,9 +261,29 @@ export function ChannelPlatformDetail({
     [platform.fields, platform.id, language]
   );
   const savableFieldKeys = fields.map((field) => field.key);
-  const requiredFields = fields.filter((field) => field.required);
-  const recommendedFields = fields.filter((field) => !field.required && !field.advanced);
-  const advancedFields = fields.filter((field) => !field.required && field.advanced);
+  // The WeCom bot adapter requires both credentials, although older inventories
+  // only flag the Bot ID. The separate callback app uses different credentials.
+  const requiredFields = fields.filter(
+    ({ required, key }) => required || (platform.id === 'wecom' && /^(?:wecom_)?secret$/i.test(key))
+  );
+  const optionalFields = fields.filter((field) => !requiredFields.includes(field));
+  const webhookFields =
+    platform.id === 'feishu'
+      ? optionalFields.filter(({ key }) =>
+          /^(?:FEISHU_)?(?:encrypt_key|verification_token)$/i.test(key)
+        )
+      : [];
+  const recommendedFields = optionalFields.filter(
+    (field) => !field.advanced && !webhookFields.includes(field)
+  );
+  const advancedFields = optionalFields.filter(
+    (field) => field.advanced && !webhookFields.includes(field)
+  );
+  const tokenPage = requiredFields.some(
+    ({ key, isSet }) => !isSet && /(?:^|_)(?:bot|app)_token$/i.test(key)
+  )
+    ? tokenPages.get(platform.id)
+    : undefined;
   const tone = channelStatusTone(platform);
   const missingSdk = platform.dependencies?.ready === false;
   const installFailed = controller.mutationError === 'Could not install Agent channel components.';
@@ -221,23 +296,24 @@ export function ChannelPlatformDetail({
           field={field}
           options={channelFieldChoices(field.key, field.isSet, language, platform.id)}
           copy={copy}
-          disabled={controller.mutating}
+          disabled={loginActive || controller.mutating}
           inputRef={inputRef(field.key)}
           onClear={async () => {
             if (await controller.updatePlatform(submission(null, [], [field.key], [field.key]))) {
-              onNotice(copy.saved);
+              setNotice(copy.saved);
             }
           }}
         />
       ))}
     </SettingsRowStack>
   );
-  const renderTier = (label: string, fields: OriaCoreMessagingField[]) =>
+  const renderTier = (label: string, fields: OriaCoreMessagingField[], extra?: ReactNode) =>
     fields.length === 0 ? null : (
       <SettingsCard role="region" aria-label={label}>
-        <h5 className="border-b border-border-subtle px-4 py-2.5 text-xs font-medium text-text-200">
-          {label}
-        </h5>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-2.5">
+          <h5 className="text-xs font-medium text-text-200">{label}</h5>
+          {extra}
+        </div>
         {renderFields(fields)}
       </SettingsCard>
     );
@@ -277,22 +353,52 @@ export function ChannelPlatformDetail({
         ) : null}
       </header>
 
-      {missingSdk ? (
+      {qrSetup === 'bridge_missing' ? (
+        <p className="text-xs text-text-300">{copy.whatsappUnavailable}</p>
+      ) : onboarding && qrSetup ? (
+        <ChannelOnboarding
+          invoke={onboarding}
+          profile={catalog.profile}
+          platformId={qrSetup}
+          copy={copy}
+          disabled={controller.mutating || controller.stale}
+          hasDraft={revealDraft}
+          onActive={setLoginActive}
+          onSaved={() => {
+            setNotice(copy.loginSaved);
+            void controller.refresh();
+          }}
+        />
+      ) : null}
+
+      {missingSdk && manualHidden ? (
+        <p data-channel-sdk-notice className="text-xs text-text-300">
+          {copy.sdkAfterScan}
+        </p>
+      ) : missingSdk ? (
         <SettingsCard data-channel-sdk-notice className="space-y-2 p-4 text-xs text-text-300">
           <p>{copy.sdkMissing(platform.dependencies!.missingPackages.join(', '))}</p>
           <Button
             variant="secondary"
             size="sm"
             data-channel-install-sdk
-            disabled={controller.mutating}
+            disabled={loginActive || controller.mutating}
             aria-busy={controller.installing}
             onClick={async () => {
+              const missing = requiredFields.find(
+                ({ key, isSet }) => !isSet && !inputNodesRef.current[key]?.value.trim()
+              );
+              if (offerManualToggle && missing) {
+                setNotice(copy.sdkSetupFirst);
+                inputNodesRef.current[missing.key]?.focus();
+                return;
+              }
               if (
                 await controller.installAndConnect(
                   submission(true, savableFieldKeys, [], savableFieldKeys)
                 )
               ) {
-                onNotice(copy.saved);
+                setNotice(copy.saved);
               }
             }}
           >
@@ -317,10 +423,10 @@ export function ChannelPlatformDetail({
                 key={`${request.requestId}:${request.userId}`}
                 request={request}
                 actionLabel={copy.pairingApprove}
-                disabled={controller.mutating}
+                disabled={loginActive || controller.mutating}
                 kind="approve"
                 onAction={async () => {
-                  if (await controller.approvePairing(request)) onNotice(copy.pairingApproved);
+                  if (await controller.approvePairing(request)) setNotice(copy.pairingApproved);
                 }}
               />
             ))}
@@ -339,10 +445,10 @@ export function ChannelPlatformDetail({
                 key={request.userId}
                 request={request}
                 actionLabel={copy.pairingRevoke}
-                disabled={controller.mutating}
+                disabled={loginActive || controller.mutating}
                 kind="revoke"
                 onAction={async () => {
-                  if (await controller.revokePairing(request)) onNotice(copy.pairingRevoked);
+                  if (await controller.revokePairing(request)) setNotice(copy.pairingRevoked);
                 }}
               />
             ))}
@@ -350,106 +456,147 @@ export function ChannelPlatformDetail({
         </SettingsCard>
       ) : null}
 
-      {fields.length === 0 ? (
-        <SettingsCard className="p-4 text-xs text-text-500">{copy.emptyFields}</SettingsCard>
-      ) : (
-        <div className="space-y-4">
-          {renderTier(copy.requiredFields, requiredFields)}
-          {renderTier(copy.recommendedFields, recommendedFields)}
-          {advancedFields.length > 0 ? (
-            <SettingsCard>
-              <Button
-                variant="ghost"
-                data-channel-advanced-toggle
-                aria-expanded={advancedOpen}
-                onClick={() => setAdvancedOpen((current) => !current)}
-                className="h-auto! min-h-14 w-full justify-between! rounded-none! px-4! py-3 text-left focus-visible:outline-offset-[-2px]!"
-              >
-                {advancedOpen ? copy.hideAdvanced : copy.showAdvanced}
-                <ChevronDown
-                  aria-hidden="true"
-                  className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${advancedOpen ? 'rotate-180' : ''}`}
-                />
-              </Button>
-              {advancedOpen ? (
-                <div
-                  role="region"
-                  aria-label={copy.advancedFields}
-                  className="border-t border-border-subtle"
-                >
-                  {renderFields(advancedFields)}
-                </div>
-              ) : null}
-            </SettingsCard>
-          ) : null}
-        </div>
+      {offerManualToggle && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={manualOpen}
+          aria-controls={manualId}
+          onClick={() => {
+            setNotice('');
+            setManualOpen((open) => !open);
+          }}
+        >
+          {platform.id === 'wecom' || platform.id === 'qqbot'
+            ? copy.manualBot
+            : platform.id === 'feishu' || platform.id === 'dingtalk'
+              ? copy.existingBot
+              : platform.id === 'telegram'
+                ? copy.useBotToken
+                : copy.manualSetup}
+          <ChevronDown aria-hidden size={14} className={manualOpen ? 'rotate-180' : ''} />
+        </Button>
       )}
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={controller.mutating || fields.length === 0}
-          data-channel-save
-          onClick={async () => {
-            if (
-              await controller.updatePlatform(
-                submission(null, savableFieldKeys, [], savableFieldKeys)
+      <div id={manualId} hidden={manualHidden} className="space-y-4">
+        {fields.length === 0 ? (
+          <SettingsCard className="p-4 text-xs text-text-500">{copy.emptyFields}</SettingsCard>
+        ) : (
+          <div className="space-y-4">
+            {renderTier(
+              copy.requiredFields,
+              requiredFields,
+              tokenPage && (
+                <TokenPageLink
+                  url={tokenPage}
+                  label={platform.id === 'slack' ? copy.slackApps : copy.tokenPage}
+                  copy={copy}
+                />
               )
-            ) {
-              onNotice(copy.saved);
-            }
-          }}
-        >
-          {copy.save}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={controller.mutating || missingSdk}
-          data-channel-test
-          onClick={async () => {
-            if (await controller.testPlatform(platform.id)) onNotice(copy.tested);
-          }}
-        >
-          {copy.test}
-        </Button>
-        {platform.restartGeneration ? (
+            )}
+            {renderTier(copy.recommendedFields, recommendedFields)}
+            {renderTier(
+              copy.feishuWebhook,
+              webhookFields,
+              <p className="w-full text-xs text-text-400">{copy.feishuWebhookHint}</p>
+            )}
+            {advancedFields.length > 0 ? (
+              <SettingsCard>
+                <Button
+                  variant="ghost"
+                  data-channel-advanced-toggle
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((current) => !current)}
+                  className="h-auto! min-h-14 w-full justify-between! rounded-none! px-4! py-3 text-left focus-visible:outline-offset-[-2px]!"
+                >
+                  {advancedOpen ? copy.hideAdvanced : copy.showAdvanced}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${advancedOpen ? 'rotate-180' : ''}`}
+                  />
+                </Button>
+                {advancedOpen ? (
+                  <div
+                    role="region"
+                    aria-label={copy.advancedFields}
+                    className="border-t border-border-subtle"
+                  >
+                    {renderFields(advancedFields)}
+                  </div>
+                ) : null}
+              </SettingsCard>
+            ) : null}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={loginActive || controller.mutating || fields.length === 0}
+            data-channel-save
+            onClick={async () => {
+              if (
+                await controller.updatePlatform(
+                  submission(null, savableFieldKeys, [], savableFieldKeys)
+                )
+              ) {
+                setNotice(copy.saved);
+              }
+            }}
+          >
+            {copy.save}
+          </Button>
           <Button
             variant="secondary"
             size="sm"
-            disabled={controller.mutating || missingSdk}
-            data-channel-restart
-            title={copy.restartHint}
+            disabled={loginActive || controller.mutating || missingSdk}
+            data-channel-test
             onClick={async () => {
-              if (await controller.restartPlatform(platform.id, platform.restartGeneration!)) {
-                onNotice(copy.saved);
+              if (await controller.testPlatform(platform.id)) setNotice(copy.tested);
+            }}
+          >
+            {copy.test}
+          </Button>
+          {platform.restartGeneration ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={loginActive || controller.mutating || missingSdk}
+              data-channel-restart
+              title={copy.restartHint}
+              onClick={async () => {
+                if (await controller.restartPlatform(platform.id, platform.restartGeneration!)) {
+                  setNotice(copy.saved);
+                }
+              }}
+              className="text-warning"
+            >
+              {copy.restart}
+            </Button>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={loginActive || controller.mutating || (missingSdk && !platform.enabled)}
+            data-channel-toggle
+            onClick={async () => {
+              if (await controller.updatePlatform(submission(!platform.enabled, [], [], []))) {
+                setNotice(copy.saved);
               }
             }}
-            className="text-warning"
           >
-            {copy.restart}
+            {platform.enabled ? copy.disable : copy.enable}
           </Button>
-        ) : null}
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={controller.mutating || (missingSdk && !platform.enabled)}
-          data-channel-toggle
-          onClick={async () => {
-            if (await controller.updatePlatform(submission(!platform.enabled, [], [], []))) {
-              onNotice(copy.saved);
-            }
-          }}
-        >
-          {platform.enabled ? copy.disable : copy.enable}
-        </Button>
+        </div>
       </div>
       {controller.mutationError && !installFailed ? (
         <p role="alert" className="text-xs text-danger">
           {copy.mutationError}
         </p>
       ) : null}
+      <div aria-live="polite" className="min-h-4 text-xs text-text-400">
+        {notice}
+      </div>
     </div>
   );
 }

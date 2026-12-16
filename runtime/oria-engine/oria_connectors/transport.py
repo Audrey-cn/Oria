@@ -22,6 +22,10 @@ Link = Annotated[str, Field(min_length=1, max_length=2048)]
 MAX_BYTES = 2 * 1024 * 1024
 
 
+class Unauthorized(ToolError):
+    """An authenticated read can renew an expired grant and retry once."""
+
+
 def setting(key: str, default: str = "") -> str:
     value = os.getenv(key, default)
     if not value.strip() or "\r" in value or "\n" in value:
@@ -83,7 +87,8 @@ async def read_body(response) -> bytes:
             403: "Check access permissions and API settings.",
             429: "Rate limited. Try again later.",
         }.get(response.status, "Check the address and service availability.")
-        raise ToolError(f"HTTP {response.status}. {hint}")
+        error = Unauthorized if response.status == 401 else ToolError
+        raise error(f"HTTP {response.status}. {hint}")
     encoding = response.headers.get("Content-Encoding", "identity").lower()
     if encoding not in ("identity", "gzip"):
         raise ToolError("Unsupported content encoding.")

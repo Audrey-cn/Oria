@@ -5709,6 +5709,157 @@ describe('OriaCoreRuntimeService', () => {
     });
   });
 
+  it.each(['canonical', 'legacy'])(
+    'binds one %s preview action to its original owner and transport',
+    async (transport) => {
+      const stub = stubSupervisor();
+      type Request =
+        import('../../electron/modules/oria-engine/json-rpc-client').OriaCoreServerRequest;
+      let peer!: (request: Request) => boolean;
+      const service = createOriaCoreRuntimeService({
+        ...stub.port,
+        onServerRequest: (handler) => {
+          peer = handler;
+          return () => {};
+        },
+      });
+      await service.activateSession(7, 'saved-1');
+      const receive = vi.fn();
+      const subscription = service.subscribeIpcEvents(7, receive);
+      const other = vi.fn();
+      const unrelated = service.subscribeIpcEvents(8, other);
+      const respond = vi.fn(() => true);
+      const ask = (id: string) => {
+        if (transport === 'canonical') {
+          expect(
+            peer({
+              id,
+              method: 'preview.act',
+              params: { session_id: 'live-1', action: 'inspect_page' },
+              respond,
+            })
+          ).toBe(true);
+        } else {
+          stub.emitEvent({
+            type: 'preview.act.request',
+            session_id: 'live-1',
+            payload: { request_id: id, action: 'inspect_page' },
+          });
+        }
+      };
+      const requestId = transport === 'canonical' ? 'srq-123412341234' : 'aaaabbbb';
+      ask(requestId);
+      ask(requestId);
+      subscription.flush();
+      expect(receive).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          type: 'preview.act.request',
+          session_id: 'saved-1',
+          payload: { request_id: requestId, action: 'inspect_page' },
+        })
+      );
+      const requested = {
+        sessionId: 'saved-1',
+        requestId,
+        scopeId: 'oria-core-preview:saved-1:tab',
+        expectedUrl: 'https://mail.google.com/',
+        operation: { action: 'inspect_page' as const },
+      };
+      expect(await service.resolveBrowserAssistance(8, requested)).toBeNull();
+      expect(
+        await service.resolveBrowserAssistance(7, { ...requested, sessionId: 'another' })
+      ).toBeNull();
+      expect(
+        await service.resolveBrowserAssistance(7, {
+          ...requested,
+          operation: { action: 'fill_draft', ref: 'x', text: 'changed' },
+        })
+      ).toBeNull();
+      const current = await service.resolveBrowserAssistance(7, requested);
+      expect(current?.isCurrent()).toBe(true);
+      const text = '{"text":"one time only"}';
+      const answer = { sessionId: 'saved-1', kind: 'previewAct' as const, requestId, text };
+      await expect(service.respondDesktopRead(8, answer)).rejects.toThrow(/does not own/i);
+      await service.respondDesktopRead(7, answer);
+      expect(current?.isCurrent()).toBe(false);
+      expect(await service.resolveBrowserAssistance(7, requested)).toBeNull();
+      ask(requestId);
+      subscription.flush();
+      expect(receive).toHaveBeenCalledOnce();
+      await expect(service.respondDesktopRead(7, answer)).rejects.toThrow(/unavailable/i);
+      const legacy = stub.requests.filter((item) => item.method === 'preview.act.respond');
+      if (transport === 'canonical') {
+        expect(respond).toHaveBeenCalledExactlyOnceWith({ value: text });
+        expect(legacy).toEqual([]);
+      } else {
+        expect(respond).not.toHaveBeenCalled();
+        expect(legacy).toEqual([
+          { method: 'preview.act.respond', params: { request_id: requestId, text } },
+        ]);
+      }
+      const cancelled = transport === 'canonical' ? 'srq-abc412341234' : 'ccccdddd';
+      ask(cancelled);
+      const pendingAuthority = await service.resolveBrowserAssistance(7, {
+        ...requested,
+        requestId: cancelled,
+      });
+      expect(pendingAuthority?.identity).toEqual(current?.identity);
+      expect(pendingAuthority?.isCurrent()).toBe(true);
+      stub.emitEvent(
+        transport === 'canonical'
+          ? {
+              type: 'request.cancel',
+              session_id: 'live-1',
+              payload: { id: cancelled, method: 'preview.act' },
+            }
+          : { type: 'preview.act.expire', session_id: 'live-1', payload: { request_id: cancelled } }
+      );
+      subscription.flush();
+      expect(receive).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: 'preview.act.expire',
+          session_id: 'saved-1',
+          payload: { request_id: cancelled },
+        })
+      );
+      await expect(
+        service.respondDesktopRead(7, { ...answer, requestId: cancelled })
+      ).rejects.toThrow(/unavailable/i);
+      expect(pendingAuthority?.isCurrent()).toBe(false);
+      const closing = transport === 'canonical' ? 'srq-abc412341222' : 'eeeeffff';
+      ask(closing);
+      await service.closeSession(7, 'saved-1');
+      expect(receive).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'preview.act.expire',
+          session_id: 'saved-1',
+          payload: { request_id: closing },
+        })
+      );
+      await service.activateSession(7, 'saved-1');
+      await expect(
+        service.respondDesktopRead(7, { ...answer, requestId: closing })
+      ).rejects.toThrow(/unavailable/i);
+      const interrupted = transport === 'canonical' ? 'srq-abc412341223' : 'ffffeeee';
+      ask(interrupted);
+      stub.port.request.mockResolvedValueOnce({ status: 'interrupted' });
+      await service.interrupt(7, 'saved-1');
+      expect(receive).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'preview.act.expire',
+          payload: { request_id: interrupted },
+        })
+      );
+      await expect(
+        service.respondDesktopRead(7, { ...answer, requestId: interrupted })
+      ).rejects.toThrow(/unavailable/i);
+      unrelated.flush();
+      expect(other).not.toHaveBeenCalled();
+      subscription.dispose();
+      unrelated.dispose();
+    }
+  );
+
   it('responds to native desktop reads only for the session owner', async () => {
     const stub = stubSupervisor();
     const service = createOriaCoreRuntimeService(stub.port);

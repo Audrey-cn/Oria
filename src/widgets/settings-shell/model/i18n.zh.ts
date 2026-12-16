@@ -393,6 +393,17 @@ export const i18nZh = {
   sshConnections: 'SSH 远程主机管理',
   sshSectionSubtitle: '发现和管理远程主机，测试连接并打开 SSH 终端。',
   sshConnectionsDesc: '连接测试与远程文件访问。',
+  sshUseForBot: '用于 Bot',
+  sshUseForBotPick: '选择 Bot',
+  sshUseForBotLoading: '正在加载 Bot…',
+  sshUseForBotNone: '没有可用的 Bot。',
+  sshUseForBotBinding: '绑定中…',
+  sshUseForBotDone: '终端与文件现已在此主机上运行：',
+  sshUseForBotNeedsTrust: '请先用「测试连接」确认此主机的指纹。',
+  sshUseForBotUnavailable: '终端路由暂不可用。',
+  sshUseForBotFailed: '无法为此 Bot 保存主机。',
+  sshUseForBotRouteFailed: '主机已保存，但终端未能切换到此主机。',
+  sshUseForBotDefaultNote: '这是默认 Bot；跟随默认的 Bot 也会受影响。',
   sshOpenTerminal: '打开 SSH 终端',
   sshCloseTerminal: '关闭 SSH 终端',
   sshTerminalOpening: '正在打开 SSH 终端…',
@@ -404,12 +415,14 @@ export const i18nZh = {
   sshTestFailed: '连接测试失败',
   sshErrorUnreachable: '无法到达主机',
   sshErrorAuthFailed: '认证失败',
-  sshErrorHostKeyChanged: '主机密钥变更',
+  sshHostKeyCheckDisabled: '此主机在你的 SSH 配置中关闭了主机密钥校验（StrictHostKeyChecking no），Oria 沿用该设置，不会校验其指纹。',
+  sshErrorHostKeyUnknown: '主机指纹未确认',
+  sshErrorHostKeyChanged: '主机密钥已变更，已拒绝连接（可能存在中间人攻击）',
   sshErrorTimeout: '连接超时',
   sshErrorUnknown: '未知错误',
   sshEnableTitle: '启用 SSH',
   sshEnableOffNote:
-    'SSH 已关闭。首次连接到新主机时，主机指纹会保存到 ~/.ssh/known_hosts，以便在后续连接时验证。',
+    'SSH 已关闭。首次连接新主机时，Oria 会先显示其指纹，经你确认信任后才会连接；已在 ~/.ssh/known_hosts 中的主机无需再次确认。',
   sshAddConnection: '手动添加',
   sshSavedHosts: '已保存的主机',
   sshDefaultHost: '默认主机',
@@ -601,11 +614,12 @@ export const i18nZh = {
   builtinDescCuaDriver:
     '第三方 Computer Use 运行时，通过 MCP 提供桌面控制、无障碍、窗口管理和轨迹录制；工具目录按实时连接动态发现。',
   builtinDescPlaywright:
-    '自动化浏览器交互——导航、截图、DOM 检查、表单填写和测试，由 browser_* 工具驱动。',
+    '应用自带 browser_* 工具组的开关（内置浏览器面板：导航、截图、DOM 检查、表单填写），由桌面端工具注册表使用；Oria Core 主 Agent 不会直接调用这些工具。',
   builtinDescSuperpowers:
     '内置智能体工作流框架，包含 14 个核心技能：头脑风暴、并行 Agent、TDD、系统化调试等。',
   builtinDescVisualize: '在对话中直接渲染交互式图表、地图、图表、模拟、3D 模型和数据探索器。',
-  builtinDescChrome: '控制用户已有的 Chrome 浏览器——复用已登录的会话、Cookie、扩展和标签页。',
+  builtinDescChrome:
+    '可选，安装前默认关闭。仅在你逐次明确同意后才操作已有的 Chrome；已有连接器覆盖的账号和定时任务中绝不使用。',
   builtinDescBrowser:
     '应用内浏览器控制，用于本地开发页面——导航、检查、点击、打字和截图 localhost/file:// 目标。',
   builtinDescExcalidraw:

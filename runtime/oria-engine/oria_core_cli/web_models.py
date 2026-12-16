@@ -382,6 +382,7 @@ class MCPEnabledToggle(BaseModel):
 
 class MCPCatalogInstall(BaseModel):
     name: str
+    browser_sign_in: bool = Field(default=False, strict=True)
     env: dict[str, str] = {}  # KEY=VALUE for entries declaring required env vars
     enable: bool = True
     profile: Optional[str] = None

@@ -38,13 +38,13 @@ const builtinDescLabels: Record<string, Record<string, string>> = {
     builtinDescCuaDriver:
       'Third-party Computer Use runtime for desktop control, accessibility, window management, and trajectory recording via MCP. The tool catalog is discovered live.',
     builtinDescPlaywright:
-      'Automated browser interactions — navigation, screenshots, DOM inspection, form fills, and testing. Powered by browser_* tools.',
+      "Switch for the app's own browser_* tool group (in-app browser pane: navigation, screenshots, DOM inspection, form fills). Used by the desktop tool registry; the main Oria Core agent does not call these tools directly.",
     builtinDescSuperpowers:
       'A bundled agent workflow framework with 14 core skills: brainstorming, parallel agents, TDD, systematic debugging, and more.',
     builtinDescVisualize:
       'Interactive charts, maps, diagrams, simulations, 3D models, and data explorers rendered directly in conversation.',
     builtinDescChrome:
-      "Control the user's existing Chrome browser — reuse logged-in sessions, cookies, extensions, and tabs.",
+      'Optional, off until installed. Drives your existing Chrome only with explicit per-session consent; never used for accounts covered by a connector or in scheduled jobs.',
     builtinDescBrowser:
       'In-app browser control for local development pages — navigate, inspect, click, type, and screenshot localhost and file:// targets.',
     builtinDescExcalidraw:
@@ -58,11 +58,12 @@ const builtinDescLabels: Record<string, Record<string, string>> = {
     builtinDescCuaDriver:
       '第三方 Computer Use 运行时，通过 MCP 提供桌面控制、无障碍、窗口管理和轨迹录制；工具目录按实时连接动态发现。',
     builtinDescPlaywright:
-      '自动化浏览器交互——导航、截图、DOM 检查、表单填写和测试，由 browser_* 工具驱动。',
+      '应用自带 browser_* 工具组的开关（内置浏览器面板：导航、截图、DOM 检查、表单填写），由桌面端工具注册表使用；Oria Core 主 Agent 不会直接调用这些工具。',
     builtinDescSuperpowers:
       '内置智能体工作流框架，包含 14 个核心技能：头脑风暴、并行 Agent、TDD、系统化调试等。',
     builtinDescVisualize: '在对话中直接渲染交互式图表、地图、图表、模拟、3D 模型和数据探索器。',
-    builtinDescChrome: '控制用户已有的 Chrome 浏览器——复用已登录的会话、Cookie、扩展和标签页。',
+    builtinDescChrome:
+      '可选，安装前默认关闭。仅在你逐次明确同意后才操作已有的 Chrome；已有连接器覆盖的账号和定时任务中绝不使用。',
     builtinDescBrowser:
       '应用内浏览器控制，用于本地开发页面——导航、检查、点击、打字和截图 localhost/file:// 目标。',
     builtinDescExcalidraw:

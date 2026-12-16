@@ -1,3 +1,8 @@
+import {
+  parseBrowserAssistanceAction,
+  type BrowserAssistanceAction,
+} from '../../../../electron/shared/browser-assistance';
+import { isConnectorWebsite } from '../../../../electron/shared/connector-websites';
 import type { OriaCoreProposalReview } from './oriaCoreProposalPreview';
 import type { TerminalReadOptions, TerminalReadResult } from '../../../widgets/terminal';
 import type {
@@ -10,10 +15,16 @@ import type {
 import type { OriaCoreHostEventView } from './types';
 
 export const PREVIEW_READ_TIMEOUT_MS = 10_000;
+const PREVIEW_ACTION_TIMEOUT_MS = 90_000;
+const PREVIEW_ACTION_RETENTION_MS = 180_000;
+const PREVIEW_ACTION_UNAVAILABLE = JSON.stringify({
+  success: false,
+  error: 'Browser assistance unavailable or not completed. Do not retry automatically.',
+});
 const SETTLED_REQUEST_RETENTION_MS = 60_000;
 const MAX_SETTLED_REQUESTS_PER_SESSION = 4_096;
 
-export type OriaCoreDesktopReadKind = 'terminal' | 'preview' | 'window';
+export type OriaCoreDesktopReadKind = 'terminal' | 'preview' | 'previewAct' | 'window';
 
 export interface OriaCoreDesktopReadResponse {
   sessionId: string;
@@ -47,13 +58,21 @@ export interface OriaCoreDesktopSurfacePorts {
     options: PreviewReadOptions,
     isCurrent: () => boolean
   ): Promise<OriaCorePreviewReadResult | BrowserViewReadResult | null>;
+  bindPreviewAction?(
+    sessionId: string,
+    requestId: string,
+    operation: BrowserAssistanceAction
+  ): {
+    isCurrent(): boolean;
+    run(signal: AbortSignal): Promise<string | null>;
+  } | null;
   readWindowBelow(): Promise<WindowBelowResult | WindowBelowUnavailable | null>;
   resolvePreviewTarget(
     sessionId: string,
     target: string
   ): Promise<OriaCoreResolvedPreviewTarget | null>;
   applyReaction(event: OriaCoreHostEventView): void;
-  respond(input: OriaCoreDesktopReadResponse): Promise<void>;
+  respond(input: OriaCoreDesktopReadResponse): Promise<void | boolean>;
   dispatch(action: OriaCoreDesktopWorkspaceAction): void;
   report(error: string): void;
 }
@@ -248,6 +267,7 @@ function validReaction(payload: Record<string, unknown>): boolean {
 function requestKind(type: string): OriaCoreDesktopReadKind | null {
   if (type === 'terminal.read.request' || type === 'terminal.read.expire') return 'terminal';
   if (type === 'preview.read.request' || type === 'preview.read.expire') return 'preview';
+  if (type === 'preview.act.request' || type === 'preview.act.expire') return 'previewAct';
   if (type === 'window.read.request' || type === 'window.read.expire') return 'window';
   return null;
 }
@@ -261,13 +281,46 @@ export class OriaCoreDesktopSurfaceController {
   private readonly releasedSessions = new Set<string>();
   private readonly previewIntents = new Map<string, PreviewIntent>();
   private readonly requests = new Map<string, SessionRequests>();
+  private assistance?: { pending: PendingRequest; isCurrent(): boolean };
+  // The native page grant may survive the gateway request that established it.
+  private draft?: {
+    sessionId: string;
+    requestId: string;
+    abort: AbortController;
+    isCurrent(): boolean;
+  };
 
   constructor(private readonly ports: OriaCoreDesktopSurfacePorts) {}
 
   async handle(event: OriaCoreHostEventView): Promise<void> {
     if (this.disposed) return;
     const sessionId = nonEmptyString(event.session_id);
-    if (!sessionId || this.releasedSessions.has(sessionId)) return;
+    if (sessionId && this.releasedSessions.has(sessionId)) return;
+    const complete = ['message.complete', 'turn.complete', 'turn.completed'].includes(event.type);
+    const completion = complete ? record(event.payload) : null;
+    const status = completion?.status ?? completion?.stop_reason ?? completion?.stopReason;
+    const failed =
+      event.transportFailure ||
+      event.type === 'host.runtime-exit' ||
+      (sessionId &&
+        ([
+          'session.end',
+          'session.error',
+          'turn.interrupted',
+          'turn.failed',
+          'turn.error',
+          'error',
+        ].includes(event.type) ||
+          (typeof status === 'string' &&
+            ['interrupted', 'cancelled', 'aborted', 'error', 'failed'].includes(status))));
+    if (failed || complete) {
+      const pending = this.assistance?.pending;
+      if (pending && (pending.sessionId === sessionId || (!sessionId && failed)))
+        this.expire(pending.sessionId, pending.requestId, 'previewAct');
+      if (failed && (!sessionId || this.draft?.sessionId === sessionId)) this.cancelDraft();
+      return;
+    }
+    if (!sessionId) return;
 
     const kind = requestKind(event.type);
     if (kind) {
@@ -275,9 +328,25 @@ export class OriaCoreDesktopSurfaceController {
       if (!payload) return;
       const requestId = nonEmptyString(payload.request_id);
       if (!requestId) return;
+      if (
+        kind === 'previewAct' &&
+        (requestId !== payload.request_id ||
+          requestId.length > 256 ||
+          sessionId !== event.session_id)
+      )
+        return;
       if (event.type.endsWith('.expire')) {
         if (!hasOnlyKeys(payload, ['request_id'])) return;
         this.expire(sessionId, requestId, kind);
+        return;
+      }
+      if (kind === 'previewAct') {
+        const { request_id: _id, ...operation } = payload;
+        await this.handlePreviewAction(
+          sessionId,
+          requestId,
+          parseBrowserAssistanceAction(operation)
+        );
         return;
       }
       const options = readOptions(payload, kind === 'window');
@@ -319,7 +388,7 @@ export class OriaCoreDesktopSurfaceController {
         browserNavigationUrl(result) ??
         browserNavigationUrl(args) ??
         browserCodeNavigationUrl(argsFields?.code);
-      if (url) {
+      if (url && !this.requiresWebsiteClick(sessionId, url)) {
         await this.resolvePreview(sessionId, url, {
           focus: this.ports.activeSessionId() === sessionId,
           origin: 'tab-nav',
@@ -333,6 +402,12 @@ export class OriaCoreDesktopSurfaceController {
       if (!hasOnlyKeys(payload, ['url', 'label'])) return;
       const target = nonEmptyString(payload.url);
       if (!target || ('label' in payload && typeof payload.label !== 'string')) return;
+      if (this.requiresWebsiteClick(sessionId, target)) {
+        this.safeReport(
+          `Oria Core desktop surface (${sessionId}): Open this website from its connector card or click the link yourself.`
+        );
+        return;
+      }
       const label = typeof payload.label === 'string' ? payload.label.trim() : '';
       await this.resolvePreview(sessionId, target, {
         focus: this.ports.activeSessionId() === sessionId,
@@ -393,6 +468,15 @@ export class OriaCoreDesktopSurfaceController {
     }
   }
 
+  // Only host events pass here. Explicit user actions (card, settings, manual
+  // links) use openPreview directly. A refused navigation must not let the
+  // next read silently return the previous tab.
+  private requiresWebsiteClick(sessionId: string, target: string): boolean {
+    if (!isConnectorWebsite(target)) return false;
+    this.replacePreviewIntent(sessionId, { ready: Promise.resolve(false) });
+    return true;
+  }
+
   async openPreview(
     sessionId: string,
     target: string,
@@ -437,6 +521,7 @@ export class OriaCoreDesktopSurfaceController {
     const validSessionId = nonEmptyString(sessionId);
     if (!validSessionId) return;
     this.releasedSessions.add(validSessionId);
+    if (this.draft?.sessionId === validSessionId) this.cancelDraft();
     const requests = this.requests.get(validSessionId);
     if (requests) {
       for (const pending of requests.pending.values()) pending.cancel();
@@ -449,6 +534,7 @@ export class OriaCoreDesktopSurfaceController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelDraft();
     for (const requests of this.requests.values()) {
       for (const pending of requests.pending.values()) pending.cancel();
     }
@@ -472,7 +558,8 @@ export class OriaCoreDesktopSurfaceController {
   private begin(
     sessionId: string,
     requestId: string,
-    kind: OriaCoreDesktopReadKind
+    kind: OriaCoreDesktopReadKind,
+    abort?: AbortController
   ): PendingRequest | null {
     if (this.disposed || this.releasedSessions.has(sessionId)) return null;
     const ledger = this.ledger(sessionId);
@@ -483,7 +570,10 @@ export class OriaCoreDesktopSurfaceController {
     }
     let cancel!: () => void;
     const cancelled = new Promise<void>((resolve) => {
-      cancel = resolve;
+      cancel = () => {
+        abort?.abort();
+        resolve();
+      };
     });
     const pending = { kind, key, requestId, sessionId, cancelled, cancel };
     ledger.pending.set(key, pending);
@@ -491,6 +581,12 @@ export class OriaCoreDesktopSurfaceController {
   }
 
   private expire(sessionId: string, requestId: string, kind: OriaCoreDesktopReadKind): void {
+    if (
+      kind === 'previewAct' &&
+      this.draft?.sessionId === sessionId &&
+      this.draft.requestId === requestId
+    )
+      this.cancelDraft();
     const ledger = this.ledger(sessionId);
     const key = requestKey(kind, requestId);
     const pending = ledger.pending.get(key);
@@ -506,31 +602,37 @@ export class OriaCoreDesktopSurfaceController {
     return this.requests.get(pending.sessionId)?.pending.get(pending.key) === pending;
   }
 
-  private async finish(pending: PendingRequest, text: string): Promise<void> {
-    if (!this.isCurrent(pending)) return;
+  private async finish(pending: PendingRequest, text: string): Promise<boolean> {
+    if (!this.isCurrent(pending)) return false;
     const ledger = this.requests.get(pending.sessionId);
-    if (!ledger) return;
+    if (!ledger) return false;
     ledger.pending.delete(pending.key);
     this.rememberSettled(ledger, 'answered', pending.key);
     try {
-      await this.ports.respond({
+      const delivered = await this.ports.respond({
         sessionId: pending.sessionId,
         kind: pending.kind,
         requestId: pending.requestId,
         text,
       });
+      return delivered !== false;
     } catch {
       this.safeReport(
         `Oria Core desktop surface (${pending.sessionId}): ${pending.kind} response could not be delivered.`
       );
+      return false;
     }
   }
 
   private pruneSettled(ledger: SessionRequests): void {
-    const cutoff = Date.now() - SETTLED_REQUEST_RETENTION_MS;
+    const now = Date.now();
+    const cutoff = now - SETTLED_REQUEST_RETENTION_MS;
     for (const settled of [ledger.answered, ledger.expired]) {
       for (const [key, timestamp] of settled) {
         if (timestamp > cutoff) break;
+        // Keep one-shot operations deduplicated for the full native consent window.
+        if (key.startsWith('previewAct\u0000') && timestamp > now - PREVIEW_ACTION_RETENTION_MS)
+          continue;
         settled.delete(key);
       }
     }
@@ -630,6 +732,80 @@ export class OriaCoreDesktopSurfaceController {
     await this.finish(pending, result === FAILED || result === null ? '' : JSON.stringify(result));
   }
 
+  /** Invalidate immediately, even when the same tab is selected again before the IPC settles. */
+  revalidatePreviewAction(): void {
+    const active = this.assistance;
+    if (active && !active.isCurrent()) active.pending.cancel();
+    if (this.draft && !this.draft.isCurrent()) this.cancelDraft();
+  }
+
+  cancelPreviewAction(): void {
+    this.assistance?.pending.cancel();
+    this.cancelDraft();
+  }
+
+  private cancelDraft(): void {
+    const draft = this.draft;
+    this.draft = undefined;
+    draft?.abort.abort();
+  }
+
+  private async handlePreviewAction(
+    sessionId: string,
+    requestId: string,
+    operation: BrowserAssistanceAction | null
+  ): Promise<void> {
+    const abort = new AbortController();
+    const pending = this.begin(sessionId, requestId, 'previewAct', abort);
+    if (!pending) return;
+    const intent = this.previewIntents.get(sessionId);
+    let text = PREVIEW_ACTION_UNAVAILABLE;
+    try {
+      // Snapshot the selected tab synchronously. Never follow a pending preview.open
+      // or wait for a view to mount, and allow only one consent dialog at a time.
+      const binding =
+        operation &&
+        !this.assistance &&
+        !intent?.ready &&
+        this.ports.activeSessionId() === sessionId
+          ? this.ports.bindPreviewAction?.(sessionId, requestId, operation)
+          : null;
+      if (binding) {
+        const isBound = () =>
+          this.ports.activeSessionId() === sessionId &&
+          this.previewIntents.get(sessionId) === intent &&
+          binding.isCurrent();
+        const isCurrent = () => !abort.signal.aborted && this.isCurrent(pending) && isBound();
+        this.assistance = { pending, isCurrent };
+        const result = await this.awaitRead(
+          pending,
+          () => (isCurrent() ? binding.run(abort.signal) : null),
+          PREVIEW_ACTION_TIMEOUT_MS
+        );
+        if (typeof result === 'string' && result && isCurrent()) {
+          const answer = record(JSON.parse(result));
+          if (answer?.success === true) {
+            // Read-only and a granted page with no eligible fields both return [].
+            // Main ignores cancellation unless this exact request owns a grant.
+            this.draft =
+              operation?.action === 'submit_form'
+                ? undefined
+                : { sessionId, requestId, abort, isCurrent: isBound };
+          }
+          text = result;
+        } else {
+          abort.abort();
+        }
+      }
+    } catch {
+      abort.abort();
+    } finally {
+      if (this.assistance?.pending === pending) this.assistance = undefined;
+    }
+    const delivered = await this.finish(pending, text);
+    if (!delivered && this.draft?.abort === abort) this.cancelDraft();
+  }
+
   private async resolvePreview(
     sessionId: string,
     target: string,
@@ -685,6 +861,7 @@ export class OriaCoreDesktopSurfaceController {
   private replacePreviewIntent(sessionId: string, intent: PreviewIntent): void {
     this.previewIntents.get(sessionId)?.settle?.(false);
     this.previewIntents.set(sessionId, intent);
+    this.revalidatePreviewAction();
   }
 
   private safeReport(message: string): void {

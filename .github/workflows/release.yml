@@ -42,7 +42,13 @@ jobs:
           fi
       - run: npm run oria-core:python:prepare:arm64
       - run: npm run oria-core:python:prepare:x64
-      - run: npm run build
+      - name: Build desktop and verify optional account sign-in
+        env:
+          ORIA_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
+          ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
+        run: npm run build:release
       - run: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
       - run: npm run verify:package-runtime
       - run: node tools/verify-package-runtime.mjs --executable release/mac/Oria.app/Contents/MacOS/Oria --resources release/mac/Oria.app/Contents/Resources
@@ -72,7 +78,13 @@ jobs:
           enable-cache: true
       - run: npm run oria-core:source:verify
       - run: npm run oria-core:python:prepare:win-x64
-      - run: npm run build
+      - name: Build desktop and verify optional account sign-in
+        env:
+          ORIA_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
+          ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
+        run: npm run build:release
       - run: npx electron-builder --win nsis --x64 --config.npmRebuild=false --publish never
       - run: npm run verify:package-runtime
       - run: node tools/verify-release-assets.mjs windows
@@ -99,7 +111,13 @@ jobs:
           enable-cache: true
       - run: npm run oria-core:source:verify
       - run: npm run oria-core:python:prepare:linux-x64
-      - run: npm run build
+      - name: Build desktop and verify optional account sign-in
+        env:
+          ORIA_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_ID }}
+          ORIA_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.ORIA_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
+          ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
+        run: npm run build:release
       - run: npx electron-builder --linux AppImage --x64 --publish never
       - name: Check the sandboxed desktop launcher inside the AppImage
         shell: bash

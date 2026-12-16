@@ -15,12 +15,13 @@ _prompt_lock = threading.Lock()
 PROMPT_REQUEST_EVENTS = {
     "clarify": "clarify.request", "sudo": "sudo.request", "secret": "secret.request",
     "terminal.read": "terminal.read.request", "preview.read": "preview.read.request",
-    "window.read": "window.read.request",
+    "window.read": "window.read.request", "preview.act": "preview.act.request",
 }
 PROMPT_EXPIRE_EVENTS = {
     "clarify.request": "clarify.expire", "sudo.request": "sudo.expire",
     "secret.request": "secret.expire", "terminal.read.request": "terminal.read.expire",
     "preview.read.request": "preview.read.expire", "window.read.request": "window.read.expire",
+    "preview.act.request": "preview.act.expire",
 }
 
 
@@ -83,7 +84,7 @@ def _block(
     timeout: float | None = 300,
     batch_qids: list[str] | None = None,
 ) -> str:
-    rid = uuid.uuid4().hex[:8]
+    rid = uuid.uuid4().hex if event == "preview.act.request" else uuid.uuid4().hex[:8]
     ev = threading.Event()
     with _prompt_lock:
         _pending[rid] = (sid, ev)
@@ -99,11 +100,12 @@ def _block(
     answer_present = False
     batch_answers: dict | None = None
     try:
-        _emit(event, sid, payload)
+        delivered = _emit(event, sid, payload)
         # Natural Event semantics: None → wait forever (clarify configured with
         # clarify_timeout <= 0, released only by a real answer or
         # session.interrupt), 0 → return immediately, > 0 → bounded wait.
-        answered = ev.wait(timeout)
+        if delivered is not False or event != "preview.act.request":
+            answered = ev.wait(timeout)
     finally:
         with _prompt_lock:
             _pending.pop(rid, None)
@@ -139,13 +141,16 @@ def _block(
     # slow renderer (or a reconnect that dropped tool.complete) can still answer
     # afterward. Without this the late `*.respond` would hit the generic 4009
     # "no pending request" error and clients would surface a raw JSON-RPC string.
-    if not answered and not answer_present and event in {
+    if event == "preview.act.request" and not answer:
+        # Stop releases the waiter with an empty answer. Withdraw the native
+        # approval in that case as well as on timeout or a dropped connection.
+        _emit(PROMPT_EXPIRE_EVENTS[event], sid, {"request_id": rid})
+    elif not answered and not answer_present and event in {
         "secret.request",
         "sudo.request",
         "clarify.request",
         "terminal.read.request",
         "preview.read.request",
-        "preview.act.request",
         "window.read.request",
         "mcp.setup.request",
         "tour.request",
@@ -191,6 +196,8 @@ def _respond(rid, params, key, *, allow_expired=False, prompt_event=None):
                 return _ok(rid, {"status": "expired"})
             return _err(rid, 4009, f"no pending {key} request")
         owner_sid, ev = entry
+        if prompt_event == "preview.act.request" and ev.is_set():
+            return _ok(rid, {"status": "expired"})
         if _oria_stdio_vault and prompt_event == "secret.request" and ev.is_set():
             return _ok(rid, {"status": "expired"})
         if prompt_event and _pending_prompt_payloads.get(r, ("", {}))[0] != prompt_event:
@@ -220,6 +227,23 @@ def _respond(rid, params, key, *, allow_expired=False, prompt_event=None):
 def _uses_newcc_prompt_events(sid):
     session = _sessions.get(sid) or {}
     return bool(_managed_worktree_secret or session.get("_newcc_legacy_prompt_events") or session.get("workspace_kind") is not None)
+
+
+def _preview_action_request(sid, payload):
+    """Oria's legacy desktop waits for explicit approval, never the automatic probe ladder."""
+    from gateway.session_context import get_session_env
+    from tools.desktop_ui import is_oria_desktop_host
+    if not is_oria_desktop_host():
+        return _newcc_upstream_preview_action_request(sid, payload)
+    from tools.preview_tool import ASSISTED_TIMEOUT_S, valid_assisted_action
+    session = _sessions.get(sid)
+    if (not session or not session.get("_oria_interactive_preview") or not session.get("running")
+            or session.get("_closing") or session.get("_turn_cancel_requested")
+            or _session_source(session) != "desktop" or get_session_env("ORIA_CORE_UI_SESSION_ID") != sid
+            or not valid_assisted_action(payload)
+            or (session.get("transport") is not _stdio_transport and not session.get("_compute_host_child_turn"))):
+        return ""
+    return _block("preview.act.request", sid, dict(payload), timeout=ASSISTED_TIMEOUT_S)
 
 
 def _ask(method, sid, params, timeout=300):

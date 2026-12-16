@@ -239,6 +239,7 @@ export default async function afterPack(context) {
       .filter,
     manifest,
     bytecode: { target, pythonVersion },
+    bundleWhatsApp: process.env.ORIA_BUNDLE_WHATSAPP_BRIDGE === '1',
     // Validate and regenerate the pinned Python tree before changing it.
     beforeSeal: () => stagePackagedPython(runtimeRoot, target, pythonVersion, compactMessagingSdks),
   });

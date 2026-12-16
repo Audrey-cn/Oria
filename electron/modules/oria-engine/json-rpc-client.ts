@@ -163,6 +163,7 @@ export class OriaCoreJsonRpcClient {
         typeof entry.method !== 'string' ||
         entry.method.startsWith('oria.vault.') ||
         entry.method === 'oria.queue.context' ||
+        entry.method === 'preview.act' ||
         entry.params?.session_id !== sessionId
       )
         continue;

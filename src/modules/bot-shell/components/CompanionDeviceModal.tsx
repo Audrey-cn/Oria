@@ -23,6 +23,7 @@ import {
 import type { useCompanionScreen } from '../hooks/useCompanionScreen';
 import { vncLockoutHint } from '../hooks/useDesktopConnection';
 import { FeatureFirstUseHint } from '../../../shared/ui/FeatureFirstUseHint';
+import { SshHostKeyPrompt, type SshHostKeyPromptInfo } from '../../../shared/ui/SshHostKeyPrompt';
 import { BotGlassModal } from './BotGlassModal';
 
 type Environment = ReturnType<typeof useBotEnvironment>;
@@ -197,6 +198,10 @@ function localizedScreenError(message: string | undefined, zh: boolean) {
       'SSH 认证失败，请检查 SSH 用户名、密钥文件和认证代理。',
     'SSH host key verification failed. Verify the companion host key with your SSH client.':
       'SSH 主机密钥验证失败，请通过 SSH 客户端核实副主机的主机密钥。',
+    'SSH host key changed. The connection was refused because the companion host may have been replaced or intercepted. Verify the host key with your SSH client.':
+      '主机密钥已变更，已拒绝连接：副主机可能被替换或遭拦截。请通过 SSH 客户端核实主机密钥。',
+    'SSH host key is not trusted yet. Confirm its fingerprint in Settings → Workspace & Development → SSH remote host management, then retry.':
+      '主机指纹未确认。请在 设置 → 工作区与开发 → SSH 远程主机管理 中确认指纹后重试。',
     'SSH could not bind the local tunnel port. Reconnect to select another port.':
       'SSH 无法绑定本地隧道端口，请重新连接以选择其他端口。',
     'Tailscale SSH requires a browser approval check. Switch the Tailscale ACL to accept, or connect via sshd on port 8022.':
@@ -454,8 +459,86 @@ export function CompanionDeviceModal({
     env.clearFeedback();
     setDraft((old) => ({ ...old, [field]: value }));
   };
-  async function save(input: BotSshConfigInput, transientPassword: string, keepOpen = false) {
-    if (await env.save(input, routing)) onSaved(input, transientPassword, keepOpen);
+  const [hostKeyGate, setHostKeyGate] = useState<{
+    input: BotSshConfigInput;
+    password: string;
+    keepOpen: boolean;
+    hostKey: SshHostKeyPromptInfo;
+  } | null>(null);
+  const [hostKeyChanged, setHostKeyChanged] = useState<string | null>(null);
+  const [trustingKey, setTrustingKey] = useState(false);
+  const [trustFailed, setTrustFailed] = useState(false);
+  /** False when the host's key is unknown: the fingerprint prompt then blocks the bind. */
+  async function hostKeyAllowsBinding(
+    input: BotSshConfigInput,
+    transientPassword: string,
+    keepOpen: boolean
+  ) {
+    const probe = window.electronAPI?.ssh?.test;
+    if (!probe || !input.sshHost) return true;
+    try {
+      const result = await probe({
+        name: input.sshHost,
+        host: input.sshHost,
+        port: input.sshPort,
+        username: input.sshUser,
+        authMethod: 'agent',
+      });
+      if (!result.ok && result.errorClass === 'host-key-unknown' && result.hostKey) {
+        setTrustFailed(false);
+        setHostKeyChanged(null);
+        setHostKeyGate({
+          input,
+          password: transientPassword,
+          keepOpen,
+          hostKey: result.hostKey,
+        });
+        return false;
+      }
+      if (!result.ok && result.errorClass === 'host-key-changed') {
+        setHostKeyChanged(input.sshHost);
+        return false;
+      }
+    } catch {
+      // Other probe failures (auth, reachability) are reported by the connect flow itself.
+    }
+    return true;
+  }
+  function save(input: BotSshConfigInput, transientPassword: string, keepOpen = false) {
+    const commit = async () => {
+      if (await env.save(input, routing)) onSaved(input, transientPassword, keepOpen);
+    };
+    // No probe available (older shell, SSH disabled in tests): bind exactly as before, with no
+    // extra await between the click and env.save.
+    if (!window.electronAPI?.ssh?.test || !input.sshHost) return commit();
+    return hostKeyAllowsBinding(input, transientPassword, keepOpen).then((allowed) =>
+      allowed ? commit() : undefined
+    );
+  }
+  async function trustGate() {
+    const trust = window.electronAPI?.ssh?.trustHostKey;
+    if (!hostKeyGate || !trust) return;
+    setTrustingKey(true);
+    setTrustFailed(false);
+    try {
+      const { hostKey, input, password: gatedPassword, keepOpen } = hostKeyGate;
+      const outcome = await trust({
+        host: hostKey.host,
+        port: hostKey.port,
+        hostKeyAlias: hostKey.hostKeyAlias,
+        fingerprints: hostKey.keys.map((key) => key.fingerprint),
+      });
+      if (!outcome.ok) {
+        setTrustFailed(true);
+        return;
+      }
+      setHostKeyGate(null);
+      if (await env.save(input, routing)) onSaved(input, gatedPassword, keepOpen);
+    } catch {
+      setTrustFailed(true);
+    } finally {
+      setTrustingKey(false);
+    }
   }
   const occupied = !!sshHost;
   function bind(choice: HostChoice) {
@@ -577,6 +660,26 @@ export function CompanionDeviceModal({
   return (
     <BotGlassModal title={title} onClose={onClose} busy={env.saving} className="bot-env-modal">
       <FeatureFirstUseHint featureId="remote-ssh" language={zh ? 'zh' : 'en'} />
+      {hostKeyChanged && (
+        <p
+          role="alert"
+          className="mt-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
+        >
+          {zh
+            ? `${hostKeyChanged} 的主机密钥与已记录的不一致，主机可能被替换或遭拦截，已拒绝绑定。请通过可信渠道核实后再处理。`
+            : `The host key of ${hostKeyChanged} differs from the recorded one. It may have been replaced or intercepted, so binding was refused. Verify it through a trusted channel first.`}
+        </p>
+      )}
+      {hostKeyGate && (
+        <SshHostKeyPrompt
+          zh={zh}
+          hostKey={hostKeyGate.hostKey}
+          busy={trustingKey}
+          failed={trustFailed}
+          onTrust={() => void trustGate()}
+          onCancel={() => setHostKeyGate(null)}
+        />
+      )}
       {showingSignIn && (
         <ScreenSignIn
           challenge={challenge}

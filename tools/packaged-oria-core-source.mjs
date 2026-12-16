@@ -59,6 +59,7 @@ export async function sealPackagedOriaCoreSource({
   filters,
   manifest,
   bytecode,
+  bundleWhatsApp = false,
   beforeSeal,
 }) {
   const packagedRoot = path.join(runtimeRoot, 'core');
@@ -80,6 +81,13 @@ export async function sealPackagedOriaCoreSource({
       runtimeRoot,
       filters: ['**/*'],
     });
+  }
+  if (bundleWhatsApp) {
+    const { stageWhatsAppBridge } = await import('./stage-whatsapp-bridge.mjs');
+    await stageWhatsAppBridge(packagedRoot);
+  }
+  const sealedPayload = Boolean(bytecode || bundleWhatsApp);
+  if (sealedPayload) {
     actual = await listPackagedSource(packagedRoot, ['**/*'], { rejectSymlinks: true });
   }
   await beforeSeal?.();
@@ -87,9 +95,9 @@ export async function sealPackagedOriaCoreSource({
     path.join(runtimeRoot, 'source-artifact.json'),
     JSON.stringify(
       {
-        schemaVersion: bytecode ? 2 : 1,
+        schemaVersion: sealedPayload ? 2 : 1,
         runtimeSourceSha256: manifest.oriaCore.runtimeSourceSha256,
-        treeSha256: bytecode
+        treeSha256: sealedPayload
           ? await computePackagedSourceDigest(packagedRoot, actual)
           : expectedDigest,
         fileCount: actual.length,

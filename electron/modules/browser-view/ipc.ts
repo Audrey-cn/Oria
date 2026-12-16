@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { validateExternalNavigationUrl } from '../../shared/url-safety';
+import { parseBrowserAssistanceAction } from '../../shared/browser-assistance';
 import { browserViewService } from './service';
 
 const scopeId = z.string().min(1).max(256);
@@ -32,9 +33,23 @@ const boundsRequest = z
       .optional(),
   })
   .strict();
+const assistanceTarget = z
+  .object({
+    scopeId,
+    sessionId: z.string().min(1).max(256),
+    requestId: z.string().min(1).max(256),
+  })
+  .strict();
+const assistanceRequest = assistanceTarget
+  .extend({
+    expectedUrl: z.string().min(1).max(16_384),
+    operation: z.unknown(),
+  })
+  .strict();
 const readRequest = z
   .object({
     scopeId,
+    manualCopy: z.literal(true).optional(),
     start: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     count: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   })
@@ -280,10 +295,32 @@ export function registerBrowserViewIpc(): void {
     }
   });
 
+  ipcMain.handle('browser-view:assist', async (event, input: unknown) => {
+    try {
+      const request = parse(assistanceRequest, input);
+      const operation = parseBrowserAssistanceAction(request.operation);
+      if (!operation) return { ok: false };
+      const value = await browserViewService.assist(event.sender, { ...request, operation });
+      return { ok: true, value };
+    } catch {
+      return { ok: false };
+    }
+  });
+
+  ipcMain.handle('browser-view:cancel-assist', (event, input: unknown) => {
+    try {
+      browserViewService.cancelAssist(event.sender, parse(assistanceTarget, input));
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('browser-view:read', async (event, input: unknown) => {
     try {
       const request = parse(readRequest, input);
       const value = await browserViewService.read(event.sender, request.scopeId, {
+        ...(request.manualCopy ? { manualCopy: true } : {}),
         ...(request.start !== undefined ? { start: request.start } : {}),
         ...(request.count !== undefined ? { count: request.count } : {}),
       });

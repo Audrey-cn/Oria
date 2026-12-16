@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { Plug, Terminal, Trash2, Pencil, Unplug, Network } from 'lucide-react';
 import { Select, SettingsCard, SettingsSection, Toggle } from '../../../shared/ui';
+import { SshHostKeyPrompt, type SshHostKeyPromptInfo } from '../../../shared/ui/SshHostKeyPrompt';
 import type { SshConnection, SshErrorClass, SshFormState } from '../model';
 import { SshLatencyBadge, type SshReconnectPhase } from './SshLatencyBadge';
 
@@ -65,7 +66,17 @@ interface SshConnectionSectionProps {
   setForm: Dispatch<SetStateAction<SshFormState>>;
   isActioning: boolean;
   isTesting: boolean;
-  testResult: { ok: true } | { ok: false; errorClass: string; message: string } | null;
+  testResult:
+    | { ok: true; hostKeyWarning?: boolean }
+    | { ok: false; errorClass: string; message: string }
+    | null;
+  /** Fingerprint waiting for an explicit trust decision (form test when `id` is null). */
+  pendingHostKey?: { id: string | null; hostKey: SshHostKeyPromptInfo } | null;
+  isTrusting?: boolean;
+  trustFailed?: boolean;
+  trustHostKey?: () => Promise<void>;
+  reviewHostKey?: (conn: SshConnection) => Promise<void>;
+  dismissHostKey?: () => void;
   setError: Dispatch<SetStateAction<string>>;
   openForm: (conn?: SshConnection) => void;
   save: () => Promise<void>;
@@ -78,6 +89,7 @@ interface SshConnectionSectionProps {
 const ERROR_CLASS_LABEL_KEYS: Record<SshErrorClass, string> = {
   unreachable: 'sshErrorUnreachable',
   'auth-failed': 'sshErrorAuthFailed',
+  'host-key-unknown': 'sshErrorHostKeyUnknown',
   'host-key-changed': 'sshErrorHostKeyChanged',
   timeout: 'sshErrorTimeout',
   'workspace-unavailable': 'sshErrorWorkspaceUnavailable',
@@ -416,6 +428,12 @@ export function SshConnectionSection({
   isActioning,
   isTesting,
   testResult,
+  pendingHostKey = null,
+  isTrusting = false,
+  trustFailed = false,
+  trustHostKey,
+  reviewHostKey,
+  dismissHostKey,
   setError,
   openForm,
   save,
@@ -624,7 +642,22 @@ export function SshConnectionSection({
                   {testResult.ok
                     ? t.sshTestOk
                     : `${t.sshTestFailed}: ${probeMessage(testResult.errorClass, form.authMethod === 'password')}`}
+                  {testResult.ok && testResult.hostKeyWarning && (
+                    <p data-ssh-host-key-warning className="mt-1 text-warning">
+                      {t.sshHostKeyCheckDisabled}
+                    </p>
+                  )}
                 </div>
+              )}
+              {pendingHostKey?.id === null && trustHostKey && dismissHostKey && (
+                <SshHostKeyPrompt
+                  zh={language === 'zh'}
+                  hostKey={pendingHostKey.hostKey}
+                  busy={isTrusting}
+                  failed={trustFailed}
+                  onTrust={() => void trustHostKey()}
+                  onCancel={dismissHostKey}
+                />
               )}
             </SettingsCard>
           )}
@@ -679,6 +712,29 @@ export function SshConnectionSection({
                       <div className="mt-1 text-[11px] text-danger">
                         {probeMessage(conn.errorClass, conn.authMethod === 'password')}
                       </div>
+                    )}
+                    {conn.errorClass === 'host-key-unknown' &&
+                      reviewHostKey &&
+                      pendingHostKey?.id !== conn.id && (
+                        <button
+                          type="button"
+                          data-ssh-review-host-key
+                          onClick={() => void reviewHostKey(conn)}
+                          disabled={isActioning}
+                          className="mt-2 flex h-8 items-center rounded-md border border-border px-2.5 text-xs text-text-300 hover:bg-control-hover disabled:opacity-50"
+                        >
+                          {language === 'zh' ? '查看并确认主机指纹' : 'Review host fingerprint'}
+                        </button>
+                      )}
+                    {pendingHostKey?.id === conn.id && trustHostKey && dismissHostKey && (
+                      <SshHostKeyPrompt
+                        zh={language === 'zh'}
+                        hostKey={pendingHostKey.hostKey}
+                        busy={isTrusting}
+                        failed={trustFailed}
+                        onTrust={() => void trustHostKey()}
+                        onCancel={dismissHostKey}
+                      />
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">

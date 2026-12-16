@@ -28,6 +28,15 @@ def _(rid, params: dict) -> dict:
     return _respond(rid, params, "text", allow_expired=True, prompt_event="preview.read.request")
 
 
+@method("preview.act.respond")
+def _(rid, params: dict) -> dict:
+    if not isinstance(params.get("request_id"), str) or not isinstance(params.get("text"), str):
+        return _err(rid, 4000, "preview.act.respond requires a request_id and JSON text")
+    if current_transport() is not _stdio_transport:
+        return _ok(rid, {"status": "expired"})
+    return _respond(rid, params, "text", allow_expired=True, prompt_event="preview.act.request")
+
+
 @method("window.read.respond")
 def _(rid, params: dict) -> dict:
     # `text` is a JSON string describing the OS window underneath the Hermes

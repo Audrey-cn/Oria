@@ -2095,6 +2095,24 @@
       }
     },
     {
+      "name": "messaging.onboarding",
+      "summary": "",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/MessagingOnboardingParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/MessagingOnboardingResult"
+        }
+      }
+    },
+    {
       "name": "messaging.pairing.approve",
       "summary": "",
       "params": [
@@ -3117,6 +3135,24 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/PluginsManageResult"
+        }
+      }
+    },
+    {
+      "name": "preview.act.respond",
+      "summary": "",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/NewccPreviewActRespondParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NewccPreviewActRespondResult"
         }
       }
     },
@@ -26141,6 +26177,119 @@
         "title": "MessageStartPayload",
         "type": "object"
       },
+      "MessagingOnboardingParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "telegram",
+              "weixin",
+              "whatsapp",
+              "feishu",
+              "dingtalk",
+              "wecom",
+              "qqbot"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "start",
+              "status",
+              "apply",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "platform",
+          "key",
+          "action"
+        ],
+        "title": "MessagingOnboardingParams",
+        "type": "object"
+      },
+      "MessagingOnboardingResult": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "telegram",
+              "weixin",
+              "whatsapp",
+              "feishu",
+              "dingtalk",
+              "wecom",
+              "qqbot"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "starting",
+              "waiting",
+              "scanned",
+              "ready",
+              "saved",
+              "failed",
+              "bridge_missing",
+              "expired",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          },
+          "identity": {
+            "default": "",
+            "title": "Identity",
+            "type": "string"
+          },
+          "remaining_ms": {
+            "default": 0,
+            "title": "Remaining Ms",
+            "type": "integer"
+          },
+          "generation": {
+            "default": "",
+            "title": "Generation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "platform",
+          "key",
+          "status"
+        ],
+        "title": "MessagingOnboardingResult",
+        "type": "object"
+      },
       "MoaAggregatingPayload": {
         "additionalProperties": false,
         "properties": {
@@ -32137,6 +32286,91 @@
           }
         },
         "title": "NewccNewccProfilesSoulSetResult",
+        "type": "object"
+      },
+      "NewccPreviewActRequestPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "inspect_page",
+              "fill_draft",
+              "submit_form"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ref"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "required": [
+          "request_id",
+          "action"
+        ],
+        "title": "NewccPreviewActRequestPayload",
+        "type": "object"
+      },
+      "NewccPreviewActRespondParams": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "text"
+        ],
+        "title": "NewccPreviewActRespondParams",
+        "type": "object"
+      },
+      "NewccPreviewActRespondResult": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "ok",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "NewccPreviewActRespondResult",
         "type": "object"
       },
       "NewccPreviewReadExpirePayload": {
@@ -61632,6 +61866,30 @@
           "name": "payload",
           "schema": {
             "$ref": "#/components/schemas/ChangeSignalPayload"
+          }
+        }
+      ]
+    },
+    {
+      "name": "preview.act.expire",
+      "summary": "",
+      "params": [
+        {
+          "name": "payload",
+          "schema": {
+            "$ref": "#/components/schemas/NewccPreviewReadExpirePayload"
+          }
+        }
+      ]
+    },
+    {
+      "name": "preview.act.request",
+      "summary": "",
+      "params": [
+        {
+          "name": "payload",
+          "schema": {
+            "$ref": "#/components/schemas/NewccPreviewActRequestPayload"
           }
         }
       ]

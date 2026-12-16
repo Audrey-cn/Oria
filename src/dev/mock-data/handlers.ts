@@ -2974,6 +2974,7 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
       },
       connect: async (id) => setMockSshStatus(id, 'connected'),
       disconnect: async (id) => setMockSshStatus(id, 'disconnected'),
+      trustHostKey: async () => ({ ok: true as const }),
       onStatusChanged: (listener) => makeUnsubscribe(sshStatusListeners, listener),
       listWorkspace: sshDesktopOnly,
       listRemoteDirectory: sshDesktopOnly,
@@ -4029,6 +4030,8 @@ export function createMockApi(state: BrowserRuntimeState): MockElectronApi {
         return { ok: true, state: publish(scopeId, preview) };
       };
       return {
+        assist: async () => ({ ok: false }),
+        cancelAssist: async () => ({ ok: false }),
         open: async ({ scopeId, url }: Scope & { url: string }) => {
           const prior = previews.get(scopeId);
           if (prior) return prior.requestedUrl === url ? { ok: true } : navigate({ scopeId, url });

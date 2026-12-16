@@ -1,0 +1,19 @@
+manifest_version: 1
+name: tavily
+description: Search the web and extract page content with your Tavily account.
+source: https://docs.tavily.com/documentation/mcp
+
+transport:
+  type: http
+  url: https://mcp.tavily.com/mcp/
+
+auth:
+  type: oauth
+
+suggest:
+  keywords: [tavily]
+  hosts: [tavily.com]
+
+post_install: |
+  Sign in to Tavily in your browser. This grants access to Tavily MCP
+  tools only. Built-in web search and extraction are configured separately.

@@ -1,3 +1,4 @@
+import { ConnectorBrowserContext } from '../../src/shared/lib/connectorBrowser';
 import { McpProfileContext } from '../../src/shared/lib/mcpProfile';
 import { localSourceSelectionKey } from '../../src/widgets/settings-shell/model/local-connector-sources';
 import { readFileSync } from 'node:fs';
@@ -14,6 +15,7 @@ import {
 import { ConnectorStorefrontSection } from '../../src/widgets/settings-shell/ui/ConnectorStorefrontSection';
 import { ComputerUseSettingsSection } from '../../src/widgets/settings-shell/ui/ComputerUseSettingsSection';
 import { notifyCapabilitiesChanged } from '../../src/shared/lib/capabilityLifecycle';
+import { openConnectorInSettings } from '../../src/shared/lib/connectorNavigation';
 import {
   getReducedMotionPreference,
   setReducedMotionPreference,
@@ -411,6 +413,7 @@ describe('Connector Storefront lifecycle', () => {
     async ({ id, name, template, confirmSetup }) => {
       const api = setup();
       render(storefront());
+      await act(async () => {});
       const card = within(document.querySelector<HTMLElement>(`[data-connector-card="${id}"]`)!);
       fireEvent.click(card.getByRole('button', { name: `Install ${name}` }));
       const values = Object.fromEntries(
@@ -425,7 +428,12 @@ describe('Connector Storefront lifecycle', () => {
         fireEvent.click(install);
       } else if (template!.requiredEnv.length) {
         const drawer = within(screen.getByRole('dialog', { name }));
-        fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
+        const setupApp = drawer.queryByRole('button', { name: 'Set up a developer app' });
+        if (setupApp) fireEvent.click(setupApp);
+        const install = drawer.getByRole('button', {
+          name: template!.transport === 'http' ? 'Save connection' : 'Install',
+        });
+        fireEvent.click(install);
         expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
         expect(drawer.getByText('Fill in all required fields.')).toBeInTheDocument();
         for (const { name, label, secret } of template!.requiredEnv) {
@@ -433,7 +441,7 @@ describe('Connector Storefront lifecycle', () => {
           expect(field).toHaveAttribute('type', secret ? 'password' : 'text');
           fireEvent.change(field, { target: { value: values[name] } });
         }
-        fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
+        fireEvent.click(install);
       } else {
         expect(screen.queryByRole('dialog', { name })).toBeNull();
       }
@@ -464,10 +472,10 @@ describe('Connector Storefront lifecycle', () => {
     render(storefront());
     fireEvent.click(await screen.findByRole('button', { name: 'Install Google Drive' }));
     const drawer = within(screen.getByRole('dialog', { name: 'Google Drive' }));
-    fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Install only' }));
     expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
     fireEvent.change(drawer.getByLabelText(/Drive token/), { target: { value: 'test-value' } });
-    fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Install only' }));
     const request = { profile: null, name: 'google-drive-mcp' };
     expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledWith({
       ...request,
@@ -475,7 +483,10 @@ describe('Connector Storefront lifecycle', () => {
     });
     fireEvent.click(await drawer.findByRole('button', { name: 'Disable' }));
     expect(api.oriaCore.setMcpServerEnabled).toHaveBeenCalledWith({ ...request, enabled: false });
-    await drawer.findByRole('button', { name: 'Enable' });
+    const enable = await drawer.findByRole('button', { name: 'Enable' });
+    expect(drawer.getByRole('button', { name: 'Authorize' })).toBeDisabled();
+    fireEvent.click(enable);
+    await drawer.findByRole('button', { name: 'Disable' });
     fireEvent.click(drawer.getByRole('button', { name: 'Test connection' }));
     expect(api.oriaCore.testMcpServer).toHaveBeenCalledWith(request);
     expect(await drawer.findByText('Connection passed · 1 tools')).toBeInTheDocument();
@@ -623,7 +634,7 @@ describe('local connections and profile-scoped capability sync', () => {
     const invalidate = vi.fn();
     window.addEventListener('oria-core:invalidate', invalidate);
     try {
-      fireEvent.click(modal.getByRole('button', { name: '安装' }));
+      fireEvent.click(modal.getByRole('button', { name: '仅安装' }));
       await modal.findByRole('button', { name: '授权' });
       expect(oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
         profile: 'work',
@@ -646,7 +657,7 @@ describe('local connections and profile-scoped capability sync', () => {
         enabled: false,
       });
       fireEvent.click(modal.getByRole('button', { name: '移除' }));
-      await modal.findByRole('button', { name: '安装' });
+      await modal.findByRole('button', { name: '仅安装' });
       expect(oriaCore.removeHubMcpServer).toHaveBeenCalledWith({ profile: 'work', name: 'notion' });
     } finally {
       window.removeEventListener('oria-core:invalidate', invalidate);
@@ -794,6 +805,215 @@ describe('Independent connector setup', () => {
         (name) => ({ name, required: true })
       ),
     });
+  const superEntry = () => entry('google-super', { authType: 'oauth' });
+  it('does not offer a same-named custom server as Google Super', async () => {
+    setup({ entries: [google(), superEntry()], servers: [server('google-super')] });
+    render(storefront('zh'));
+    act(() => openConnectorInSettings('gmail', null));
+    await screen.findByText('手动填写应用凭据');
+    expect(screen.queryByText('查看 Google Super')).toBeNull();
+    act(() => openConnectorInSettings('google-super', null));
+    expect(await screen.findByRole('dialog', { name: 'google-super' })).toBeInTheDocument();
+    expect(screen.queryByText(/第三方 Composio 托管/)).toBeNull();
+    expect(screen.queryByText('复制连接请求')).toBeNull();
+  });
+
+  it('keeps Super separate from Google direct access and prepares the second grant only on request', async () => {
+    const api = setup({ entries: [google(), superEntry()] });
+    const prepare = vi.fn();
+    api.oriaCore.installHubMcpEntry.mockImplementationOnce(async ({ name }) => {
+      api.oriaCore.getHubMcpCatalog.mockResolvedValue({
+        entries: [google(), superEntry()],
+        diagnostics: [],
+        servers: [
+          { ...server(name), url: 'https://connect.composio.dev/mcp', ...{ auth: 'oauth' } },
+        ],
+      });
+      return { ok: true, background: false };
+    });
+    render(
+      <McpProfileContext.Provider value="work">
+        <ConnectorBrowserContext.Provider value={{ prepare }}>
+          {storefront('zh')}
+        </ConnectorBrowserContext.Provider>
+      </McpProfileContext.Provider>
+    );
+    act(() => openConnectorInSettings('gmail', 'work'));
+    const gmail = within(await screen.findByRole('dialog', { name: 'Gmail' }));
+    await gmail.findByText('配置 Google 官方直连');
+    expect(gmail.queryByText('手动填写应用凭据')).toBeNull();
+    fireEvent.click(gmail.getByText('配置 Google 官方直连'));
+    expect(gmail.getByText('手动填写应用凭据')).toBeInTheDocument();
+    fireEvent.click(gmail.getByText('查看 Google Super'));
+    const view = within(await screen.findByRole('dialog', { name: 'Google Super' }));
+    expect(view.getByText(/第三方 Composio 托管/)).toBeInTheDocument();
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    fireEvent.click(view.getByText('连接个人 Composio 账号'));
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledWith({
+      profile: 'work',
+      name: 'google-super',
+      env: {},
+    });
+    await view.findByText(/已授权 Composio/);
+    expect(api.oriaCore.authMcpServer).toHaveBeenCalledWith({
+      profile: 'work',
+      name: 'google-super',
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    fireEvent.click(await view.findByText('将 Google 授权请求填入对话'));
+    expect(prepare).toHaveBeenCalledWith(expect.stringContaining('googlesuper'));
+  });
+
+  it.each(['gmail', 'google-calendar', 'google-drive', 'google-docs', 'google-sheets'])(
+    'keeps the direct login and opens %s in the shared built-in browser only on request',
+    async (id) => {
+      const api = setup({
+        entries: [{ ...google(), name: id, ...{ browserSignIn: 'google' } }, superEntry()],
+      });
+      const open = vi.fn().mockResolvedValue(undefined);
+      const openExternalUrl = vi.fn();
+      Object.assign(api, { openExternalUrl });
+      render(
+        <ConnectorBrowserContext.Provider value={{ open }}>
+          {storefront('zh')}
+        </ConnectorBrowserContext.Provider>
+      );
+      act(() => openConnectorInSettings(id, null));
+      const view = within(await screen.findByRole('dialog'));
+      await view.findByText('使用 Google 登录');
+      expect(view.getByText('查看 Google Super')).toBeInTheDocument();
+      fireEvent.click(view.getByText('连接暂不可用？使用网页版'));
+      const guidance = view.getByText(/仅读取一次.*允许读取和填写/);
+      expect(guidance).toBeVisible();
+      expect(guidance).toHaveTextContent(/当前页.*多个文本框.*3 分钟/);
+      expect(guidance).toHaveTextContent(/覆盖原文.*自动保存.*提交需另行确认/);
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(view.getByText('在内置浏览器打开'));
+      await waitFor(() => expect(open).toHaveBeenCalledWith(id));
+      expect(openExternalUrl).not.toHaveBeenCalled();
+      expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+      expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['github-mcp', 'github'],
+    ['dingtalk', 'dingtalk'],
+    ['telegram-mcp', 'telegram'],
+  ])('opens %s by canonical ID only after an explicit website click', async (target, id) => {
+    const api = setup({
+      entries: [
+        entry('github', { authType: 'oauth' }),
+        entry('dingtalk', {
+          transport: 'stdio',
+          authType: 'api_key',
+          requiredEnv: [{ name: 'DINGTALK_USER_ACCESS_TOKEN', required: true }],
+        }),
+      ],
+    });
+    const openExternalUrl = vi.fn();
+    Object.assign(api, { openExternalUrl });
+    const open = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ConnectorBrowserContext.Provider value={{ open }}>
+        {storefront()}
+      </ConnectorBrowserContext.Provider>
+    );
+    await act(async () => openConnectorInSettings(target, null));
+    const view = within(await screen.findByRole('dialog'));
+    const events = vi.spyOn(window, 'dispatchEvent');
+    const fallback = view.getByText('Having trouble connecting? Use the website');
+    const website = view.getByText('Open in built-in browser');
+    expect(website).not.toBeVisible();
+    fireEvent.click(fallback);
+    expect(view.getByText(/Partners share the built-in browser sign-in/)).toBeVisible();
+    const guidance = view.getByText(/page text once.*Read and fill/);
+    expect(guidance).toBeVisible();
+    expect(guidance).toHaveTextContent(/up to 3 minutes.*multiple text fields on this page/);
+    expect(guidance).toHaveTextContent(/replace existing text.*auto-save.*separate approval/);
+    expect(website).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(website);
+    await waitFor(() => expect(website).toBeEnabled());
+    expect(open).toHaveBeenCalledExactlyOnceWith(id);
+    expect(events).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'oria:open-settings' })
+    );
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  });
+
+  it('requires a manual click for the fixed Notion site when the built-in browser is unavailable', async () => {
+    const api = setup({ entries: [entry('notion', { url: 'https://example.test/mcp' })] });
+    const openExternalUrl = vi.fn().mockResolvedValue({ ok: true });
+    Object.assign(api, { openExternalUrl });
+    render(storefront());
+    await act(async () => openConnectorInSettings('notion', null));
+    const view = within(await screen.findByRole('dialog'));
+    fireEvent.click(view.getByText('Having trouble connecting? Use the website'));
+    expect(view.getByText(/built-in browser is unavailable/)).toBeVisible();
+    expect(view.queryByText('Open in built-in browser')).toBeNull();
+    expect(view.queryByText(/Read and fill/)).toBeNull();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole('button', { name: 'Open in system browser' }));
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith('https://app.notion.com/');
+  });
+
+  it('omits the website option for Tavily and a custom server with a known website ID', async () => {
+    setup({ entries: [entry('tavily')], servers: [server('dingtalk')] });
+    render(
+      <ConnectorBrowserContext.Provider value={{ open: vi.fn() }}>
+        {storefront()}
+      </ConnectorBrowserContext.Provider>
+    );
+    for (const name of ['Tavily', 'dingtalk']) {
+      await act(async () => openConnectorInSettings(name.toLowerCase(), null));
+      const view = within(await screen.findByRole('dialog', { name }));
+      expect(view.queryByText('Having trouble connecting? Use the website')).toBeNull();
+      expect(view.queryByText('Open in built-in browser')).toBeNull();
+      expect(view.queryByText('Open in system browser')).toBeNull();
+    }
+  });
+
+  it('hides template websites during a catalog outage and after retry reveals a custom server', async () => {
+    const api = setup({ servers: [server('telegram')] });
+    api.oriaCore.getHubMcpCatalog.mockRejectedValueOnce(new Error('offline'));
+    render(
+      <ConnectorBrowserContext.Provider value={{ open: vi.fn() }}>
+        {storefront()}
+      </ConnectorBrowserContext.Provider>
+    );
+    await act(async () => openConnectorInSettings('telegram', null));
+    const view = within(await screen.findByRole('dialog'));
+    await view.findByText(/Could not check connection options/);
+    expect(view.queryByText('Having trouble connecting? Use the website')).toBeNull();
+    fireEvent.click(view.getByRole('button', { name: 'Reload' }));
+    await view.findByText(/Not tested this session/);
+    expect(view.queryByText('Having trouble connecting? Use the website')).toBeNull();
+  });
+
+  it('offers a manual system-browser fallback after a failed preview, without retrying on its own', async () => {
+    const api = setup({ entries: [google()] });
+    const openExternalUrl = vi.fn().mockResolvedValue({ ok: true });
+    Object.assign(api, { openExternalUrl });
+    const open = vi.fn().mockRejectedValue(new Error('preview closed'));
+    render(
+      <ConnectorBrowserContext.Provider value={{ open }}>
+        {storefront()}
+      </ConnectorBrowserContext.Provider>
+    );
+    act(() => openConnectorInSettings('gmail', null));
+    const view = within(await screen.findByRole('dialog'));
+    fireEvent.click(view.getByText('Having trouble connecting? Use the website'));
+    fireEvent.click(view.getByText('Open in built-in browser'));
+    await view.findByText(/built-in browser is unavailable/);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    fireEvent.click(view.getByText('Open in system browser'));
+    expect(openExternalUrl).toHaveBeenCalledWith('https://mail.google.com/');
+  });
+
   it('reuses the saved application only in the chosen profile without reusing a grant', async () => {
     const api = setup({ entries: [google()] });
     const listEnvVars = vi.fn(async () => ({
@@ -807,9 +1027,9 @@ describe('Independent connector setup', () => {
     const drawer = within(screen.getByRole('dialog', { name: 'Gmail' }));
     await drawer.findByText(/Reusing this profile/);
     expect(listEnvVars).toHaveBeenCalledWith({ profile: 'work' });
-    expect(drawer.getByText('http://127.0.0.1:27891/callback')).toBeInTheDocument();
+    expect(drawer.queryByText('http://127.0.0.1:27891/callback')).toBeNull();
     expect(drawer.queryByRole('textbox')).toBeNull();
-    fireEvent.click(drawer.getByRole('button', { name: 'Install' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Install only' }));
     expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledWith({
       profile: 'work',
       name: 'gmail',
@@ -827,13 +1047,48 @@ describe('Independent connector setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install Gmail' }));
     const drawer = within(screen.getByRole('dialog', { name: 'Gmail' }));
     await drawer.findByText(/Could not check the saved client/);
-    expect(drawer.getByRole('button', { name: 'Install' })).toBeDisabled();
+    expect(drawer.getByRole('button', { name: 'Install only' })).toBeDisabled();
     fireEvent.click(drawer.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(drawer.getByRole('button', { name: 'Install' })).toBeEnabled());
+    fireEvent.click(
+      await drawer.findByRole('button', { name: 'Enter client credentials manually' })
+    );
     const field = drawer.getByLabelText(/GOOGLE_WORKSPACE_MCP_CLIENT_ID/);
     fireEvent.change(field, { target: { value: 'test-native' } });
-    fireEvent.click(drawer.getByText('Local Workspace MCP'));
+    fireEvent.click(drawer.getByText(/Local Workspace MCP/));
     expect(drawer.getByLabelText(/Google OAuth client ID/)).toHaveValue('');
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+  });
+  it('requests only the missing part of a saved Google client and keeps the saved ID', async () => {
+    const api = setup({ entries: [google()] });
+    Object.assign(api.oriaCore, {
+      listEnvVars: async () => ({ GOOGLE_WORKSPACE_MCP_CLIENT_ID: { isSet: true } }),
+    });
+    render(storefront('zh'));
+    act(() => openConnectorInSettings('gmail', null));
+    const modal = within(await screen.findByRole('dialog'));
+    await modal.findByText(/只需补齐/);
+    expect(modal.queryByLabelText(/客户端 ID/)).toBeNull();
+    expect(modal.queryByText(/导入 Google/)).toBeNull();
+    fireEvent.change(modal.getByLabelText(/客户端密钥/), { target: { value: 'example-only' } });
+    fireEvent.click(modal.getByRole('button', { name: '仅安装' }));
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      name: 'gmail',
+      profile: null,
+      env: { GOOGLE_WORKSPACE_MCP_CLIENT_SECRET: 'example-only' },
+    });
+    await modal.findByRole('button', { name: '授权' });
+  });
+  it('recovers when the Google setup site cannot open without submitting anything', async () => {
+    const api = setup({ entries: [google()] });
+    Object.assign(api, {
+      openExternalUrl: vi.fn().mockRejectedValue(new Error('private details')),
+    });
+    render(storefront('zh'));
+    act(() => openConnectorInSettings('gmail', null));
+    fireEvent.click(await screen.findByText('还没有配置文件？查看创建步骤'));
+    fireEvent.click(await screen.findByText('打开 Google 个人快速设置'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('console.cloud.google.com');
+    expect(document.body.textContent).not.toContain('private details');
     expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
   });
   it('filters social services by their familiar names and differentiates no tools from a grant', async () => {
@@ -878,4 +1133,607 @@ describe('Independent connector setup', () => {
     expect(knowledgeSources.preview).not.toHaveBeenCalled();
     expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
   });
+});
+
+describe('Setup requirements and consent', () => {
+  const googleEntry = () =>
+    entry('gmail', {
+      authType: 'oauth',
+      requiredEnv: ['GOOGLE_WORKSPACE_MCP_CLIENT_ID', 'GOOGLE_WORKSPACE_MCP_CLIENT_SECRET'].map(
+        (name) => ({ name, required: true })
+      ),
+    });
+  const app = {
+    client_id: ('test.' + 'apps.googleusercontent.com'),
+    client_secret: 'example-only',
+    redirect_uris: ['http://127.0.0.1:27891/callback'],
+  };
+  const graphEntry = (name = 'microsoft-365') =>
+    entry(name, {
+      authType: 'api_key',
+      transport: 'stdio',
+      browserSignIn: 'microsoft',
+      requiredEnv: [
+        {
+          name: name === 'onedrive' ? 'ONEDRIVE_GRAPH_ACCESS_TOKEN' : 'M365_GRAPH_ACCESS_TOKEN',
+          required: true,
+        },
+      ],
+    });
+
+  it.each(['gmail', 'microsoft-365', 'onedrive'])(
+    'prefers the configured desktop app for %s',
+    async (name) => {
+      const google = name === 'gmail';
+      const api = setup({
+        entries: [google ? { ...googleEntry(), browserSignIn: 'google' } : graphEntry(name)],
+      });
+      render(storefront('zh'));
+      await act(async () => {});
+      act(() => openConnectorInSettings(name, null));
+      const modal = within(await screen.findByRole('dialog'));
+      const login = await modal.findByText(google ? '使用 Google 登录' : '使用 Microsoft 登录');
+      expect(modal.queryByRole('textbox')).toBeNull();
+      expect(modal.queryByText(/导入 Google|自建应用设置|Mail\.ReadBasic|Files\.Read/)).toBeNull();
+      expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+      fireEvent.click(login);
+      await modal.findByText('已授权。');
+      expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+        name,
+        profile: null,
+        env: {},
+        browserSignIn: true,
+      });
+      expect(api.oriaCore.authMcpServer).toHaveBeenCalledExactlyOnceWith({ name, profile: null });
+    }
+  );
+
+  it.each([
+    ['microsoft-365', 'zh'],
+    ['onedrive', 'en'],
+  ] as const)('explains how to recover %s when its desktop app changed', async (name, language) => {
+    const installed = {
+      ...server(name),
+      transport: 'stdio',
+      url: '',
+      auth: 'oauth',
+      browserSignInUnavailable: true,
+    };
+    const api = setup({
+      entries: [{ ...graphEntry(name), installed: true }],
+      servers: [installed],
+    });
+    render(storefront(language));
+    await act(async () => {});
+    act(() => openConnectorInSettings(name, null));
+    const modal = within(await screen.findByRole('dialog'));
+    const zh = language === 'zh';
+    await modal.findByText(
+      zh ? /原来的 Microsoft.*Graph 访问令牌/ : /original Microsoft.*Graph access token/
+    );
+    expect(modal.queryByRole('button', { name: zh ? '授权' : 'Authorize' })).toBeNull();
+    expect(modal.getByRole('button', { name: zh ? '测试连接' : 'Test connection' })).toBeDisabled();
+    expect(modal.getByRole('button', { name: zh ? '移除' : 'Remove' })).toBeEnabled();
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+    expect(api.oriaCore.removeHubMcpServer).not.toHaveBeenCalled();
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+
+    const restored = { ...installed, browserSignInUnavailable: false };
+    api.oriaCore.getHubMcpCatalog.mockResolvedValue({
+      entries: [{ ...graphEntry(name), installed: true }],
+      servers: [restored],
+      diagnostics: [],
+    });
+    act(notifyCapabilitiesChanged);
+    await modal.findByRole('button', { name: zh ? '授权' : 'Authorize' });
+    expect(modal.getByRole('button', { name: zh ? '测试连接' : 'Test connection' })).toBeEnabled();
+    expect(modal.queryByText(/Graph (访问令牌|access token)/)).toBeNull();
+  });
+
+  it('does not submit a Graph token draft after switching back to browser login', async () => {
+    const api = setup({ entries: [graphEntry()] });
+    render(storefront('zh'));
+    await act(async () => {});
+    act(() => openConnectorInSettings('microsoft-365', null));
+    const modal = within(await screen.findByRole('dialog'));
+    fireEvent.click(await modal.findByText('使用 Graph 访问令牌'));
+    expect(modal.getByText(/Mail\.ReadBasic/)).toBeTruthy();
+    fireEvent.change(modal.getByLabelText(/Graph.*令牌/), { target: { value: 'never-sent' } });
+    fireEvent.click(modal.getByText('使用网页登录'));
+    fireEvent.click(modal.getByText('仅安装'));
+    await waitFor(() =>
+      expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+        name: 'microsoft-365',
+        profile: null,
+        env: {},
+        browserSignIn: true,
+      })
+    );
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+  });
+
+  it('keeps a previously saved Microsoft credential and supports the original manual route', async () => {
+    const api = setup({ entries: [graphEntry()] });
+    Object.assign(api.oriaCore, {
+      listEnvVars: async () => ({ M365_GRAPH_ACCESS_TOKEN: { isSet: true } }),
+    });
+    render(storefront('zh'));
+    await act(async () => {});
+    act(() => openConnectorInSettings('microsoft-365', null));
+    const modal = within(await screen.findByRole('dialog'));
+    await modal.findByText(/连接时使用当前伙伴已保存的配置/);
+    fireEvent.click(modal.getByRole('button', { name: '安装' }));
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      name: 'microsoft-365',
+      profile: null,
+      env: {},
+    });
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+  });
+
+  it('imports Google installed client files with loopback redirects and discards endpoint overrides', async () => {
+    const api = setup({ entries: [{ ...googleEntry(), browserSignIn: 'google' }] });
+    render(storefront('zh'));
+    await act(async () => {});
+    act(() => openConnectorInSettings('gmail', null));
+    const modal = within(await screen.findByRole('dialog'));
+    fireEvent.click(await modal.findByText('高级选项 · 使用自己的 Google 应用'));
+    const file = modal.getByLabelText('Google 应用配置文件');
+    const select = (uri: string) =>
+      act(async () => {
+        const installed = { ...app, redirect_uris: [uri], token_uri: 'https://ignored.test' };
+        fireEvent.change(file, {
+          target: { files: [{ size: 150, text: async () => JSON.stringify({ installed }) }] },
+        });
+      });
+    await select('http://localhost.example.org/');
+    expect(modal.getByRole('alert')).toHaveTextContent('桌面应用');
+    await select('http://localhost');
+    fireEvent.click(modal.getByText('连接并授权'));
+    await modal.findByText('已授权。');
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      profile: null,
+      name: 'gmail',
+      env: {
+        GOOGLE_WORKSPACE_MCP_CLIENT_ID: app.client_id,
+        GOOGLE_WORKSPACE_MCP_CLIENT_SECRET: app.client_secret,
+      },
+    });
+  });
+  it('never substitutes a template while a deep link is waiting for the correct catalog and profile', async () => {
+    const api = setup({ entries: [googleEntry()] });
+    api.oriaCore.getHubMcpCatalog.mockRejectedValueOnce(new Error('network'));
+    const view = (profile: string) => (
+      <McpProfileContext.Provider value={profile}>{storefront('zh')}</McpProfileContext.Provider>
+    );
+    const { rerender } = render(view('writer'));
+    await act(async () => {});
+    act(() => openConnectorInSettings('gmail', 'work'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    api.oriaCore.getHubMcpCatalog.mockRejectedValueOnce(new Error('network'));
+    rerender(view('work'));
+    const drawer = within(screen.getByRole('dialog'));
+    expect(drawer.getByText(/正在检查接入方式/)).toBeInTheDocument();
+    expect(drawer.queryByRole('textbox')).toBeNull();
+    fireEvent.click(await drawer.findByRole('button', { name: '重新加载' }));
+    await drawer.findByText('导入 Google 应用配置文件');
+    expect(api.oriaCore.getHubMcpCatalog).toHaveBeenLastCalledWith({ profile: 'work' });
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  });
+  it('opens the authorization page once and survives a transient polling failure', async () => {
+    const api = setup({ entries: [entry('tavily', { authType: 'oauth' })] });
+    const openExternalUrl = vi.fn(async () => ({ ok: true }));
+    const getMcpOAuthFlow = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValue({ status: 'approved', flowId: 'web', serverName: 'tavily' });
+    Object.assign(api, { openExternalUrl });
+    Object.assign(api.oriaCore, { getMcpOAuthFlow });
+    api.oriaCore.authMcpServer.mockResolvedValueOnce({
+      status: 'authorization_required',
+      flowId: 'web',
+      serverName: 'tavily',
+      authorizationUrl: 'https://auth.example.test/consent',
+    } as never);
+    render(storefront('zh'));
+    act(() => openConnectorInSettings('tavily', null));
+    fireEvent.click(await screen.findByRole('button', { name: '连接并授权' }));
+    await screen.findByText('已授权。', {}, { timeout: 4000 });
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith('https://auth.example.test/consent');
+    expect(getMcpOAuthFlow).toHaveBeenCalledTimes(2);
+    expect(getMcpOAuthFlow).toHaveBeenLastCalledWith({ profile: null, flowId: 'web' });
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledTimes(1);
+  });
+  it('filters by the active catalog path, keeps the local alternative explicit and imports only a draft', async () => {
+    const api = setup({
+      entries: [
+        googleEntry(),
+        entry('notion', { authType: 'oauth' }),
+        entry('youtube', {
+          authType: 'api_key',
+          requiredEnv: [{ name: 'YOUTUBE_API_KEY', required: true }],
+        }),
+      ],
+    });
+    Object.assign(api.oriaCore, { listEnvVars: async () => ({}) });
+    render(storefront('zh'));
+    await screen.findByRole('button', { name: '安装 YouTube' });
+    const filter = screen.getByRole('combobox', { name: '按接入方式筛选' });
+    fireEvent.change(filter, { target: { value: 'browser' } });
+    expect(screen.queryByText('Gmail')).toBeNull();
+    expect(screen.getByText('Notion')).toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: 'app' } });
+    expect(screen.queryByText('Notion')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '安装 Gmail' }));
+    const modal = within(screen.getByRole('dialog'));
+    const file = await modal.findByLabelText('Google 应用配置文件');
+    expect(modal.queryByRole('textbox')).toBeNull();
+    expect(modal.queryByText('连接并授权')).toBeNull();
+    const choose = async (web: unknown) =>
+      act(async () => {
+        fireEvent.change(file, {
+          target: { files: [{ size: 200, text: async () => JSON.stringify({ web }) }] },
+        });
+      });
+    await choose({ ...app, redirect_uris: ['https://unrelated.test'] });
+    expect(modal.getByRole('alert')).toHaveTextContent('回调地址');
+    expect(modal.queryByText('连接并授权')).toBeNull();
+    await choose({ ...app, token_uri: 'https://ignored.test' });
+    fireEvent.change(file, { target: { files: [] } });
+    expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+    fireEvent.click(modal.getByText('连接并授权'));
+    await modal.findByText('已授权。');
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      profile: null,
+      name: 'gmail',
+      env: {
+        GOOGLE_WORKSPACE_MCP_CLIENT_ID: app.client_id,
+        GOOGLE_WORKSPACE_MCP_CLIENT_SECRET: app.client_secret,
+      },
+    });
+    expect(api.oriaCore.authMcpServer).toHaveBeenCalledExactlyOnceWith({
+      profile: null,
+      name: 'gmail',
+    });
+  });
+  it('does not offer HTTP authorization for a local Workspace server with matching catalog entry', async () => {
+    setup({
+      entries: [googleEntry()],
+      servers: [{ ...server('gmail'), transport: 'stdio', url: '' }],
+    });
+    render(storefront('zh'));
+    fireEvent.click((await screen.findAllByRole('button', { name: '管理 Gmail' }))[0]);
+    expect(screen.queryByRole('button', { name: '授权' })).toBeNull();
+    expect(screen.getByText(/本机 Workspace 工具会/)).toBeInTheDocument();
+  });
+  it('reuses saved API keys in this profile without showing, requesting or resending the value', async () => {
+    const api = setup({
+      entries: [
+        entry('youtube', {
+          authType: 'api_key',
+          transport: 'stdio',
+          requiredEnv: [{ name: 'YOUTUBE_API_KEY', required: true }],
+        }),
+      ],
+    });
+    const listEnvVars = vi.fn(async () => ({
+      YOUTUBE_API_KEY: { isSet: true, redactedValue: 'hidden-marker' },
+    }));
+    Object.assign(api.oriaCore, { listEnvVars });
+    render(
+      <McpProfileContext.Provider value="personal">{storefront('zh')}</McpProfileContext.Provider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '安装 YouTube' }));
+    await screen.findByText(/连接时使用当前伙伴已保存/);
+    expect(listEnvVars).toHaveBeenCalledWith({ profile: 'personal' });
+    expect(document.querySelector('[role=dialog] input')).toBeNull();
+    expect(document.body.textContent).not.toContain('hidden-marker');
+    fireEvent.click(screen.getByRole('button', { name: '安装' }));
+    await screen.findByRole('button', { name: '管理 YouTube' });
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      profile: 'personal',
+      name: 'youtube',
+      env: {},
+    });
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+  });
+  it('never opens the browser for an installation completed after the panel closes', async () => {
+    const api = setup({ entries: [entry('linear', { authType: 'oauth' })] });
+    let finish!: () => void;
+    api.oriaCore.installHubMcpEntry.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, background: false });
+        })
+    );
+    render(storefront('zh'));
+    await act(async () => {});
+    fireEvent.click(screen.getAllByRole('button', { name: '安装 Linear' })[0]);
+    const modal = within(screen.getByRole('dialog'));
+    fireEvent.click(modal.getByRole('button', { name: '连接并授权' }));
+    fireEvent.click(modal.getByRole('button', { name: '关闭' }));
+    await act(async () => finish());
+    expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+  });
+  it('cancels a stalled browser handoff and permits a retry without a second install', async () => {
+    const api = setup({ entries: [entry('tavily', { authType: 'oauth' })] });
+    const cancelMcpOAuthFlow = vi.fn(async () => {});
+    const openExternalUrl = vi.fn(async () => ({ ok: false }));
+    Object.assign(api, { connectors: { cancelMcpOAuthFlow }, openExternalUrl });
+    api.oriaCore.authMcpServer.mockResolvedValueOnce({
+      status: 'authorization_required',
+      flowId: 'flow',
+      serverName: 'tavily',
+      authorizationUrl: 'https://auth.example.test/consent',
+    } as never);
+    render(
+      <McpProfileContext.Provider value="writer">{storefront('zh')}</McpProfileContext.Provider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '安装 Tavily' }));
+    fireEvent.click(screen.getByRole('button', { name: '连接并授权' }));
+    await screen.findByText(/配置已保留，授权未完成/);
+    expect(cancelMcpOAuthFlow).toHaveBeenCalledExactlyOnceWith({
+      profile: 'writer',
+      flowId: 'flow',
+    });
+    expect(openExternalUrl).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('button', { name: '授权' }));
+    await screen.findByText('已授权。');
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledTimes(1);
+  });
+  it('uses the actual redirect, leaves public IDs visible, and masks secrets', async () => {
+    setup({
+      entries: [
+        entry('asana', {
+          authType: 'oauth',
+          requiredEnv: ['ASANA_CLIENT_ID', 'ASANA_CLIENT_SECRET'].map((name) => ({
+            name,
+            required: true,
+          })),
+        }),
+      ],
+    });
+    render(storefront('zh'));
+    fireEvent.click(await screen.findByRole('button', { name: '安装 Asana' }));
+    expect(screen.queryByText('http://localhost:27890/callback')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '展开自建应用设置' }));
+    expect(screen.getByText('http://localhost:27890/callback')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Asana 应用客户端 ID/)).toHaveAttribute('type', 'text');
+    expect(screen.getByLabelText(/Asana 应用客户端密钥/)).toHaveAttribute('type', 'password');
+  });
+});
+
+describe('Sign-in priority and explicit access', () => {
+  const appEntry = (name: string) =>
+    entry(name, {
+      authType: 'oauth',
+      requiredEnv: (name === 'github'
+        ? ['GITHUB_MCP_CLIENT_ID', 'GITHUB_MCP_CLIENT_SECRET']
+        : ['X_MCP_CLIENT_ID']
+      ).map((name) => ({ name, required: true })),
+    });
+  it.each(['github', 'x'] as const)(
+    'uses publisher sign-in first for %s, and isolates token drafts',
+    async (id) => {
+      const api = setup({ entries: [{ ...appEntry(id), browserSignIn: id }] });
+      render(storefront('zh'));
+      await act(async () => openConnectorInSettings(id, null));
+      const modal = within(await screen.findByRole('dialog'));
+      const title = id === 'github' ? '使用 GitHub 登录' : '使用 X 登录';
+      await modal.findByText(title);
+      expect(modal.queryByLabelText(/Token）/)).toBeNull();
+      expect(modal.queryByText(/使用自建 OAuth 应用/)).toBeNull();
+      fireEvent.click(modal.getByText(id === 'github' ? '使用个人访问令牌' : '使用应用令牌'));
+      fireEvent.change(modal.getByLabelText(/Token）/), { target: { value: 'discard-draft' } });
+      fireEvent.click(modal.getByText('使用网页登录'));
+      fireEvent.click(await modal.findByText(title));
+      await modal.findByText('已授权。');
+      expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+        name: id,
+        profile: null,
+        env: {},
+        browserSignIn: true,
+      });
+      expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+    }
+  );
+  it('shows a GitHub code before opening a fixed link, cancels and clears the challenge', async () => {
+    const api = setup({ entries: [{ ...appEntry('github'), browserSignIn: 'github' }] });
+    const openExternalUrl = vi.fn(async () => ({ ok: true }));
+    const cancelMcpOAuthFlow = vi.fn(async () => {});
+    Object.assign(api, { openExternalUrl, connectors: { cancelMcpOAuthFlow } });
+    const pending = {
+      status: 'authorization_required',
+      flowId: 'flow',
+      serverName: 'github',
+      authorizationUrl: 'https://github.com/login/device',
+      userCode: 'ABCD-1234',
+    };
+    Object.assign(api.oriaCore, { getMcpOAuthFlow: async () => pending });
+    api.oriaCore.authMcpServer.mockResolvedValueOnce(pending);
+    render(storefront('zh'));
+    await act(async () => openConnectorInSettings('github', null));
+    const modal = within(await screen.findByRole('dialog'));
+    fireEvent.click(await modal.findByText('使用 GitHub 登录'));
+    expect(await modal.findByText('ABCD-1234')).toHaveAttribute('data-sensitive');
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    fireEvent.click(modal.getByText('复制短码并打开 GitHub'));
+    await waitFor(() =>
+      expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(pending.authorizationUrl)
+    );
+    fireEvent.click(modal.getByText('取消授权'));
+    await waitFor(() => expect(cancelMcpOAuthFlow).toHaveBeenCalledExactlyOnceWith('flow'));
+    await waitFor(() => expect(modal.queryByText('ABCD-1234')).toBeNull());
+  });
+  it('keeps Feishu personal document access separate from the tenant application', async () => {
+    const api = setup({ entries: [entry('feishu', { authType: 'oauth' })] });
+    render(storefront('zh'));
+    await act(async () => openConnectorInSettings('feishu', null));
+    const modal = within(await screen.findByRole('dialog'));
+    expect(await modal.findByText(/不会创建机器人/)).toBeVisible();
+    expect(modal.queryByLabelText(/飞书应用 ID/)).toBeNull();
+    fireEvent.click(modal.getByText(/使用飞书自建应用/));
+    fireEvent.change(modal.getByLabelText(/飞书应用 ID/), { target: { value: 'discard-id' } });
+    fireEvent.click(modal.getByText('返回飞书个人账号授权'));
+    fireEvent.click(await modal.findByText('连接并授权'));
+    await modal.findByText('已授权。');
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      name: 'feishu',
+      profile: null,
+      env: {},
+    });
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['github', 'GitHub', 'https://api.githubcopilot.com/mcp/readonly'],
+    ['x', 'X (Twitter)', 'https://api.x.com/mcp?read_only=true'],
+  ])(
+    'offers one masked token before a developer app on %s, and never starts OAuth for a token',
+    async (id, name, url) => {
+      const api = setup({ entries: [appEntry(id)] });
+      const listEnvVars = vi.fn(async () => ({}));
+      Object.assign(api.oriaCore, { listEnvVars });
+      render(
+        <McpProfileContext.Provider value="writer">{storefront('zh')}</McpProfileContext.Provider>
+      );
+      await act(async () => {});
+      fireEvent.click(screen.getAllByRole('button', { name: '安装 ' + name })[0]);
+      const modal = within(screen.getByRole('dialog'));
+      expect(modal.queryByText(/登记回调/)).toBeNull();
+      expect(listEnvVars).not.toHaveBeenCalled();
+      const token = modal.getByLabelText(/Token）/);
+      expect(token).toHaveAttribute('type', 'password');
+      fireEvent.change(token, { target: { value: '  synthetic-only  ' } });
+      fireEvent.click(modal.getByText('保存连接'));
+      expect(api.oriaCore.addHubMcpServer).toHaveBeenCalledExactlyOnceWith({
+        profile: 'writer',
+        name: id,
+        url,
+        auth: 'header',
+        bearer_token: 'synthetic-only',
+      });
+      expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+      expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
+      await modal.findByText('测试连接');
+    }
+  );
+  it('prefills only read permissions when opening the GitHub token form', async () => {
+    const api = setup({ entries: [appEntry('github')] });
+    const openExternalUrl = vi.fn(async () => ({ ok: true }));
+    Object.assign(api, { openExternalUrl });
+    render(storefront('zh'));
+    await act(async () => openConnectorInSettings('github', null));
+    fireEvent.click(await screen.findByText('在 GitHub 创建 Token'));
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/settings/personal-access-tokens/new?name=Oria&contents=read&issues=read&pull_requests=read'
+    );
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  });
+  it('keeps draft tokens, write access and saved developer credentials separate', async () => {
+    const api = setup({ entries: [appEntry('github')] });
+    Object.assign(api.oriaCore, {
+      listEnvVars: async () => ({ GITHUB_MCP_CLIENT_SECRET: { isSet: true } }),
+    });
+    render(storefront('zh'));
+    await act(async () => openConnectorInSettings('github', null));
+    const modal = within(screen.getByRole('dialog'));
+    expect(modal.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.change(modal.getByLabelText(/Token）/), { target: { value: 'discard-this' } });
+    fireEvent.click(modal.getByRole('switch'));
+    fireEvent.click(modal.getByText(/使用自建 OAuth 应用/));
+    const field = await modal.findByLabelText(/客户端 ID/);
+    expect(modal.queryByLabelText(/客户端密钥/)).toBeNull();
+    fireEvent.change(field, { target: { value: 'my-public-id' } });
+    fireEvent.click(modal.getByText('使用个人访问令牌'));
+    expect(modal.getByLabelText(/Token）/)).toHaveValue('');
+    expect(modal.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(modal.getByText(/使用自建 OAuth 应用/));
+    fireEvent.change(await modal.findByLabelText(/客户端 ID/), {
+      target: { value: 'my-public-id' },
+    });
+    fireEvent.click(modal.getByText('连接并授权'));
+    await modal.findByText('已授权。');
+    expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
+      profile: null,
+      name: 'github',
+      env: { GITHUB_MCP_CLIENT_ID: 'my-public-id' },
+    });
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  });
+  it('only uses the write-capable GitHub endpoint when explicitly requested', async () => {
+    const api = setup({ entries: [appEntry('github')] });
+    render(storefront('zh'));
+    await act(async () => openConnectorInSettings('github', null));
+    const modal = within(screen.getByRole('dialog'));
+    fireEvent.change(modal.getByLabelText(/Token）/), { target: { value: 'synthetic' } });
+    fireEvent.click(modal.getByRole('switch'));
+    fireEvent.click(modal.getByText('保存连接'));
+    expect(api.oriaCore.addHubMcpServer).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://api.githubcopilot.com/mcp/' })
+    );
+    await modal.findByText('测试连接');
+  });
+  it('ranks real browser sign-in first, then tokens, then developer setup inside a shelf', async () => {
+    setup({
+      entries: [
+        appEntry('github'),
+        entry('notion', { authType: 'oauth' }),
+        entry('gmail', {
+          authType: 'oauth',
+          requiredEnv: [{ name: 'GOOGLE_WORKSPACE_MCP_CLIENT_ID', required: true }],
+        }),
+      ],
+    });
+    render(storefront('zh'));
+    await act(async () => {});
+    const ids = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-storefront-shelf="2"] [data-connector-card]')
+    ).map((row) => row.dataset.connectorCard);
+    expect(ids.indexOf('notion')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('notion')).toBeLessThan(ids.indexOf('github'));
+    expect(ids.indexOf('github')).toBeLessThan(ids.indexOf('gmail'));
+    fireEvent.change(screen.getByRole('combobox', { name: '按接入方式筛选' }), {
+      target: { value: 'token' },
+    });
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Gmail')).toBeNull();
+  });
+  it('prefers a ready-to-use browser route as soon as the catalog supplies one', async () => {
+    const api = setup({ entries: [entry('github', { authType: 'oauth' })] });
+    render(storefront('zh'));
+    await act(async () => openConnectorInSettings('github', null));
+    const modal = within(screen.getByRole('dialog'));
+    expect(modal.queryByLabelText(/Token）/)).toBeNull();
+    fireEvent.click(modal.getByText('连接并授权'));
+    await modal.findByText('已授权。');
+    expect(api.oriaCore.authMcpServer).toHaveBeenCalledExactlyOnceWith({
+      profile: null,
+      name: 'github',
+    });
+    expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  });
+});
+
+it('shows the simpler Microsoft 365 route for summaries without changing accounts or installing either integration', async () => {
+  const api = setup({
+    entries: [
+      entry('microsoft-365', {
+        transport: 'stdio',
+        authType: 'api_key',
+        requiredEnv: [{ name: 'M365_GRAPH_ACCESS_TOKEN', required: true }],
+      }),
+    ],
+  });
+  render(
+    <McpProfileContext.Provider value="office">{storefront('zh')}</McpProfileContext.Provider>
+  );
+  await act(async () => openConnectorInSettings('outlook', 'office'));
+  expect(screen.queryByLabelText(/Entra/)).toBeNull();
+  fireEvent.click(await screen.findByText('查看 Microsoft 365'));
+  expect(await screen.findByLabelText(/Microsoft Graph 邮件与日历访问令牌/)).toBeInTheDocument();
+  expect(api.oriaCore.installHubMcpEntry).not.toHaveBeenCalled();
+  expect(api.oriaCore.addHubMcpServer).not.toHaveBeenCalled();
+  expect(api.oriaCore.authMcpServer).not.toHaveBeenCalled();
 });

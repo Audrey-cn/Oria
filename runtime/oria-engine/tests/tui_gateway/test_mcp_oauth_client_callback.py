@@ -163,6 +163,31 @@ def test_start_flow_client_redirect_skips_gateway_listener(monkeypatch):
     assert pinned_bound == []
 
 
+@pytest.mark.parametrize("surface", ["gateway", "card"])
+def test_url_timeout_cannot_publish_delayed_authorization(monkeypatch, surface):
+    import asyncio
+    from oria_core_cli import mcp_config
+
+    cfg = {"url": "https://mcp.example.com/mcp", "auth": "oauth"}
+    name = "delayed-" + surface
+    monkeypatch.setattr(mcp_config, "_get_mcp_servers", lambda: {name: cfg})
+    monkeypatch.setattr(mcp_oauth, "_ACTIVE", {})
+    monkeypatch.setattr(mcp_oauth_sessions, "_sessions", {})
+    monkeypatch.setattr(mcp_oauth_sessions, "run_worker", lambda *args, **kwargs: None)
+    monkeypatch.setattr(mcp_oauth, "run_worker", lambda *args, **kwargs: None)
+    options = {"url_timeout": 0, "client_redirect_uri": "http://127.0.0.1:8412/callback"}
+    with pytest.raises(TimeoutError):
+        if surface == "gateway":
+            mcp_oauth_sessions.start_flow(str(get_oria_core_home()), name, cfg, **options)
+        else:
+            mcp_oauth.start(name, **options)
+    flow = next(iter(mcp_oauth_sessions._sessions.values()))["flow"]
+    assert flow.cancelled
+    with pytest.raises(RuntimeError, match="already ended"):
+        asyncio.run(flow.publish_authorization_url("https://as.example.com/authorize?state=stale"))
+    assert not flow.authorization_url
+
+
 def test_start_flow_rejects_bad_client_redirect(monkeypatch):
     _fake_worker_publishes_url(monkeypatch)
     with pytest.raises(ValueError):

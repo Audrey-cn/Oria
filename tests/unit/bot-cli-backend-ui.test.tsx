@@ -243,7 +243,7 @@ describe('CLI Bot conversation eligibility', () => {
     ]);
   });
 
-  it('advertises only Hermes Bots in the Chief delegation roster', () => {
+  it('lists CLI Bots in the Chief roster marked cli so delegation can skip them', () => {
     writeBotBackendConfig('codex', { engine: 'codex-cli' });
     writeBotBackendConfig('claude', { engine: 'claude-code' });
     const profiles: BotProfile[] = [
@@ -256,24 +256,24 @@ describe('CLI Bot conversation eligibility', () => {
     const prompt = botShellPromptWithContext('Coordinate the work', null, true, profiles);
     const context = JSON.parse(prompt.split('<oria-bot-delegation-context>\n')[1].split('\n</')[0]);
     expect(context.bots).toEqual([
+      { displayName: 'Codex Assistant', slug: 'codex', description: '', engine: 'cli' },
       { displayName: 'Writer', slug: 'writer', description: 'Draft reports' },
+      { displayName: 'Claude Assistant', slug: 'claude', description: '', engine: 'cli' },
     ]);
     expect(prompt.startsWith('Coordinate the work\n\n')).toBe(true);
   });
 
-  it('does not inject an empty Chief roster when all named Bots use CLI engines', () => {
+  it('still names CLI-only partners so Chief knows they exist but cannot delegate to them', () => {
     writeBotBackendConfig('alpha', { engine: 'claude-code' });
     const prompt = botShellPromptWithContext('Coordinate the work', null, true, [
       { profile: null, name: 'Chief' },
       { profile: 'alpha', name: 'Alpha' },
     ]);
     const context = JSON.parse(prompt.split('<oria-bot-delegation-context>\n')[1].split('\n</')[0]);
-    expect(context).toEqual({
-      version: 1,
-      guidance: expect.arrayContaining([expect.any(String)]),
-      memoryStarmap: expect.stringContaining('Settings → Memory & context'),
-    });
-    expect(context).not.toHaveProperty('bots');
+    expect(context.bots).toEqual([
+      { displayName: 'Alpha', slug: 'alpha', description: '', engine: 'cli' },
+    ]);
+    expect(context.guidance.some((line: string) => line.includes('engine "cli"'))).toBe(true);
   });
 });
 

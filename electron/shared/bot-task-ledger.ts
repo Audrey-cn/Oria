@@ -23,6 +23,25 @@ export interface BotTaskResolveApprovalOptions {
   onReject?: 'resume' | 'pause' | 'cancel';
 }
 
+/** A task start/cancel the Agent asked for; nothing happens until the user confirms it in the app. */
+export interface AgentTaskProposal {
+  id: string;
+  kind: 'start' | 'cancel';
+  createdAt: number;
+  expiresAt: number;
+  /** `start`: who should run it (profile name, `default`, or a Bot display name). */
+  bot?: string;
+  title?: string;
+  prompt?: string;
+  mode?: 'custody' | 'overnight';
+  acceptanceCriteria?: string;
+  /** `cancel`: the task to stop. */
+  taskId?: string;
+  taskTitle?: string;
+}
+
+export type AgentTaskProposalDecision = 'confirmed' | 'dismissed';
+
 export interface BotTaskLedgerApi {
   create(input: CreateBotTaskInput): Promise<BotTaskRecord>;
   overview?(): Promise<{ tasks: BotTaskRecord[]; recoveryBackupPath: string | null }>;
@@ -42,4 +61,11 @@ export interface BotTaskLedgerApi {
   ): Promise<BotTaskRecord>;
   acknowledge(taskId: string): Promise<BotTaskRecord>;
   onChanged(callback: (change: BotTaskLedgerChange) => void): () => void;
+  /** Agent-requested starts/cancels waiting for the user's confirmation. */
+  listAgentProposals?(): Promise<AgentTaskProposal[]>;
+  resolveAgentProposal?(
+    id: string,
+    decision: AgentTaskProposalDecision
+  ): Promise<{ ok: boolean; status: 'confirmed' | 'dismissed' | 'expired' | 'unknown' }>;
+  onAgentProposal?(callback: (proposals: AgentTaskProposal[]) => void): () => void;
 }

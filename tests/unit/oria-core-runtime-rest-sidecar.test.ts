@@ -573,6 +573,9 @@ describe('OriaCoreRestSidecar', () => {
         PYTHONPATH: '/bad',
         ORIA_CORE_HOME: '/native-sentinel',
         ORIA_CORE_GATEWAY_LOCK_DIR: '/native-sentinel/locks',
+        ORIA_GOOGLE_DESKTOP_CLIENT_ID: ('0-testonly.' + 'apps.googleusercontent.com'),
+        ORIA_MICROSOFT_DESKTOP_CLIENT_SECRET: 'synthetic',
+        Oria_Google_Desktop_Client_Id: ('0-shadow.' + 'apps.googleusercontent.com'),
         VIRTUAL_ENV: '/bad',
         CONDA_PREFIX: '/bad',
         KEEP_ME: 'yes',
@@ -582,6 +585,9 @@ describe('OriaCoreRestSidecar', () => {
     const env = calls[0].options.env as Record<string, string | undefined>;
     expect(env.PYTHONHOME).toBeUndefined();
     expect(env.PYTHONPATH).toBeUndefined();
+    expect(env.ORIA_GOOGLE_DESKTOP_CLIENT_ID).toBe(('0-testonly.' + 'apps.googleusercontent.com'));
+    expect(env.ORIA_MICROSOFT_DESKTOP_CLIENT_SECRET).toBeUndefined();
+    expect(env.Oria_Google_Desktop_Client_Id).toBeUndefined();
     expect(env.NEW_CC_ORIA_CORE_RUNTIME_EXTRAS).toBe(
       resolveInstancePath(
         'test-results/stage1/unit',
@@ -605,6 +611,45 @@ describe('OriaCoreRestSidecar', () => {
     expect(env.KEEP_ME).toBe('yes');
     expect(env.PYTHONDONTWRITEBYTECODE).toBe('1');
     expect(env.PYTHONNOUSERSITE).toBe('1');
+  });
+
+  it('keeps packaged desktop OAuth IDs pinned across REST restarts', async () => {
+    const packaged = ('0-packaged.' + 'apps.googleusercontent.com');
+    vi.stubGlobal('__ORIA_DESKTOP_CLIENT_IDS__', { ORIA_GOOGLE_DESKTOP_CLIENT_ID: packaged });
+    const environments: NodeJS.ProcessEnv[] = [];
+    let child!: FakeChild;
+    const sidecar = new OriaCoreRestSidecar({
+      instance: resolveOriaCoreInstance({
+        userDataPath: resolveInstancePath('test-results/stage1/unit', String(process.pid)),
+      }),
+      paths,
+      isPackaged: true,
+      processFactory: {
+        spawn(_command, _args, options) {
+          environments.push(options.env!);
+          child = new FakeChild();
+          return child as never;
+        },
+      },
+      environment: {
+        ORIA_GOOGLE_DESKTOP_CLIENT_ID: ('0-host.' + 'apps.googleusercontent.com'),
+        ORIA_MICROSOFT_DESKTOP_CLIENT_ID: '00000000-0000-4000-8000-000000000000',
+      },
+    });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const endpoint = sidecar.getEndpoint();
+        const env = environments[i];
+        expect(env.ORIA_GOOGLE_DESKTOP_CLIENT_ID).toBe(packaged);
+        expect(env.ORIA_MICROSOFT_DESKTOP_CLIENT_ID).toBeUndefined();
+        child.stdout.emit('data', Buffer.from('ORIA_CORE_BACKEND_READY port=42000\n'));
+        await endpoint;
+        await sidecar.stop();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      await sidecar.close();
+    }
   });
 
   it('arms the official parent-death watchdog identity (PID-only) on every spawn', async () => {

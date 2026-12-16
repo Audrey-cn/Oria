@@ -19,6 +19,7 @@ import { useBotApprovalPrompts } from '../hooks/useBotApprovalPrompts';
 import { useBotAttachments } from '../hooks/useBotAttachments';
 import type { BotGroupsController } from '../hooks/useBotGroups';
 import { useBotDrawerFocus } from '../hooks/useBotDrawerFocus';
+import { useAgentTaskProposals } from '../hooks/useAgentTaskProposals';
 import { useBotQueueAndSubmit } from '../hooks/useBotQueueAndSubmit';
 import type { BotShellController } from '../hooks/useBotShell';
 import { useBotStageCanvas } from '../hooks/useBotStageCanvas';
@@ -66,6 +67,7 @@ import type { BotInfoTab, BotLanguage } from '../model/types';
 import { BotComposerForm } from './BotComposerForm';
 import { BotConversationHeader } from './BotConversationHeader';
 import {
+  BotAgentCancelCard,
   BotCustodyLaunchCard,
   BotCustodyLaunchReceiptBar,
   BotCustodyProgressCard,
@@ -137,6 +139,7 @@ export function BotConversationPane({
   const t = botStrings(language);
   const ownTasks = useBotTasks(language, !tasksController);
   const taskLedger = tasksController ?? ownTasks;
+  const agentProposals = useAgentTaskProposals();
   const [lineage, setLineage] = useState<{
     parentId: string;
     parentName: string;
@@ -443,6 +446,50 @@ export function BotConversationPane({
     setCustodyLaunchError(null);
     setCustodyLaunchReceipt(null);
   }, [draftKey]);
+  // A task start the Agent proposed (oria_task_start) enters through the same launch card as a
+  // detected intent, so the user confirms it exactly like their own custody request.
+  const agentStartProposal = agentProposals.proposals.find((item) => item.kind === 'start');
+  useEffect(() => {
+    if (!agentStartProposal?.prompt || pendingCustodyLaunch || !c.selectedBot) return;
+    setCustodyLaunchError(null);
+    setCustodyLaunchReceipt(null);
+    setPendingCustodyLaunch({
+      id: `agent:${agentStartProposal.id}`,
+      rawPrompt: agentStartProposal.prompt,
+      goalPrompt: agentStartProposal.prompt,
+      attachments: [],
+      intent: {
+        recommendedTier: agentStartProposal.mode === 'overnight' ? 'overnight' : 'long-running',
+        category: 'explicit-custody',
+        reason: 'agent-request',
+        goalPrompt: agentStartProposal.prompt,
+      },
+      createdAt: agentStartProposal.createdAt,
+    });
+  }, [agentStartProposal, pendingCustodyLaunch, c.selectedBot, draftKey]);
+  const agentLaunchProposalId = pendingCustodyLaunch?.id.startsWith('agent:')
+    ? pendingCustodyLaunch.id.slice('agent:'.length)
+    : null;
+  const agentLaunchProposal = agentLaunchProposalId
+    ? agentProposals.proposals.find((item) => item.id === agentLaunchProposalId)
+    : undefined;
+  // The proposal can be settled elsewhere (another window, expiry): drop its stale card.
+  useEffect(() => {
+    if (agentLaunchProposalId && !agentLaunchProposal) setPendingCustodyLaunch(null);
+  }, [agentLaunchProposalId, agentLaunchProposal]);
+  const agentLaunchTarget = (() => {
+    const wanted = agentLaunchProposal?.bot?.trim().toLowerCase();
+    if (!wanted) return undefined;
+    return c.allCards.find(
+      (card) =>
+        card.kind === 'direct' &&
+        [card.id, card.profile ?? 'default', card.displayName].some(
+          (name) => name.toLowerCase() === wanted
+        )
+    );
+  })();
+  const agentCancelProposal = agentProposals.proposals.find((item) => item.kind === 'cancel');
+  const [agentCancelBusy, setAgentCancelBusy] = useState(false);
   const activityBotIds = new Set(taskBotIds.filter((id): id is string => !!id));
   const activityTasks = taskLedger.tasks.filter(
     (task) =>
@@ -564,6 +611,7 @@ export function BotConversationPane({
       return;
     }
     const modeName = custodyGuardLabel(decision.tier, language);
+    if (agentLaunchProposalId) void agentProposals.resolve(agentLaunchProposalId, 'confirmed');
     setPendingCustodyLaunch(null);
     setCustodyLaunchReceipt({
       id: `receipt:${Date.now()}`,
@@ -582,6 +630,11 @@ export function BotConversationPane({
   const handleSendPendingAsChat = async () => {
     if (!pendingCustodyLaunch) return;
     const launch = pendingCustodyLaunch;
+    if (agentLaunchProposalId) {
+      void agentProposals.resolve(agentLaunchProposalId, 'dismissed');
+      setPendingCustodyLaunch(null);
+      return;
+    }
     setPendingCustodyLaunch(null);
     setCustodyLaunchError(null);
     const sent = await c.sendPrompt(launch.rawPrompt, launch.attachments);
@@ -594,6 +647,13 @@ export function BotConversationPane({
   const handleCancelCustodyLaunch = () => {
     if (!pendingCustodyLaunch) return;
     const launch = pendingCustodyLaunch;
+    if (agentLaunchProposalId) {
+      // Not the user's own text: dismissing must not overwrite what they are typing.
+      void agentProposals.resolve(agentLaunchProposalId, 'dismissed');
+      setPendingCustodyLaunch(null);
+      setCustodyLaunchError(null);
+      return;
+    }
     setPendingCustodyLaunch(null);
     setCustodyLaunchError(null);
     setDraft(launch.rawPrompt);
@@ -626,7 +686,11 @@ export function BotConversationPane({
       ? 'paused'
       : null;
   const hasCustodyContent = Boolean(
-    pendingCustodyLaunch || custodyLaunchReceipt || activeCustodyTask || reportCustodyTask
+    pendingCustodyLaunch ||
+    custodyLaunchReceipt ||
+    activeCustodyTask ||
+    reportCustodyTask ||
+    agentCancelProposal
   );
   // 活动筛选：私聊过滤群组任务，群任务只在原群出现，杜绝跨群盲批。
   const drawerTasks = scopedLedgerTasks;
@@ -881,15 +945,42 @@ export function BotConversationPane({
                   {pendingCustodyLaunch && (
                     <BotCustodyLaunchCard
                       language={language}
-                      bot={bot}
-                      slug={slug}
+                      bot={agentLaunchTarget ?? bot}
+                      slug={
+                        agentLaunchTarget
+                          ? agentLaunchTarget.sessionId
+                            ? agentLaunchTarget.id
+                            : agentLaunchTarget.profile
+                          : slug
+                      }
                       allCards={c.allCards}
                       launch={pendingCustodyLaunch}
+                      fromAgent={Boolean(agentLaunchProposalId)}
                       submitting={submittingTask}
                       error={custodyLaunchError}
                       onConfirm={(decision) => void handleConfirmCustodyLaunch(decision)}
                       onSendAsChat={() => void handleSendPendingAsChat()}
                       onCancel={handleCancelCustodyLaunch}
+                    />
+                  )}
+                  {agentCancelProposal && (
+                    <BotAgentCancelCard
+                      language={language}
+                      bot={bot}
+                      slug={slug}
+                      taskTitle={agentCancelProposal.taskTitle ?? ''}
+                      submitting={agentCancelBusy}
+                      onKeep={() =>
+                        void agentProposals.resolve(agentCancelProposal.id, 'dismissed')
+                      }
+                      onConfirm={() => {
+                        setAgentCancelBusy(true);
+                        void agentProposals
+                          .resolve(agentCancelProposal.id, 'confirmed')
+                          .finally(() => {
+                            if (alive.current) setAgentCancelBusy(false);
+                          });
+                      }}
                     />
                   )}
                   {activeCustodyTask && (

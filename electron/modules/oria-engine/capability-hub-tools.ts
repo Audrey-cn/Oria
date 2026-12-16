@@ -1,3 +1,4 @@
+import { CONNECTOR_STOREFRONT } from '../../shared/connector-storefront-catalog';
 import {
   record,
   requiredString,
@@ -16,6 +17,8 @@ export interface OriaCoreMcpServer {
   enabled: boolean;
   tools: string[] | null;
   auth?: string;
+  browserSignInUnavailable?: boolean;
+  matchesLocalTemplate?: true;
 }
 
 export interface OriaCoreMcpRequiredEnvField {
@@ -26,6 +29,7 @@ export interface OriaCoreMcpRequiredEnvField {
 
 export interface OriaCoreMcpCatalogEntry {
   name: string;
+  browserSignIn?: 'google' | 'microsoft' | 'github' | 'x';
   description: string;
   source: string;
   transport: string;
@@ -113,14 +117,35 @@ export function parseOriaCoreMcpServerListPayload(payload: unknown): OriaCoreMcp
   if (!Array.isArray(servers)) throw new Error('Oria Core returned an invalid mcp server list');
   return servers.map((entry, index) => {
     const server = record(entry, `mcp server[${index}]`);
+    const name = requiredString(server.name, `mcp server[${index}].name`);
+    const command = nullableString(server.command, `mcp server[${index}].command`);
+    const args = stringArray(server.args, `mcp server[${index}].args`);
+    // Discovery consumers can identify an installed template without inspecting
+    // command arguments or accepting a server-supplied claim to be a built-in.
+    const template = CONNECTOR_STOREFRONT.find((item) => item.id === name)?.template;
+    const matchesLocalTemplate =
+      server.transport === 'stdio' &&
+      !server.url &&
+      template?.transport === 'stdio' &&
+      command === template.command &&
+      args.length === template.args.length &&
+      args.every((arg, i) => arg === template.args[i]);
     return {
-      name: requiredString(server.name, `mcp server[${index}].name`),
+      name,
       transport: typeof server.transport === 'string' ? server.transport : 'stdio',
-      command: nullableString(server.command, `mcp server[${index}].command`),
-      args: stringArray(server.args, `mcp server[${index}].args`),
+      command,
+      args,
+      ...(matchesLocalTemplate && { matchesLocalTemplate: true as const }),
       url: nullableString(server.url, `mcp server[${index}].url`),
       enabled: optionalBoolean(server.enabled, `mcp server[${index}].enabled`, true),
       ...(typeof server.auth === 'string' ? { auth: server.auth } : {}),
+      ...(server.browser_sign_in_unavailable === true &&
+        server.auth === 'oauth' &&
+        ((server.transport === 'stdio' &&
+          (server.name === 'microsoft-365' || server.name === 'onedrive')) ||
+          (server.transport === 'http' && (server.name === 'github' || server.name === 'x'))) && {
+          browserSignInUnavailable: true,
+        }),
       tools: mcpServerToolNames(server.tools, `mcp server[${index}].tools`),
     };
   });
@@ -137,8 +162,29 @@ export function parseOriaCoreMcpCatalogPayload(payload: unknown): {
   return {
     entries: entries.map((entry, index) => {
       const item = record(entry, `mcp catalog entry[${index}]`);
+      const name = requiredString(item.name, `mcp catalog entry[${index}].name`);
+      const provider = item.browser_sign_in;
+      const supportsSignIn =
+        ((provider === 'github' || provider === 'x') &&
+          name === provider &&
+          item.transport === 'http' &&
+          item.auth_type === 'oauth' &&
+          item.url ===
+            (name === 'github'
+              ? 'https://api.githubcopilot.com/mcp/readonly'
+              : 'https://api.x.com/mcp?read_only=true')) ||
+        (provider === 'google' &&
+          item.transport === 'http' &&
+          item.auth_type === 'oauth' &&
+          ['gmail', 'google-calendar', 'google-drive', 'google-docs', 'google-sheets'].includes(
+            name
+          )) ||
+        (provider === 'microsoft' &&
+          item.transport === 'stdio' &&
+          (name === 'microsoft-365' || name === 'onedrive'));
       return {
-        name: requiredString(item.name, `mcp catalog entry[${index}].name`),
+        name,
+        ...(supportsSignIn && !item.installed ? { browserSignIn: provider } : {}),
         description: typeof item.description === 'string' ? item.description : '',
         source: typeof item.source === 'string' ? item.source : '',
         transport: typeof item.transport === 'string' ? item.transport : 'stdio',
@@ -185,6 +231,7 @@ export interface OriaCoreMcpOAuthFlow {
   serverName: string;
   status: 'starting' | 'authorization_required' | 'approved' | 'error';
   authorizationUrl: string | null;
+  userCode?: string;
   error: string | null;
   tools: OriaCoreMcpToolInfo[] | null;
 }
@@ -231,7 +278,19 @@ export function parseOriaCoreMcpOAuthFlowPayload(payload: unknown): OriaCoreMcpO
   ) {
     throw new Error('Oria Core returned an invalid mcp oauth flow status');
   }
+  const code = row.user_code;
+  if (
+    code !== undefined &&
+    (typeof code !== 'string' ||
+      !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) ||
+      status !== 'authorization_required' ||
+      row.server_name !== 'github' ||
+      row.authorization_url !== 'https://github.com/login/device')
+  ) {
+    throw new Error('Invalid GitHub device authorization');
+  }
   return {
+    ...(typeof code === 'string' && { userCode: code }),
     flowId: requiredString(row.flow_id, 'mcp oauth flow flow_id'),
     serverName: requiredString(row.server_name, 'mcp oauth flow server_name'),
     status,

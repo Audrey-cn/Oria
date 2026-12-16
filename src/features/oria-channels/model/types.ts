@@ -16,6 +16,7 @@ export interface OriaCoreMessagingPlatform {
   gatewayRunning: boolean;
   errorMessage: string | null;
   restartGeneration: string | null;
+  qrAvailable?: boolean;
   dependencies?: {
     ready: boolean;
     missingPackages: string[];
@@ -78,6 +79,33 @@ export interface OriaCoreMessagingController {
 }
 
 export type OriaCoreChannelStatusTone = 'success' | 'danger' | 'warning' | 'muted';
+
+export function channelQrSetup(platform: OriaCoreMessagingPlatform) {
+  if (platform.configured || platform.state === 'connected') return null;
+  if (
+    platform.id === 'feishu' ||
+    platform.id === 'dingtalk' ||
+    platform.id === 'wecom' ||
+    platform.id === 'qqbot'
+  ) {
+    return platform.qrAvailable === true &&
+      !platform.enabled &&
+      !platform.restartGeneration &&
+      !platform.fields.some((field) => field.isSet)
+      ? platform.id
+      : null;
+  }
+  if (platform.id === 'whatsapp') {
+    if (platform.enabled || platform.fields.some((field) => field.isSet)) return null;
+    return platform.qrAvailable === true ? platform.id : 'bridge_missing';
+  }
+  if (platform.id !== 'telegram' && platform.id !== 'weixin') return null;
+  return platform.fields.some(
+    ({ key, isSet }) => isSet && /(?:^|_)(?:bot_token|account_id|token|base_url)$/i.test(key)
+  )
+    ? null
+    : platform.id;
+}
 
 export function channelStatusTone(platform: OriaCoreMessagingPlatform): OriaCoreChannelStatusTone {
   if (!platform.enabled) return 'muted';

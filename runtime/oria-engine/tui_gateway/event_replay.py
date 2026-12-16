@@ -91,7 +91,9 @@ def _stamp_event(obj: dict) -> None:
         seq = _replay_next_seq.get(sid, 0) + 1
         _replay_next_seq[sid] = seq
         params["seq"] = seq
-        if sid in _replay_forgotten:
+        # A preview operation is scoped to the currently attached document.
+        # A reconnect must never replay it into another tab or retain draft text.
+        if sid in _replay_forgotten or params.get("type") == "preview.act.request":
             _replay_evicted_through[sid] = seq
             return
         buf = _replay_buffers.get(sid)

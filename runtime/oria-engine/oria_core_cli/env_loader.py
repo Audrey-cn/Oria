@@ -131,6 +131,8 @@ def _record_supplied_names(report) -> set[str]:
     supplied = set(report.provenance)
     for src in report.sources:
         supplied.update(src.skipped_existing)
+    from oria_core_constants import DESKTOP_OAUTH_CLIENT_KEYS
+    supplied = {name for name in supplied if name.upper() not in DESKTOP_OAUTH_CLIENT_KEYS}
     _SOURCE_SUPPLIED_NAMES.update(supplied)
     return supplied
 
@@ -385,9 +387,12 @@ def _resolve_dotenv_assignments(
     ``os.environ``: a line sees *lookup_env* and the file's earlier lines (earlier lines win under
     *override*, the environment otherwise)."""
     from dotenv.variables import parse_variables
+    from oria_core_constants import DESKTOP_OAUTH_CLIENT_KEYS
 
     resolved: dict[str, str | None] = {}
     for name, value in assignments:
+        if name.upper() in DESKTOP_OAUTH_CLIENT_KEYS:
+            continue
         if value is not None:
             lookup = {**lookup_env, **resolved} if override else {**resolved, **lookup_env}
             value = "".join(atom.resolve(lookup) for atom in parse_variables(value))
@@ -912,8 +917,10 @@ def _publish_staged_env(staged: dict, environ_before: dict) -> None:
     """Copy into ``os.environ`` exactly the names the sources set in *staged* (value differs from
     *environ_before*). Sources only ever set names, so nothing is removed; a name nobody's source
     touched is left alone even if another thread changed it meanwhile."""
+    from oria_core_constants import DESKTOP_OAUTH_CLIENT_KEYS
+
     for name, value in staged.items():
-        if environ_before.get(name) != value:
+        if name.upper() not in DESKTOP_OAUTH_CLIENT_KEYS and environ_before.get(name) != value:
             os.environ[name] = value
 
 

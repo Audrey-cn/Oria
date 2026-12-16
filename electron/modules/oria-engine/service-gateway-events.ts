@@ -1,4 +1,5 @@
 import type { OriaCoreServerRequest } from './json-rpc-client';
+import { parseBrowserAssistanceAction } from '../../shared/browser-assistance';
 import { ToolStormBreaker } from '@oria/agent-core';
 import { profileSecretVault, profileEnvPath } from './profile-secret-vault';
 import { profileVaultMethods } from './profile-vault-methods';
@@ -21,7 +22,13 @@ import type {
   OriaCoreTurnQueueSnapshot,
 } from './service-types';
 import type { OriaCoreGatewayEvent } from './protocol';
-import { object, approvalEventPayload, runtimeProfile, turnQueueSnapshot } from './service-parsers';
+import {
+  object,
+  approvalEventPayload,
+  desktopReadMethod,
+  runtimeProfile,
+  turnQueueSnapshot,
+} from './service-parsers';
 import { assertOriaCoreTurnQueueOwner } from './service-session-targets';
 import { OriaCoreSessionReplay } from './service-session-replay';
 
@@ -215,6 +222,75 @@ export function registerOriaCoreGatewayEvents({
         }
       : undefined
   );
+  const dispatchPreviewAction = (
+    sessionId: string,
+    liveId: string,
+    id: string,
+    operation: unknown,
+    reply: (text: string) => Promise<void>
+  ) => {
+    const target = liveSessionTargets.get(sessionId);
+    const sessionOwners = owners.get(sessionId);
+    const windows = [...(sessionOwners ?? [])].filter((owner) => owner > 0);
+    const ownerId = windows.length === 1 ? windows[0] : undefined;
+    const deadline = Date.now() + 120_000;
+    const isCurrent = () => {
+      const mapped = liveToPublicSessions.get(liveId);
+      const current = liveSessionTargets.get(sessionId);
+      return (
+        ownerId !== undefined &&
+        sessionOwners?.has(ownerId) === true &&
+        sessionOwners === owners.get(sessionId) &&
+        ![...sessionOwners].some((id) => id > 0 && id !== ownerId) &&
+        mapped?.size === 1 &&
+        mapped.has(sessionId) &&
+        (publicToLiveSession.get(sessionId) ?? sessionId) === liveId &&
+        !!target &&
+        !!current &&
+        target.storedSessionId === current.storedSessionId &&
+        runtimeProfile(target.profile) === runtimeProfile(current.profile) &&
+        Date.now() < deadline
+      );
+    };
+    const action = parseBrowserAssistanceAction(operation);
+    if (ownerId === undefined || !target || !action || !isCurrent()) {
+      void reply(
+        JSON.stringify({
+          success: false,
+          error: 'Browser assistance unavailable. Do not retry automatically.',
+        })
+      ).catch(() => undefined);
+      return;
+    }
+    const expire = () =>
+      emit(ownerId, {
+        type: 'preview.act.expire',
+        session_id: sessionId,
+        payload: { request_id: id },
+      });
+    const identity = JSON.stringify([
+      runtimeProfile(target.profile),
+      target.storedSessionId,
+      liveId,
+    ]);
+    if (
+      !desktopPrompts.acceptPreview(id, {
+        sessionId,
+        ownerId,
+        identity,
+        operation: action,
+        reply,
+        isCurrent,
+        expire,
+      })
+    )
+      return;
+    emit(ownerId, {
+      type: 'preview.act.request',
+      session_id: sessionId,
+      payload: { request_id: id, ...action },
+    });
+  };
   const workerClarifications = new Map<string, { id: string; generation: number }>();
   const publishWorkerClarification = (sessionId: string, payload: Record<string, unknown>) => {
     if (
@@ -362,6 +438,14 @@ export function registerOriaCoreGatewayEvents({
       }
     }
     if (!hasOwnedSession || !boundSessionId) return false;
+    if (request.method === 'preview.act') {
+      const { session_id, ...operation } = request.params;
+      dispatchPreviewAction(boundSessionId, session_id, request.id, operation, async (text) => {
+        if (!request.respond({ value: text }))
+          throw new Error('Browser assistance connection closed.');
+      });
+      return true;
+    }
     return desktopPrompts.accept(boundSessionId, request);
   });
 
@@ -427,6 +511,18 @@ export function registerOriaCoreGatewayEvents({
     }
     const sessionOwners = owners.get(publicSessionId);
     if (!sessionOwners?.size) return;
+    if (event.type === 'preview.act.request' || event.type === 'preview.act.expire') {
+      const { request_id: id, ...operation } = object(event.payload);
+      if (typeof id !== 'string' || !id || id.trim() !== id || id.length > 256) return;
+      if (event.type === 'preview.act.expire') {
+        if (!Object.keys(operation).length) desktopPrompts.cancelPreviews(publicSessionId, { id });
+      } else {
+        dispatchPreviewAction(publicSessionId, event.session_id, id, operation, async (text) => {
+          await supervisor.request(desktopReadMethod.previewAct, { request_id: id, text });
+        });
+      }
+      return;
+    }
     if (event.type === 'tool.start' || event.type === 'tool.complete') {
       observeToolCall(event, event.session_id, publicSessionId);
     }
@@ -499,8 +595,18 @@ export function registerOriaCoreGatewayEvents({
     }
     if (event.type === 'request.cancel') {
       const id = object(event.payload).id;
-      if (typeof id === 'string') desktopPrompts.withdraw(id, publicSessionId);
+      if (typeof id === 'string') {
+        desktopPrompts.cancelPreviews(publicSessionId, { id });
+        desktopPrompts.withdraw(id, publicSessionId);
+      }
       return;
+    }
+    if (
+      event.type === 'turn.complete' ||
+      event.type === 'session.end' ||
+      event.type === 'session.error'
+    ) {
+      desktopPrompts.cancelPreviews(publicSessionId);
     }
     if (event.type === 'message.complete') {
       if (executionGenerations.get(publicSessionId) === event.execution_generation) {

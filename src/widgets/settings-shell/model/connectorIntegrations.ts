@@ -25,6 +25,47 @@ interface Details {
 // has its own provenance, permissions and setup.
 export const integrations = new Map<string, Details>([
   [
+    'google-super',
+    {
+      name: 'Google Super',
+      zh: '通过第三方 Composio 读写邮件、日历、云盘、文档和表格。',
+      en: 'Use your own Composio account and quota for Gmail, Calendar, Drive, Docs and Sheets.',
+      aliases: 'googlesuper google workspace gmail composio 谷歌 邮件 日历 云盘 文档 表格',
+      group: 'office',
+    },
+  ],
+  [
+    'tavily',
+    {
+      name: 'Tavily',
+      zh: '使用 Tavily 账号搜索网页、提取内容。此授权只用于 MCP 工具，不更改内置搜索服务。',
+      en: 'Search and extract pages with your Tavily account. MCP access leaves your built-in search settings unchanged.',
+      aliases: '联网搜索 搜索服务 web search extract',
+      group: 'knowledge',
+    },
+  ],
+  [
+    'asana',
+    {
+      name: 'Asana',
+      zh: '管理团队任务和项目。需工作区允许使用此应用。',
+      en: 'Manage tasks and projects with an app approved for your workspace.',
+      aliases: '团队 任务 项目',
+      group: 'office',
+    },
+  ],
+  [
+    'n8n-official',
+    {
+      name: 'n8n',
+      zh: '在 n8n 实例设置中启用 MCP，复制以 /mcp-server/http 结尾的服务器地址，随后在浏览器授权。',
+      en: 'Enable MCP in your n8n instance settings. Copy the server URL ending in /mcp-server/http, then authorize in your browser.',
+      source: 'https://docs.n8n.io/connect/connect-to-n8n-mcp-server/',
+      aliases: 'workflow 自动化',
+      group: 'dev',
+    },
+  ],
+  [
     'rss',
     {
       name: 'RSS / Atom',
@@ -86,7 +127,8 @@ export const integrations = new Map<string, Details>([
       en: 'Browse subreddit posts using an approved app with read permission.',
       group: 'social',
       aliases: '社区',
-      source: 'https://www.reddit.com/dev/api/',
+      source:
+        'https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki',
       packaged: true,
       manualToken: true,
     },
@@ -162,8 +204,8 @@ export const integrations = new Map<string, Details>([
     'microsoft-365',
     {
       name: 'Microsoft 365',
-      zh: '读取收件箱和日程摘要。需 Graph 委托权限 Mail.ReadBasic 和 Calendars.ReadBasic。',
-      en: 'Read inbox and event summaries with Graph delegated Mail.ReadBasic and Calendars.ReadBasic.',
+      zh: '查看收件箱中的发件人、邮件主题和主日历的日程摘要。',
+      en: 'See senders, subject lines and summaries of events on your primary calendar.',
       group: 'office',
       aliases: 'Outlook Microsoft 365 Office 邮箱 日历',
       source: 'https://learn.microsoft.com/graph/api/user-list-messages',
@@ -175,8 +217,8 @@ export const integrations = new Map<string, Details>([
     'onedrive',
     {
       name: 'OneDrive',
-      zh: '列出云盘根目录。需要 Microsoft Graph 的 Files.Read 委托权限。',
-      en: 'List drive root entries with Microsoft Graph Files.Read delegated permission.',
+      zh: '查看云盘根目录下的文件和文件夹名称及大小。',
+      en: 'See names and sizes of files and folders at the top level of your drive.',
       group: 'storage',
       aliases: '微软 网盘',
       source: 'https://learn.microsoft.com/graph/api/driveitem-list-children',
@@ -321,6 +363,8 @@ export const googleClient = [
   'GOOGLE_WORKSPACE_MCP_CLIENT_SECRET',
 ];
 export const publicFields = new Set([
+  'ASANA_CLIENT_ID',
+  'N8N_MCP_SERVER_URL',
   'REDDIT_USERNAME',
   'WEBDAV_URL',
   'WEBDAV_USERNAME',
@@ -328,7 +372,26 @@ export const publicFields = new Set([
   'GITHUB_MCP_CLIENT_ID',
   googleClient[0],
 ]);
+export const fieldHints = new Map([
+  [
+    'M365_GRAPH_ACCESS_TOKEN',
+    {
+      zh: '令牌需包含 Mail.ReadBasic 和 Calendars.ReadBasic 委托权限。',
+      en: 'The token needs delegated Mail.ReadBasic and Calendars.ReadBasic permissions.',
+    },
+  ],
+  [
+    'ONEDRIVE_GRAPH_ACCESS_TOKEN',
+    {
+      zh: '令牌需包含 Files.Read 委托权限。',
+      en: 'The token needs delegated Files.Read permission.',
+    },
+  ],
+]);
 export const fieldNames = new Map<string, string>([
+  ['ASANA_CLIENT_ID', 'Asana 应用客户端 ID'],
+  ['ASANA_CLIENT_SECRET', 'Asana 应用客户端密钥'],
+  ['N8N_MCP_SERVER_URL', 'n8n 服务器地址'],
   ['WEBDAV_URL', 'HTTPS 根目录地址'],
   ['WEBDAV_USERNAME', '用户名'],
   ['WEBDAV_PASSWORD', '应用专用密码'],
@@ -353,14 +416,21 @@ export function oauthGuide(keys: string[]) {
     return {
       google: true,
       source: 'https://developers.google.com/workspace/guides/configure-mcp-servers',
-      zh: '在 Google Cloud 启用对应 API，创建 Web 应用 OAuth 客户端并允许 AI 代理使用。五项 Workspace 服务共用当前伙伴的应用凭据，各自授权只读范围。',
-      en: 'Enable the API and allow AI agents for a Google Web application OAuth client. Five Workspace services share the client within this profile, each with separate read-only consent.',
+      zh: '首次使用请从 Google 下载桌面应用配置，或导入管理员提供的文件。当前伙伴的五项服务共用一次配置，分别申请只读授权。',
+      en: 'Download a desktop client file from Google or import one from your administrator. This profile shares it across five services, each with separate read-only consent.',
+    };
+  if (keys.includes('ASANA_CLIENT_ID'))
+    return {
+      source: 'https://developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server',
+      callback: 'http://localhost:27890/callback',
+      zh: '在 Asana 创建 MCP 应用，在 Manage distribution 中允许目标工作区。授权可能包括写入，请核对权限。',
+      en: 'Create an Asana MCP app and allow this workspace in Manage distribution. Check for write permissions before approving.',
     };
   if (keys.includes('X_MCP_CLIENT_ID'))
     return {
       source: 'https://docs.x.com/tools/mcp',
-      zh: '使用单独的 X OAuth 2.0 原生应用，切换到生产环境并开通按量计费。复用其他客户端的应用可能撤销原授权。',
-      en: 'Use a dedicated X OAuth 2.0 Native App in Production with pay-per-use enabled. Sharing an app may revoke earlier grants.',
+      zh: '使用单独的 X OAuth 2.0 原生应用。调用可能计费，同一账号再次授权可能使原连接失效。',
+      en: 'Use a dedicated X OAuth 2.0 Native App. API fees may apply. Authorizing the same account again may revoke earlier grants.',
     };
   if (keys.includes('GITHUB_MCP_CLIENT_ID'))
     return {

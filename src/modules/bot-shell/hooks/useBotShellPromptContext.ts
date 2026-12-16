@@ -34,6 +34,8 @@ const chiefDelegationGuidance = [
   "For a named Bot in this roster, use message_agent with target set to its canonical slug so the task appears in that Bot's own DM. Request a structured result (status, findings, artifacts, blockers).",
   'Use delegate_task only for ephemeral anonymous subtasks; prefer synchronous completion.',
   'message_agent acknowledges queued delivery, not completion. Follow its supported completion notification or polling instructions; once results arrive, always provide the user a consolidated summary attributed to the Bot.',
+  'Roster entries carry a `capabilities` summary (engine, model, connectors, workspace). Use it to pick a Bot that already has the needed connector; if none does, tell the user which Bot lacks which connector instead of delegating blindly. `terminal on <alias>` means that Bot\'s terminal and file tools run on that remote host; its browser, MCP connectors and desktop tools stay on this Mac.',
+  'Entries with engine "cli" are Codex/Claude Code Bots: they have no connectors and cannot receive message_agent or forwards. Never delegate to them; suggest the user talk to them directly.',
   'Each Bot in the roster has a dual identity: 中文备注名 (id: english-slug). Users or collaborators may refer to Bots using either the Chinese display name OR the internal English slug — both names point to the same Bot. Understand both references bidirectionally.',
 ];
 
@@ -44,7 +46,8 @@ export function botShellPromptWithContext(
   direct: boolean,
   profiles: readonly BotProfile[],
   language: 'zh' | 'en' = 'en',
-  deviceContext?: BotDeviceAwarenessContext
+  deviceContext?: BotDeviceAwarenessContext,
+  capabilities?: Readonly<Record<string, string>>
 ): string {
   if (!direct || text.trimStart().startsWith('/')) return text;
   const chief = profile === null || profile.toLowerCase() === 'default';
@@ -58,7 +61,6 @@ export function botShellPromptWithContext(
     if (
       !slug ||
       slug.toLowerCase() === 'default' ||
-      readBotBackendConfig(slug).engine !== 'oriaCore' ||
       seen.has(slug) ||
       bot.kind === 'group' ||
       bot.conversationKind === 'group' ||
@@ -69,16 +71,24 @@ export function botShellPromptWithContext(
     )
       return [];
     seen.add(slug);
+    const engine = readBotBackendConfig(slug).engine;
+    const summary = capabilities?.[slug];
     return [
       {
         displayName: getBotAppearance(slug).displayName?.trim() || bot.name || slug,
         slug,
         description: bot.description ?? '',
+        ...(engine === 'oriaCore' ? {} : { engine: 'cli' }),
+        ...(summary ? { capabilities: summary } : {}),
       },
     ];
   });
+  const hasCli = bots.some((bot) => 'engine' in bot);
+  const guidance = chiefDelegationGuidance.filter(
+    (line) => hasCli || !line.startsWith('Entries with engine "cli"')
+  );
   const effectiveGuidance =
-    chief && bots.length ? [...chiefDelegationGuidance, ...commonGuidance] : commonGuidance;
+    chief && bots.length ? [...guidance, ...commonGuidance] : commonGuidance;
   const context = {
     version: 1,
     ...(chief && bots.length ? { bots } : {}),

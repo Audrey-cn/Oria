@@ -139,8 +139,28 @@ TOOLSETS = {
         "reactions, appearance (GUI sessions only)",
         ["read_terminal", "close_terminal", "desktop_preview", "drive_preview",
          "annotate_preview", "read_window_below", "focus_pane", "react_to_message",
-         "gui_tour", "show_tip", "set_theme", "oria_settings_get", "oria_settings_set",
-         "oria_connectors_list"],
+         "gui_tour", "show_tip", "set_theme", "oria_settings_get", "oria_settings_set"],
+    ),
+    # Read-only connector inventory. NOT a GUI affordance: cron jobs, custody/overnight runs, delegated
+    # children and messaging-channel Bot turns also run inside the Oria desktop host and must reach the
+    # same local authenticated bridge the Connector-First prompt tells them to call. model_tools
+    # folds it in whenever the host is present; its check_fn hides it everywhere else.
+    "oria_connectors": _ts(
+        "Read-only Oria Extension Center connector inventory (any session of the Oria desktop host)",
+        ["oria_connectors_list"],
+    ),
+    # Bot task ledger. Start and cancel only file a proposal the user must confirm in the desktop UI;
+    # steer is a soft note. GUI sessions (desktop_ui) get all four. Unattended or remote sessions (cron,
+    # custody/overnight runs, delegated children, messaging-channel Bot turns) get read-only listing:
+    # nobody is there to confirm, and channel text or a task's own output must not be able to redirect
+    # or stop the user's other tasks. model_tools folds the right set in; check_fn hides both elsewhere.
+    "oria_tasks": _ts(
+        "Oria Bot task ledger: list, propose start/cancel (user confirms), soft steer (desktop sessions)",
+        ["oria_task_list", "oria_task_start", "oria_task_steer", "oria_task_cancel"],
+    ),
+    "oria_tasks_readonly": _ts(
+        "Read-only Oria Bot task ledger listing (cron, custody, delegated and channel-Bot sessions)",
+        ["oria_task_list"],
     ),
     "onboarding": _ts("First-run onboarding cards; folded in only for the onboarding chat (tui_gateway/methods_onboarding.py)",
                       ["setup_beat"], platforms=frozenset({"desktop"})),

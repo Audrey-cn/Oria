@@ -1,7 +1,7 @@
 """Explicit RFC 8628 MCP login, sharing SDK discovery, client auth and token storage.
 
 The SDK still owns runtime requests and refresh. Device authorization is only
-started by `hermes mcp login/reauth`, never a background reconnect.
+started by explicit CLI or dashboard login, never a background reconnect.
 """
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ import time
 from mcp.shared.auth import OAuthMetadata
 from pydantic import AnyHttpUrl
 
+from tools import oria_direct_oauth as direct
+
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
 
@@ -20,6 +22,141 @@ class DeviceOAuthMetadata(OAuthMetadata):
     # RFC 8414 makes authorization_endpoint optional for grants not using it.
     authorization_endpoint: AnyHttpUrl | None = None
     device_authorization_endpoint: AnyHttpUrl
+
+
+def github_client_metadata():
+    from mcp.shared.auth import OAuthClientMetadata
+
+    return OAuthClientMetadata(client_name="Oria", scope=direct.GITHUB_DEVICE_SCOPE,
+                               redirect_uris=None, grant_types=[DEVICE_GRANT, "refresh_token"],
+                               response_types=[], token_endpoint_auth_method="none")
+
+
+def bind_github_issuer(context):
+    # GitHub's device flow has fixed endpoints, including after a cold restart.
+    context.auth_server_url = direct.GITHUB_ISSUER
+    context.oauth_metadata = DeviceOAuthMetadata(
+        issuer=direct.GITHUB_ISSUER, token_endpoint=direct.GITHUB_TOKEN_ENDPOINT,
+        device_authorization_endpoint=direct.GITHUB_DEVICE_ENDPOINT,
+        grant_types_supported=[DEVICE_GRANT, "refresh_token"],
+        token_endpoint_auth_methods_supported=["none"],
+    )
+
+
+_GITHUB_ERRORS = {
+    "access_denied": "GitHub access_denied. Restart sign-in to approve access.",
+    "expired_token": "GitHub expired_token. Restart sign-in for a new code.",
+    "incorrect_device_code": "GitHub incorrect_device_code. Restart sign-in for a new code.",
+    "incorrect_client_credentials": "GitHub incorrect_client_credentials. Check the OAuth App registration.",
+    "device_flow_disabled": "GitHub device_flow_disabled. Enable device flow in the OAuth App settings.",
+    "invalid_scope": "GitHub invalid_scope. Only read:user access is supported.",
+}
+
+
+def _github_response(response, *, polling=False):
+    # GitHub also returns HTTP 200 for OAuth errors. Never forward the body or
+    # an arbitrary error string to the dashboard.
+    if response.status_code not in (200, 400, 401, 403):
+        raise RuntimeError("GitHub device request failed. Check the network and try again.")
+    data = response.json()
+    if not isinstance(data, dict):
+        raise ValueError
+    if "error" in data:
+        error = data["error"]
+        if polling and error in ("authorization_pending", "slow_down"):
+            return data
+        raise RuntimeError(_GITHUB_ERRORS.get(error, "GitHub rejected device sign-in. Try again."))
+    if response.status_code != 200:
+        raise RuntimeError("GitHub device request failed. Check the network and try again.")
+    return data
+
+
+def _check_github_flow(flow):
+    if flow.cancelled or flow.status in ("error", "approved"):
+        raise RuntimeError("GitHub device sign-in cancelled.")
+
+
+async def _github_grant(client, provider, flow):
+    client_id = provider.context.client_info.client_id
+    _check_github_flow(flow)
+    data = _github_response(await client.post(
+        direct.GITHUB_DEVICE_ENDPOINT, headers={"Accept": "application/json"},
+        data={"client_id": client_id, "scope": direct.GITHUB_DEVICE_SCOPE},
+    ))
+    if data.get("verification_uri") != "https://github.com/login/device":
+        raise RuntimeError("Invalid GitHub verification URI. Restart device sign-in.")
+    if any(not isinstance(data.get(key), str) or not data[key].strip() for key in ("device_code", "user_code")):
+        raise ValueError
+    interval = _positive_seconds(data.get("interval", 5), "interval")
+    deadline = time.monotonic() + min(_positive_seconds(data["expires_in"], "expires_in"), 300)
+    _check_github_flow(flow)
+    await flow.publish_github_code(data["user_code"])
+    form = {"client_id": client_id, "device_code": data["device_code"], "grant_type": DEVICE_GRANT}
+    return await _poll_github(client, provider, flow, form, interval, deadline)
+
+
+async def _poll_github(client, provider, flow, form, interval, deadline):
+    from mcp.shared.auth import OAuthToken
+    from tools.mcp_tool import sdk_httpx
+
+    httpx = sdk_httpx()
+    while True:
+        _check_github_flow(flow)
+        if deadline - time.monotonic() <= interval:
+            raise RuntimeError(_GITHUB_ERRORS["expired_token"])
+        # Check for cancellation during long slow_down windows, including
+        # the mandatory interval before the first request.
+        delay = interval
+        while delay > 0:
+            await asyncio.sleep(min(1, delay))
+            _check_github_flow(flow)
+            delay -= 1
+        request = provider._prepare_token_request(httpx.Request("POST", direct.GITHUB_TOKEN_ENDPOINT, data=form))
+        try:
+            response = await asyncio.wait_for(client.send(request), timeout=deadline - time.monotonic())
+        except (TimeoutError, httpx.TimeoutException):
+            interval *= 2
+            continue
+        _check_github_flow(flow)
+        result = _github_response(response, polling=True)
+        if result.get("error") == "slow_down":
+            interval = max(interval + 5, _positive_seconds(result.get("interval", interval + 5), "interval"))
+        elif "error" not in result:
+            tokens = OAuthToken.model_validate(result)
+            if tokens.scope != direct.GITHUB_DEVICE_SCOPE:
+                raise RuntimeError(_GITHUB_ERRORS["invalid_scope"])
+            if not direct.valid_github_grant(tokens) or (tokens.expires_in is not None and tokens.expires_in <= 0):
+                raise ValueError
+            return tokens
+
+
+async def login_github_desktop(name, server_url, oauth_config, flow):
+    """Stage a user-initiated grant. Only the worker may publish after probing."""
+    from tools.mcp_dashboard_oauth import get_dashboard_oauth_flow, oauth_staging_home
+    from tools.mcp_oauth_manager import OriaCoreMCPOAuthProvider
+    from tools.mcp_oauth_provider import prepare_oauth_config, build_provider_kwargs
+    from tools.mcp_tool import sdk_httpx
+
+    if (name != "github" or not isinstance(oauth_config, dict) or not direct.is_github_device(server_url, oauth_config)
+            or get_dashboard_oauth_flow() is not flow or not oauth_staging_home(name) or flow.status != "starting"):
+        raise RuntimeError("Start GitHub device sign-in from the configured Oria connection.")
+    cfg, storage = prepare_oauth_config(name, server_url, oauth_config)
+    provider = OriaCoreMCPOAuthProvider(server_url=server_url, server_name=name, preregistered=True,
+                                      **build_provider_kwargs(cfg, storage, ssh_proxy_hint=False))
+    bind_github_issuer(provider.context)
+    httpx = sdk_httpx()
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            await _register(client, provider, cfg)
+            tokens = await _github_grant(client, provider, flow)
+    except (ValueError, TypeError, KeyError, OverflowError):
+        raise RuntimeError("Invalid GitHub device response. Restart sign-in.") from None
+    except (httpx.HTTPError, TimeoutError):
+        raise RuntimeError("GitHub device request failed. Check the network and try again.") from None
+    _check_github_flow(flow)
+    await storage.set_client_info(provider.context.client_info)
+    storage.save_oauth_metadata(provider.context.oauth_metadata)
+    await provider._store_tokens(tokens)
 
 
 async def _discover(client, provider):
@@ -209,6 +346,8 @@ async def login_device(name, server_url, oauth_config):
     from tools.mcp_tool import sdk_httpx
 
     cfg, storage = prepare_oauth_config(name, server_url, oauth_config)
+    if cfg.get("_oria_github_device"):
+        raise RuntimeError("Start GitHub device sign-in from the configured Oria connection.")
     # Device flow never binds a callback socket or uses the hosted browser CIMD.
     cfg["_resolved_port"] = cfg.get("redirect_port", 8420)
     provider = OriaCoreMCPOAuthProvider(server_url=server_url, server_name=name, storage=storage,

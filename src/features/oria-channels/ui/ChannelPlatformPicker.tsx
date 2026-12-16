@@ -2,21 +2,41 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 
 import type { ChannelsCopy } from './copy';
-import type { OriaCoreMessagingPlatform } from '../model/types';
+import { channelQrSetup, type OriaCoreMessagingPlatform } from '../model/types';
 import { ChannelPlatformIcon, ChannelStatusDot } from './ChannelPlatformList';
 
 const spotlightPlatformIds = ['feishu', 'telegram', 'slack', 'discord', 'whatsapp'];
+
+// Keep existing channels accessible, then use the actual remaining fields.
+// A fieldless platform can still require an external bridge or a pairing step.
+function setupRank(platform: OriaCoreMessagingPlatform, canScan: boolean) {
+  if (platform.configured || platform.enabled) return 0;
+  if (canScan) return 1;
+  if (platform.id === 'whatsapp') return 3;
+  const missing = platform.fields.filter((field) => field.required && !field.isSet);
+  if (
+    missing.some(({ key }) =>
+      /(?:^|_)(?:(?:app|client|corp|project)_(?:id|secret)|service_account_json)$/i.test(key)
+    )
+  )
+    return 4;
+  if (missing.length && missing.every(({ key }) => /(?:^|_)(?:token|api_key)$/i.test(key)))
+    return 2;
+  return missing.length ? 3 : 2;
+}
 
 export function ChannelPlatformPicker({
   platforms,
   selectedPlatformId,
   pendingCounts,
+  qrEnabled = false,
   copy,
   onSelect,
 }: {
   platforms: OriaCoreMessagingPlatform[];
   selectedPlatformId: string | null;
   pendingCounts: Record<string, number>;
+  qrEnabled?: boolean;
   copy: ChannelsCopy;
   onSelect(platformId: string): void;
 }) {
@@ -31,15 +51,33 @@ export function ChannelPlatformPicker({
   const selectedPending = selected ? (pendingCounts[selected.id] ?? 0) : 0;
   const normalizedQuery = query.trim().toLowerCase();
   const wechatId = platforms.some(({ id }) => id === 'weixin') ? 'weixin' : 'wechat';
-  const spotlightIds = [wechatId, ...spotlightPlatformIds];
+  // Surface available scan flows before asking users to open advanced channels.
+  // Older runtimes without a capability flag keep their original grouping.
+  const spotlightIds = [
+    wechatId,
+    ...spotlightPlatformIds,
+    ...platforms
+      .filter(
+        (p) =>
+          ['dingtalk', 'wecom', 'qqbot'].includes(p.id) && (canScan(p) || p.configured || p.enabled)
+      )
+      .map((p) => p.id),
+  ];
+  function canScan(platform: OriaCoreMessagingPlatform) {
+    const setup = channelQrSetup(platform);
+    return qrEnabled && setup !== null && setup !== 'bridge_missing';
+  }
+  function compareSetup(a: OriaCoreMessagingPlatform, b: OriaCoreMessagingPlatform) {
+    return setupRank(a, canScan(a)) - setupRank(b, canScan(b));
+  }
   const filtered = platforms.filter(
     ({ id, name }) =>
       name.toLowerCase().includes(normalizedQuery) || id.toLowerCase().includes(normalizedQuery)
   );
-  const spotlight = spotlightIds.flatMap(
-    (id) => filtered.find((platform) => platform.id === id) ?? []
-  );
-  const advanced = filtered.filter(({ id }) => !spotlightIds.includes(id));
+  const spotlight = spotlightIds
+    .flatMap((id) => filtered.find((platform) => platform.id === id) ?? [])
+    .sort(compareSetup);
+  const advanced = filtered.filter(({ id }) => !spotlightIds.includes(id)).sort(compareSetup);
   const advancedExpanded = advancedOverride ?? (normalizedQuery !== '' && advanced.length > 0);
 
   useEffect(() => {
@@ -74,6 +112,7 @@ export function ChannelPlatformPicker({
           type="button"
           role="option"
           aria-selected={isSelected}
+          aria-description={canScan(platform) ? copy.qrSetup : undefined}
           data-channel-platform={platform.id}
           onClick={() => {
             onSelect(platform.id);
@@ -86,6 +125,11 @@ export function ChannelPlatformPicker({
           <ChannelStatusDot platform={platform} />
           <ChannelPlatformIcon platform={platform} />
           <span className="min-w-0 flex-1 truncate">{platform.name}</span>
+          {canScan(platform) && (
+            <span aria-hidden className="shrink-0 text-[11px] text-text-400">
+              {copy.qrSetup}
+            </span>
+          )}
           {pending > 0 ? (
             <span
               data-channel-pending-badge={platform.id}

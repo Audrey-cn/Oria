@@ -628,3 +628,118 @@ def test_timeout_on_a_cimd_flow_names_the_document_and_the_escape_hatch(monkeypa
 
     assert _CIMD_CLIENT_METADATA_URL in message
     assert "cimd: false" in message
+
+
+# ---------------------------------------------------------------------------
+# Oria's own document + ORIA_OAUTH_CLIENT_METADATA_URL
+# ---------------------------------------------------------------------------
+
+_ORIA_DOCUMENT_PATH = (
+    Path(__file__).resolve().parents[4] / "docs" / "oauth" / "client-metadata.json"
+)
+_ORIA_URL = "https://audrey-cn.github.io/Oria/oauth/client-metadata.json"
+
+
+@pytest.fixture
+def fresh_identity_log(monkeypatch):
+    import tools.mcp_oauth as mod
+
+    monkeypatch.setattr(mod, "_cimd_identity_logged", False)
+    monkeypatch.delenv("ORIA_OAUTH_CLIENT_METADATA_URL", raising=False)
+
+
+def test_oria_client_metadata_document_matches_code(tmp_path, monkeypatch):
+    """docs/oauth/client-metadata.json must list exactly the callbacks the
+    pinned-port CIMD flow can build, and carry its own URL as client_id."""
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    doc = json.loads(_ORIA_DOCUMENT_PATH.read_text())
+
+    expected = set()
+    for host in _CIMD_REDIRECT_HOSTS:
+        for port in _CIMD_PORTS:
+            cfg = {"redirect_host": host, "_resolved_port": port}
+            expected.add(str(_build_client_metadata(cfg).redirect_uris[0]))
+    assert set(doc["redirect_uris"]) == expected
+    assert len(doc["redirect_uris"]) == len(expected)
+    assert doc["client_id"] == _ORIA_URL
+    assert _is_valid_cimd_url(doc["client_id"])
+    assert doc["client_name"] == "Oria"
+    assert doc["application_type"] == "native"
+    assert doc["token_endpoint_auth_method"] == "none"
+    assert {"authorization_code", "refresh_token"} <= set(doc["grant_types"])
+    assert doc["response_types"] == ["code"]
+    assert "client_secret" not in doc
+
+
+def test_unset_env_keeps_upstream_identity_and_logs_once(
+    tmp_path, monkeypatch, private_ports, fresh_identity_log, caplog
+):
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    with caplog.at_level("INFO", logger="tools.mcp_oauth"):
+        first = _maybe_use_cimd({}, OriaCoreTokenStorage("a"))
+        second = _maybe_use_cimd({}, OriaCoreTokenStorage("b"))
+    assert first[0] == second[0] == _CIMD_CLIENT_METADATA_URL
+    assert sum("upstream" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_env_override_is_used(tmp_path, monkeypatch, private_ports, fresh_identity_log):
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    monkeypatch.setenv("ORIA_OAUTH_CLIENT_METADATA_URL", _ORIA_URL)
+    assert _maybe_use_cimd({}, OriaCoreTokenStorage("srv"))[0] == _ORIA_URL
+
+
+def test_per_server_url_beats_env(tmp_path, monkeypatch, private_ports, fresh_identity_log):
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    monkeypatch.setenv("ORIA_OAUTH_CLIENT_METADATA_URL", _ORIA_URL)
+    cfg = {"client_metadata_url": "https://example.com/mine.json"}
+    assert _maybe_use_cimd(cfg, OriaCoreTokenStorage("srv"))[0] == "https://example.com/mine.json"
+
+
+@pytest.mark.parametrize("bad", [
+    "http://example.com/cimd.json", "https://example.com/", "https://example.com",
+    "https://example.com/a.json#x", "https://u:p@example.com/a.json",
+    "https://example.com/../a.json", "not a url",
+])
+def test_invalid_env_falls_back_to_upstream(
+    bad, tmp_path, monkeypatch, private_ports, fresh_identity_log, caplog
+):
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    monkeypatch.setenv("ORIA_OAUTH_CLIENT_METADATA_URL", bad)
+    with caplog.at_level("WARNING", logger="tools.mcp_oauth"):
+        result = _maybe_use_cimd({}, OriaCoreTokenStorage("srv"))
+    assert result is not None and result[0] == _CIMD_CLIENT_METADATA_URL
+    assert any("ORIA_OAUTH_CLIENT_METADATA_URL" in r.getMessage() for r in caplog.records)
+
+
+def test_env_key_is_launch_only():
+    from oria_core_constants import DESKTOP_OAUTH_CLIENT_KEYS, is_launch_only_env_key
+
+    assert "ORIA_OAUTH_CLIENT_METADATA_URL" in DESKTOP_OAUTH_CLIENT_KEYS
+    assert is_launch_only_env_key("oria_oauth_client_metadata_url")
+
+
+def test_changed_url_keeps_cached_registration_until_it_is_poisoned(
+    tmp_path, monkeypatch, private_ports, fresh_identity_log
+):
+    """Old client_id on disk + new env URL: no crash, no loop, old identity
+    stays; after poison_client_registration the new document is presented."""
+    monkeypatch.setenv("ORIA_CORE_HOME", str(tmp_path))
+    storage = OriaCoreTokenStorage("srv")
+    storage._client_info_path().parent.mkdir(parents=True, exist_ok=True)
+    storage._client_info_path().write_text(json.dumps({
+        "client_id": _CIMD_CLIENT_METADATA_URL,
+        "redirect_uris": [f"http://127.0.0.1:{private_ports[0]}/callback"],
+    }))
+    monkeypatch.setenv("ORIA_OAUTH_CLIENT_METADATA_URL", _ORIA_URL)
+
+    for _ in range(2):  # repeated flows are stable
+        cfg: dict = {}
+        port = _configure_callback_port(cfg, storage)
+        assert "_cimd_url" not in cfg
+        assert port == private_ports[0]
+    assert json.loads(storage._client_info_path().read_text())["client_id"] == _CIMD_CLIENT_METADATA_URL
+
+    assert storage.poison_client_registration() is True
+    cfg = {}
+    _configure_callback_port(cfg, storage)
+    assert cfg["_cimd_url"] == _ORIA_URL

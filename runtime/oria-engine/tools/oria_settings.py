@@ -24,26 +24,42 @@ def _current_profile() -> str:
         return "default"
 
 
+_UNAVAILABLE = "Oria desktop settings are unavailable. Open the desktop app and retry."
+_CONNECTOR_HINT = (
+    " Connector status could not be verified: do not guess it. In a scheduled or background run, stop and "
+    "report this blocker; in chat, ask the user to open the Oria desktop app and retry."
+)
+
+
 def _call(tool, args, *, max_bytes=16384):
+    """POST to the app's loopback bridge. Failures return a clear tool error, never raise: this tool also
+    runs in cron, delegated and channel-Bot sessions whose gateway can outlive the Electron process."""
     connection = None
+    reason = _UNAVAILABLE
     try:
-        descriptor = json.loads(Path(os.environ["ORIA_SETTINGS_BRIDGE_FILE"]).read_text("utf-8"))
-        port, token = descriptor["port"], descriptor["token"]
-        if type(port) is not int or not 0 < port < 65536 or not re.fullmatch(r"[0-9a-f]{64}", token):
-            raise ValueError("Invalid descriptor")
-        # A fixed loopback host, no environment proxy and no redirects.
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        connection.request("POST", "/" + tool, json.dumps(args).encode(),
-                           {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-        response = connection.getresponse()
-        if response.status == 200:
-            return json.dumps(json.loads(response.read(max_bytes)), ensure_ascii=False)
-    except (OSError, KeyError, ValueError, TypeError, http.client.HTTPException):
-        pass
+        try:
+            descriptor = json.loads(Path(os.environ["ORIA_SETTINGS_BRIDGE_FILE"]).read_text("utf-8"))
+            port, token = descriptor["port"], descriptor["token"]
+            if type(port) is not int or not 0 < port < 65536 or not re.fullmatch(r"[0-9a-f]{64}", token):
+                raise ValueError("Invalid descriptor")
+        except (OSError, KeyError, ValueError, TypeError):
+            reason = "Oria desktop settings are unavailable (the desktop app is not running or restarted). Open the desktop app and retry."
+        else:
+            # A fixed loopback host, no environment proxy and no redirects.
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request("POST", "/" + tool, json.dumps(args).encode(),
+                               {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+            response = connection.getresponse()
+            if response.status == 200:
+                return json.dumps(json.loads(response.read(max_bytes)), ensure_ascii=False)
+            reason = f"Oria desktop settings are unavailable (the app answered HTTP {response.status}). Retry once, then report it."
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
+        reason = "Oria desktop settings are unavailable (the desktop app is not reachable). Open the desktop app and retry."
     finally:
         if connection is not None:
             connection.close()
-    return tool_error("Oria desktop settings are unavailable. Open the desktop app and retry.")
+    hint = _CONNECTOR_HINT if tool == "oria_connectors_list" else ""
+    return tool_error(reason + hint)
 
 
 def _choices(*values):
@@ -93,7 +109,7 @@ def _call_connectors_list(args: dict) -> str:
 
 registry.register(
     name="oria_connectors_list",
-    toolset="desktop_ui",
+    toolset="oria_connectors",
     check_fn=_available,
     schema={
         "name": "oria_connectors_list",
@@ -126,3 +142,93 @@ registry.register(
     },
     handler=lambda args, **kw: _call_connectors_list(args),
 )
+
+
+# --- Bot task ledger -------------------------------------------------------------------------------
+# list/steer act directly (steer is the same soft note the task card offers); start/cancel only FILE a
+# proposal that the desktop shows as the custody launch card / a stop confirmation. Nothing starts or
+# stops until the user confirms, so the tool result says so and the model must not claim success.
+
+_TASK_STATUSES = ["all", "active", "queued", "running", "awaiting_approval", "paused", "retrying",
+                  "completed", "failed", "cancelled"]
+
+
+def _string_args(args: dict, *names: str) -> dict:
+    payload = {}
+    if isinstance(args, dict):
+        for name in names:
+            value = args.get(name)
+            if isinstance(value, str) and value.strip():
+                payload[name] = value.strip()
+    return payload
+
+
+def _task_tool(tool: str, *names: str):
+    return lambda args, **kw: _call(tool, _string_args(args, *names), max_bytes=131072)
+
+
+_TASK_SCHEMAS = [
+    (
+        "oria_task_list",
+        "List the user's Bot tasks (custody / overnight / long-running) from the Oria task ledger with their "
+        "live status, progress, restart-pause reason and result summary. Call it before starting, steering "
+        "or cancelling a task, and whenever the user asks what is running, paused or finished.",
+        {
+            "status": {"type": "string", "enum": _TASK_STATUSES,
+                       "description": "Optional filter. 'active' = queued, running, awaiting approval, paused or retrying."},
+            "bot": {"type": "string",
+                    "description": "Optional Bot profile name ('default' for Chief Oria) to filter by."},
+        },
+        [],
+        ("status", "bot"),
+    ),
+    (
+        "oria_task_start",
+        "Propose a long-running custody task or an unattended overnight task for a Bot. This does NOT start "
+        "anything: the desktop shows the user a confirmation card and the task begins only after they confirm. "
+        "Say so plainly, never claim it started, and do not repeat the call (identical requests are merged). "
+        "Use it when the user asked to hand work off (e.g. 'run this overnight'), not for ordinary chat work.",
+        {
+            "bot": {"type": "string", "description": "Bot profile name that should run it ('default' = Chief Oria)."},
+            "title": {"type": "string", "description": "Short task title (optional)."},
+            "prompt": {"type": "string",
+                       "description": "The complete, self-contained goal for the task, including success criteria."},
+            "mode": {"type": "string", "enum": ["custody", "overnight"],
+                     "description": "custody = long-running with checkpoints; overnight = unattended with a 12 hour budget."},
+            "acceptance_criteria": {"type": "string", "description": "Optional verifiable definition of done."},
+        },
+        ["bot", "prompt", "mode"],
+        ("bot", "title", "prompt", "mode", "acceptance_criteria"),
+    ),
+    (
+        "oria_task_steer",
+        "Add a soft guidance note to a running, paused or queued task (the same as the user's steer box). "
+        "It does not interrupt the task; it is injected live when possible, otherwise applied at the next "
+        "checkpoint. Get task_id from oria_task_list.",
+        {
+            "task_id": {"type": "string", "description": "Task id from oria_task_list."},
+            "note": {"type": "string", "description": "The guidance to add (what to change or watch for)."},
+        },
+        ["task_id", "note"],
+        ("task_id", "note"),
+    ),
+    (
+        "oria_task_cancel",
+        "Propose stopping a task. This does NOT stop anything: the desktop asks the user to confirm. Say so "
+        "plainly and do not repeat the call. Get task_id from oria_task_list.",
+        {"task_id": {"type": "string", "description": "Task id from oria_task_list."}},
+        ["task_id"],
+        ("task_id",),
+    ),
+]
+
+for _name, _description, _properties, _required, _keys in _TASK_SCHEMAS:
+    registry.register(
+        name=_name,
+        toolset="oria_tasks",
+        check_fn=_available,
+        schema={"name": _name, "description": _description,
+                "parameters": {"type": "object", "properties": _properties,
+                               "required": _required, "additionalProperties": False}},
+        handler=_task_tool(_name, *_keys),
+    )

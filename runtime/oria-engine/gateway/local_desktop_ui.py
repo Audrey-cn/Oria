@@ -36,7 +36,7 @@ import time
 logger = logging.getLogger(__name__)
 
 # Agent attributes ``wire`` installs for one local-viewer turn (restored by ``local_viewer_events``).
-CALLBACK_ATTRS = ("read_terminal_callback", "read_preview_callback", "drive_preview_callback",
+CALLBACK_ATTRS = ("read_terminal_callback", "read_preview_callback", "drive_preview_callback", "assisted_preview_callback",
                   "read_window_below_callback", "theme_callback", "tour_callback", "setup_beat_callback",
                   "connection_callback", "related_conversation_callback")
 
@@ -251,6 +251,46 @@ def _preview_action(turn, agent, payload) -> str:
     return answer or _PREVIEW_ACTION_BRIDGE_UNAVAILABLE
 
 
+def _assisted_preview_callback(turn, agent):
+    """Bind one viewer-initiated desktop turn to its current private native connection."""
+    from gateway.session_finite import finite_turn_required
+    from gateway.session_ingress import viewer_turn
+    from gateway.session_server_requests import ask_viewer
+    from oria_core_state_turn_queue import NATIVE_QUEUE_REQUEST_PREFIX
+    from tools.preview_tool import ASSISTED_TIMEOUT_S, valid_assisted_action
+
+    authority, sid, generation = turn._approval_owner
+    live = authority.sessions.get(sid)
+    ctx = turn._ctx
+    submission = (getattr(ctx, "persist_user_display_metadata", None) or {}).get("submission_id")
+    if (live is None or viewer_turn.get() is not live or finite_turn_required()
+            or getattr(agent, "platform", None) != "desktop"
+            or getattr(ctx, "scheduled_heartbeat", False) or getattr(ctx, "persist_user_display_kind", None)
+            or str(submission or "").startswith(NATIVE_QUEUE_REQUEST_PREFIX)):
+        return None
+    events = live.event_stream
+    peers = [p for p in events.fanout.transports() if getattr(p, "oria_vault", False)]
+    if len(peers) != 1:
+        return None
+    peer = peers[0]
+
+    def cancelled():
+        return (getattr(agent, "_interrupt_requested", False)
+                or getattr(agent, "assisted_preview_callback", None) is not request
+                or authority.sessions.get(sid) is not live or not events.fanout.contains(peer)
+                or events.execution.get("execution_generation") != generation
+                or events.execution.get("admission_id") != ctx.inbound_message_id)
+
+    def request(payload):
+        if not valid_assisted_action(payload) or cancelled():
+            return ""
+        value = ask_viewer(events, sid, "preview.act", payload, timeout=ASSISTED_TIMEOUT_S,
+                           cancelled=cancelled, replay=False, peer=peer)
+        return "" if cancelled() else value
+
+    return request
+
+
 def wire(turn, agent):
     """Install the window bridges for one local-viewer turn; returns the registry key to release."""
     owner = getattr(turn, "_approval_owner", None)
@@ -277,6 +317,7 @@ def wire(turn, agent):
     agent.read_window_below_callback = lambda: _ask(turn, agent, "window.read", {}, _WINDOW_READ_TIMEOUT_S)
     if oria_host:
         agent.drive_preview_callback = None
+        agent.assisted_preview_callback = _assisted_preview_callback(turn, agent)
         agent.theme_callback = None
         agent.tour_callback = None
         agent.setup_beat_callback = None

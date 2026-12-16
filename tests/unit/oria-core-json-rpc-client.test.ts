@@ -66,6 +66,7 @@ describe('OriaCoreJsonRpcClient', () => {
       { ...entry, params: { session_id: 'another-session' } },
       { ...entry, id: 'invalid' },
       { ...entry, method: 'oria.vault.execution' },
+      { ...entry, method: 'preview.act', params: { session_id: 's1', action: 'inspect_page' } },
       entry,
     ]);
     expect(handler).toHaveBeenCalledOnce();

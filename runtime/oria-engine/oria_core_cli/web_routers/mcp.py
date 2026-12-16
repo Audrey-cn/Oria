@@ -7,7 +7,7 @@ web_server — reached via the late-binding seam so tests that mutate
 
 import asyncio
 import hashlib
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import re
 import secrets
 import threading
@@ -17,6 +17,8 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from oria_connectors import graph_auth
+from oria_core_cli import mcp_microsoft
 from oria_core_cli.web_deps import late
 from oria_core_cli.web_server_mcp import _mcp_oauth_flows, _mcp_server_summary, _normalize_mcp_server_create
 from oria_core_cli.web_models import MCPCatalogInstall, MCPEnabledToggle, MCPServerCreate, MCPServersReplace
@@ -111,7 +113,12 @@ async def list_mcp_servers(profile: Optional[str] = None):
 async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
     from oria_core_cli.mcp_catalog import record_mcp_install
     from oria_core_cli.mcp_config import _get_mcp_servers, _save_bearer_auth_token, _save_mcp_server
+    from oria_core_cli.mcp_stdio_credentials import stage_stdio_credentials
+    from oria_core_constants import get_oria_core_home
+    from oria_core_provider_reference import provider_reference_fence
 
+    if (body.env or body.bearer_token is not None) and profile and body.profile and body.profile != profile:
+        raise HTTPException(status_code=400, detail="Conflicting MCP credential profiles")
     try:
         name, server_config, bearer_token = _normalize_mcp_server_create(body)
     except ValueError as exc:
@@ -121,7 +128,7 @@ async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
         # _save_mcp_server does its own load→mutate→save; the duplicate-name
         # check sits under the same lock span so a concurrent add can't slip
         # between check and save.
-        with config_write_scope(body.profile or profile):
+        with config_write_scope(body.profile or profile), provider_reference_fence(get_oria_core_home()):
             config_servers = _get_mcp_servers()
             from tui_gateway.mcp_rpc_helpers import server_configs_with_sources
 
@@ -132,9 +139,14 @@ async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
                 )
             if name in servers:
                 raise HTTPException(status_code=409, detail=f"Server '{name}' already exists")
-            if bearer_token is not None:
-                server_config["headers"] = _save_bearer_auth_token(name, bearer_token)
-            return _save_mcp_server(name, server_config)
+            with ExitStack() as rollback:
+                if bearer_token is not None:
+                    server_config["headers"] = _save_bearer_auth_token(name, bearer_token, rollback=rollback)
+                stage_stdio_credentials(rollback, name, server_config, body.env)
+                saved = _save_mcp_server(name, server_config)
+                if saved:
+                    rollback.pop_all()
+                return saved
 
     def _run():
         saved = _save()
@@ -152,6 +164,12 @@ async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
     except HTTPException:
         raise
     except Exception as exc:
+        if bearer_token is not None:
+            _log.error("POST /api/mcp/servers failed to save bearer credentials (%s)", type(exc).__name__)
+            raise HTTPException(status_code=400, detail="Could not save MCP credentials or configuration.") from None
+        if body.env:
+            _log.error("POST /api/mcp/servers failed to save a local MCP server (%s)", type(exc).__name__)
+            raise HTTPException(status_code=400, detail="Could not save local MCP credentials or configuration.") from None
         _log.exception("POST /api/mcp/servers failed")
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _mcp_server_summary(name, server_config)
@@ -222,6 +240,9 @@ async def test_mcp_server(name: str, profile: Optional[str] = None):
     needs_oauth_token = servers[name].get("auth") == "oauth"
 
     def _probe():
+        if graph_auth.manages(name, servers[name]):
+            session = mcp_microsoft.connection(name, servers[name])
+            asyncio.run(graph_auth.access_token(name, session))
         tools = _probe_single_server(name, servers[name], details=details)
         return tools, (_oauth_tokens_present(name) if needs_oauth_token else True)
 
@@ -280,11 +301,18 @@ async def auth_mcp_server(name: str, request: Request, profile: Optional[str] = 
     if plugin := plugins.get(name):
         raise HTTPException(status_code=409, detail=f"Server '{name}' is provided by plugin '{plugin}' and cannot be modified")
     cfg = dict(servers[name])
-    if not cfg.get("url"):
+    from oria_core_cli.mcp_catalog import social_login_unavailable
+    if social_login_unavailable(name, cfg):
+        raise HTTPException(status_code=400, detail="The original desktop sign-in app is unavailable")
+    graph = graph_auth.manages(name, cfg)
+    if cfg.get("browser_sign_in") == "microsoft" and (not graph or not mcp_microsoft.client_id()):
+        raise HTTPException(status_code=400, detail=graph_auth.UNAVAILABLE)
+    if not graph and not cfg.get("url"):
         raise HTTPException(status_code=400, detail="stdio servers authenticate via env keys, not OAuth")
     if cfg.get("headers") and cfg.get("auth") != "oauth":
         raise HTTPException(status_code=400, detail="This server uses header/API-key auth, not OAuth")
-    cfg["auth"] = "oauth"
+    if not graph:
+        cfg["auth"] = "oauth"
 
     flow_id = secrets.token_urlsafe(24)
     flow = DashboardOAuthFlow(
@@ -292,7 +320,8 @@ async def auth_mcp_server(name: str, request: Request, profile: Optional[str] = 
         server_name=name,
         profile=profile,
         oria_core_home=flow_home,
-        redirect_uri=(cfg.get("oauth") or {}).get("redirect_uri") or _mcp_oauth_callback_url(request, name),
+        redirect_uri=(mcp_microsoft.REDIRECT if graph else
+                      (cfg.get("oauth") or {}).get("redirect_uri") or _mcp_oauth_callback_url(request, name)),
         reconnect_live=flow_home == process_home,
     )
     with _mcp_oauth_flows_lock:
@@ -305,16 +334,31 @@ async def auth_mcp_server(name: str, request: Request, profile: Optional[str] = 
     threading.Thread(target=_run_dashboard_mcp_oauth, args=(flow, cfg), daemon=True, name=f"mcp-oauth-{name}").start()
     try:
         await flow.wait_for_authorization_url(timeout=30)
+    except TimeoutError as exc:
+        # The caller will retire this flow. A delayed discovery response must
+        # not reopen it and monopolize the callback while the user retries.
+        flow.mark_error(exception_message(exc), cancelled=True)
     except Exception as exc:
         flow.mark_error(exception_message(exc))
     return flow.snapshot()
 
 
+async def _profile_flow(flow_id: str, profile: Optional[str]):
+    from oria_core_constants import get_oria_core_home
+
+    flow = _mcp_oauth_flows.get(flow_id)
+    if flow is not None:
+        home = await asyncio.to_thread(_secret_scoped(profile, lambda: str(get_oria_core_home().resolve())))
+        if home != flow.oria_core_home:
+            raise HTTPException(status_code=404, detail="OAuth flow not found or expired")
+    return flow
+
+
 @router.get("/api/mcp/oauth/flows/{flow_id}")
-async def mcp_oauth_flow_status(flow_id: str, request: Request):
+async def mcp_oauth_flow_status(flow_id: str, request: Request, profile: Optional[str] = None):
     _require_token(request)
     _gc_mcp_oauth_flows()
-    flow = _mcp_oauth_flows.get(flow_id)
+    flow = await _profile_flow(flow_id, profile)
     if flow is None:
         raise HTTPException(status_code=404, detail="OAuth flow not found or expired")
     snapshot = flow.snapshot()
@@ -323,13 +367,13 @@ async def mcp_oauth_flow_status(flow_id: str, request: Request):
 
 
 @router.delete("/api/mcp/oauth/flows/{flow_id}")
-async def cancel_mcp_oauth_flow(flow_id: str, request: Request):
+async def cancel_mcp_oauth_flow(flow_id: str, request: Request, profile: Optional[str] = None):
     """Cancel an in-flight flow. mark_error unblocks the worker so it frees the
     per-server "already in progress" slot — otherwise a renderer that stops
     polling leaves the flow squatting until the 300s callback timeout and every
     retry 409s. Idempotent: a settled flow is left as-is."""
     _require_token(request)
-    flow = _mcp_oauth_flows.get(flow_id)
+    flow = await _profile_flow(flow_id, profile)
     if flow is None:  # expired/GC'd is the goal state of a cancel — not an error
         return {"ok": True, "status": "expired"}
     flow.mark_error("Cancelled by user", cancelled=True)
@@ -349,6 +393,7 @@ async def mcp_oauth_callback(
         candidates = [
             flow for flow in _mcp_oauth_flows.values()
             if flow.server_name == server_name and flow.status == "authorization_required"
+            and flow.redirect_uri != mcp_microsoft.REDIRECT
         ]
     flow = next(
         (c for c in candidates
@@ -373,8 +418,12 @@ async def mcp_oauth_callback(
 async def set_mcp_server_enabled(name: str, body: MCPEnabledToggle, profile: Optional[str] = None):
     """Toggle ``enabled`` (takes effect on next session/gateway); disabled
     servers stay in config so they can be re-enabled without re-entry."""
+    from oria_core_cli.mcp_config import _retire_http_oauth
+    from oria_core_constants import get_oria_core_home
+    from oria_core_provider_reference import provider_reference_fence
+
     def _run():
-        with config_write_scope(body.profile or profile):
+        with config_write_scope(body.profile or profile), provider_reference_fence(get_oria_core_home()):
             cfg = load_config()
             from tui_gateway.mcp_rpc_helpers import server_configs_with_sources
 
@@ -388,14 +437,19 @@ async def set_mcp_server_enabled(name: str, body: MCPEnabledToggle, profile: Opt
                 raise HTTPException(status_code=404, detail=f"Server '{name}' not found")
             if not isinstance(servers[name], dict):
                 raise HTTPException(status_code=400, detail="Malformed server config")
-            servers[name]["enabled"] = bool(body.enabled)
+            previous = servers[name]
+            servers[name] = {**previous, "enabled": bool(body.enabled)}
             save_config(cfg)
+            _retire_http_oauth(name, previous, servers[name])
         return {"ok": True, "name": name, "enabled": bool(body.enabled)}
 
     return await asyncio.to_thread(_run)
 
 
 def _catalog_entry_json(entry: Any, installed: bool, enabled: bool) -> dict[str, Any]:
+    from oria_core_cli.mcp_catalog import desktop_http_login
+
+    login = desktop_http_login(entry) if not installed else None
     auth = entry.auth
     transport = entry.transport
     install = entry.install
@@ -406,6 +460,8 @@ def _catalog_entry_json(entry: Any, installed: bool, enabled: bool) -> dict[str,
         "source": entry.source,
         "transport": transport.type,
         "auth_type": getattr(auth, "type", "none"),
+        **({"browser_sign_in": login.get("browser_sign_in", "google")} if login else {}),
+        **({"browser_sign_in": "microsoft"} if not installed and mcp_microsoft.available(entry) else {}),
         # Env vars the user must supply (names + prompts only, never values).
         "required_env": [
             {"name": e.name, "prompt": e.prompt, "required": e.required}
@@ -459,6 +515,9 @@ async def list_mcp_catalog(profile: Optional[str] = None):
         raise
     except Exception:
         _log.exception("list_mcp_catalog failed")
+        # A successful empty catalog can incorrectly select a same-named local
+        # template instead of the intended OAuth service.
+        raise HTTPException(status_code=503, detail="Catalog unavailable") from None
 
     diagnostics = []
     try:
@@ -480,6 +539,49 @@ async def install_mcp_catalog_entry(body: MCPCatalogInstall, profile: Optional[s
     if entry is None:
         raise HTTPException(status_code=404, detail=f"No catalog entry '{name}'")
 
+    # Feishu personal access and the older tenant app share a catalog name.
+    # As with the publisher clients, install under the profile lock, and leave
+    # all probing and browser interaction to the explicit authorize action.
+    personal_feishu = entry.name == "feishu" and not body.browser_sign_in
+    personal_super = entry.name == "google-super"
+    if personal_super or personal_feishu or (body.browser_sign_in and entry.name not in graph_auth.SCOPES):
+        from oria_core_cli.mcp_config import _get_mcp_servers, _save_mcp_server
+        from tui_gateway.mcp_rpc_helpers import server_configs_with_sources
+
+        from oria_core_constants import get_oria_core_home
+        from oria_core_provider_reference import provider_reference_fence
+
+        if personal_super:
+            # Save the filter in the first write, without a probe, a shared key or implicit login.
+            from oria_connectors.google_super import ENDPOINT, META_TOOLS
+
+            if (body.browser_sign_in or entry.transport.type != "http" or entry.transport.url != ENDPOINT
+                    or entry.auth.type != "oauth" or entry.auth.env or entry.auth.oauth or entry.install
+                    or tuple(entry.tools.default_enabled or ()) != META_TOOLS):
+                raise HTTPException(status_code=400, detail="Invalid Google Super service")
+            cfg = {"url": ENDPOINT, "auth": "oauth", "tools": {"include": list(META_TOOLS)}}
+        elif personal_feishu:
+            if (entry.transport.url != "https://mcp.feishu.cn/mcp" or entry.transport.type != "http"
+                    or entry.auth.type != "oauth" or entry.install or entry.auth.env):
+                raise HTTPException(status_code=400, detail="Invalid personal Feishu service")
+            cfg = mcp_catalog._build_server_config(entry, None)
+        else:
+            cfg = mcp_catalog.desktop_http_login(entry)
+        if (cfg is None or body.env or (body.browser_sign_in and not body.enable) or name != entry.name
+                or (body.profile and profile and body.profile != profile)):
+            raise HTTPException(status_code=400, detail="Invalid desktop sign-in request")
+
+        def _install_desktop():
+            with config_write_scope(body.profile or profile), provider_reference_fence(get_oria_core_home()):
+                servers, _ = server_configs_with_sources(_get_mcp_servers())
+                if entry.name in servers:
+                    raise HTTPException(status_code=409, detail="An existing connection cannot be replaced")
+                if not _save_mcp_server(entry.name, {**cfg, "enabled": body.enable}):
+                    raise HTTPException(status_code=400, detail="Unable to save desktop connection")
+
+        await asyncio.to_thread(_install_desktop)
+        return {"ok": True, "name": entry.name, "background": False}
+
     # Catalog credentials are a closed schema: configuring one MCP must not
     # become a generic write primitive for unrelated process environment.
     declared_env = {spec.name for spec in (entry.auth.env or [])}
@@ -497,23 +599,42 @@ async def install_mcp_catalog_entry(body: MCPCatalogInstall, profile: Optional[s
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    if (body.env or body.browser_sign_in) and profile and body.profile and body.profile != profile:
+        raise HTTPException(status_code=400, detail="Conflicting MCP credential profiles")
     effective_profile = body.profile or profile
-    # Secrets are persisted to .env here (before install_entry runs); non-secret
-    # values ride preloaded_env into install_entry → config.yaml, so .env stays
-    # secrets-only and nothing re-prompts on a non-TTY server.
-    if body.env:
-        def _write_env():
-            with _profile_scope(effective_profile):
-                for spec in entry.auth.env or []:
-                    value = (body.env or {}).get(spec.name)
-                    if spec.secret and value:
-                        save_env_value(spec.name, value)
+    if body.browser_sign_in:
+        if body.env or not body.enable or name != entry.name or not mcp_microsoft.available(entry):
+            raise HTTPException(status_code=400, detail="Browser sign-in is unavailable for this installation.")
+        try:
+            await asyncio.to_thread(mcp_microsoft.install, entry, effective_profile)
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail=graph_auth.UNAVAILABLE) from None
+        return {"ok": True, "name": name, "background": False}
 
-        await asyncio.to_thread(_write_env)
+    def _check_method():
+        try:
+            mcp_catalog.check_install_method(entry)
+        except mcp_catalog.CatalogError as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    def _write_bootstrap_env():
+        from oria_core_constants import get_oria_core_home
+        from oria_core_provider_reference import provider_reference_fence
+
+        with provider_reference_fence(get_oria_core_home()):
+            _check_method()
+            for spec in entry.auth.env or []:
+                value = body.env.get(spec.name)
+                if spec.secret and value:
+                    save_env_value(spec.name, value)
 
     # Git-bootstrap entries can take a while to clone — background action so
     # the request returns immediately (per-entry action name, see helper).
     if entry.install is not None:
+        if body.env:
+            await scoped_to_thread(effective_profile, _write_bootstrap_env)
         action = _mcp_install_action_name(name)
         try:
             _spawn_oria_core_action(_profile_cli_args(effective_profile) + ["mcp", "install", name], action)
@@ -525,11 +646,12 @@ async def install_mcp_catalog_entry(body: MCPCatalogInstall, profile: Optional[s
 
     # No git step — install synchronously; install_entry goes through the
     # call-time config/env resolvers so the profile scope covers it.
+    def _install():
+        _check_method()
+        mcp_catalog.install_entry(entry, enable=body.enable, preloaded_env=body.env or None)
+
     try:
-        await scoped_to_thread(
-            effective_profile,
-            lambda: mcp_catalog.install_entry(entry, enable=body.enable, preloaded_env=body.env or None),
-        )
+        await scoped_to_thread(effective_profile, _install)
     except HTTPException:
         raise
     except Exception as exc:

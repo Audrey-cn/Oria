@@ -27,12 +27,13 @@ const catalog: OriaCoreMessagingPlatform[] = [
   fields: [],
 }));
 
-function openPicker(language: 'en' | 'zh' = 'en', platforms = catalog) {
+function openPicker(language: 'en' | 'zh' = 'en', platforms = catalog, qrEnabled = false) {
   const copy = channelsCopy[language];
   const onSelect = vi.fn();
   render(
     <ChannelPlatformPicker
       platforms={platforms}
+      qrEnabled={qrEnabled}
       selectedPlatformId={null}
       pendingCounts={{}}
       copy={copy}
@@ -51,6 +52,103 @@ function visiblePlatformIds() {
 afterEach(cleanup);
 
 describe('channel platform picker', () => {
+  it('promotes eligible bot scans, keeps existing bots first and hides unsupported setup', () => {
+    const bots = ['dingtalk', 'wecom', 'qqbot', 'wecom_callback'].map((id) => ({
+      ...catalog[0],
+      id,
+      name: id,
+      qrAvailable: id !== 'wecom_callback',
+      configured: id === 'qqbot',
+    }));
+    openPicker('zh', [...catalog.filter((p) => p.id === 'discord'), ...bots], true);
+    expect(visiblePlatformIds()).toEqual(['qqbot', 'dingtalk', 'wecom', 'discord']);
+    expect(screen.getAllByText('扫码')).toHaveLength(2);
+  });
+  it.each([true, false])(
+    'prioritizes real QR actions over tokens and app setup (bridge ready %s)',
+    (ready) => {
+      const keys = {
+        weixin: ['account_id', 'token'],
+        whatsapp: [],
+        telegram: ['bot_token'],
+        discord: ['bot_token'],
+        feishu: ['app_id', 'app_secret'],
+      };
+      openPicker(
+        'zh',
+        catalog
+          .filter(({ id }) => id in keys)
+          .map((p) => ({
+            ...p,
+            qrAvailable: p.id === 'whatsapp' ? ready : undefined,
+            fields: keys[p.id as keyof typeof keys].map((key) => ({
+              key,
+              label: key,
+              description: key,
+              required: true,
+              isSet: false,
+              advanced: false,
+            })),
+          })),
+        true
+      );
+      expect(visiblePlatformIds()).toEqual(
+        ready
+          ? ['weixin', 'telegram', 'whatsapp', 'discord', 'feishu']
+          : ['weixin', 'telegram', 'discord', 'whatsapp', 'feishu']
+      );
+      expect(screen.getAllByText('扫码')).toHaveLength(ready ? 3 : 2);
+    }
+  );
+  it('lists project and service account setup after ordinary server fields', () => {
+    const entries = [
+      ['google_chat', 'service_account_json'],
+      ['photon', 'project_secret'],
+      ['simplex', 'ws_url'],
+      ['other', 'access_token'],
+    ];
+    openPicker(
+      'en',
+      entries.map(([id, key]) => ({
+        ...catalog[0],
+        id,
+        name: id,
+        fields: [
+          { key, label: key, description: key, required: true, advanced: false, isSet: false },
+        ],
+      }))
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'More advanced channels' }));
+    expect(visiblePlatformIds()).toEqual(['other', 'simplex', 'google_chat', 'photon']);
+  });
+
+  it('keeps configured channels ahead of tokens, multi-field setup and app registration', () => {
+    const fields = {
+      weixin: ['account_id', 'token'],
+      feishu: ['FEISHU_APP_ID', 'FEISHU_APP_SECRET'],
+      telegram: ['bot_token'],
+      discord: ['bot_token'],
+    };
+    openPicker(
+      'zh',
+      catalog
+        .filter((p) => p.id in fields)
+        .map((p) => ({
+          ...p,
+          configured: p.id === 'discord',
+          fields: fields[p.id as keyof typeof fields].map((key) => ({
+            key,
+            label: key,
+            description: key,
+            required: true,
+            advanced: false,
+            isSet: p.id === 'discord',
+          })),
+        }))
+    );
+    expect(visiblePlatformIds()).toEqual(['discord', 'telegram', 'weixin', 'feishu']);
+  });
+
   it.each(['weixin', 'wechat'])('spotlights six channels when the catalog uses %s', (wechatId) => {
     openPicker(
       'en',

@@ -749,8 +749,10 @@ export const zh: Record<string, string> = {
   'settings.ssh.auth-failed':
     '认证失败。请使用 SSH key 或 agent（password 认证不支持非交互探测）。',
   'settings.ssh.workspace-unavailable': '无法打开远端工作目录，或目录在重连时已指向其他位置。',
+  'settings.ssh.host-key-unknown':
+    '主机指纹未确认。请在 设置 → 工作区与开发 → SSH 远程主机管理 中核对并信任该主机。',
   'settings.ssh.host-key-changed':
-    '主机密钥与已知记录不符。如确认主机已重装，请手动清理 known_hosts 中该主机的旧条目。',
+    '警告：主机密钥与已记录的不一致，主机可能被替换或遭拦截，已拒绝连接。仅当你通过可信渠道确认主机已重装时，才手动清理 known_hosts 中该主机的旧条目。',
   'settings.ssh.timeout': '连接超时，请检查主机是否在线、端口是否正确。',
   'settings.ssh.unreachable': '无法到达主机，请检查地址、网络与端口。',
   'settings.ssh.unknown': '连接失败，原因未知。',

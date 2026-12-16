@@ -78,6 +78,12 @@ export interface BrowserReadiness {
   playwrightAvailable: boolean;
   chromiumAvailable: boolean;
   cuaDriverHealthy: boolean;
+  /** Tier used by the most recent connect, null when disconnected. */
+  activeTier?: 'builtin' | 'system-cdp' | 'playwright-fallback' | null;
+  /** Skipped tiers of the most recent connect, "<tier>: <reason>". */
+  fallthroughReasons?: string[];
+  /** Local Chrome/Edge/Arc CDP status; hint is set when no endpoint was found. */
+  systemCdp?: { available: boolean; reason?: string; hint?: string };
   summary: string;
 }
 

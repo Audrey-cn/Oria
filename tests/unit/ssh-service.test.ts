@@ -2,6 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSshConfigDumpForTests } from '../../electron/modules/ssh/host-keys';
+
+// Deterministic: never read the developer's real ssh config.
+setSshConfigDumpForTests(() => undefined);
 
 const mocks = vi.hoisted(() => ({
   userData: '',
@@ -71,7 +75,13 @@ describe('sshService truthful connect', () => {
     const args = sshService.buildTerminalArgs({ source: 'ssh-config', host: 'my-build' });
     expect(args).toContain('-tt');
     expect(args).not.toContain('RemoteCommand=none');
-    expect(args).toContain('StrictHostKeyChecking=accept-new');
+    expect(args).toContain('StrictHostKeyChecking=ask');
+    expect(args).not.toContain('StrictHostKeyChecking=accept-new');
+    expect(args.some((arg) => arg.startsWith('UserKnownHostsFile='))).toBe(true);
+    setSshConfigDumpForTests(() => 'stricthostkeychecking false\nuserknownhostsfile /x/kh\n');
+    const untouched = sshService.buildTerminalArgs({ source: 'ssh-config', host: 'build' });
+    expect(untouched.some((arg) => arg.startsWith('StrictHostKeyChecking'))).toBe(false);
+    setSshConfigDumpForTests(() => undefined);
     expect(args).toContain('ClearAllForwardings=yes');
     expect(args).not.toContain('-l');
     expect(args).not.toContain('-p');

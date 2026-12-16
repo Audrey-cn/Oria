@@ -16,8 +16,8 @@ export function SearchConnections({
         searchOnly={{
           title: zh ? '搜索服务' : 'Search tools',
           description: zh
-            ? '为当前配置选择搜索工具。点击工具查看提供方和凭据要求。启用开关不会发起搜索或验证连接。'
-            : 'Choose search tools for this profile. Open a tool for providers and credential requirements. Enabling it does not run a search or test the connection.',
+            ? '点击工具选择服务或添加 API 密钥。开关只控制当前配置能否使用工具，不会发起搜索或测试连接。'
+            : 'Open a tool to choose a service or add an API key. Switches control access for this profile without running a search or testing the connection.',
           empty: zh
             ? '当前配置没有可管理的搜索工具。'
             : 'No search tools are available for this profile.',

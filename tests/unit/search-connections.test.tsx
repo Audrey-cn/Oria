@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { consumePendingConnectorInspect } from '../../src/shared/lib/connectorNavigation';
 import { McpProfileContext } from '../../src/shared/lib/mcpProfile';
 import { SearchConnections } from '../../src/widgets/settings-shell/ui/SearchConnections';
 import { ToolsetsSettingsSection } from '../../src/widgets/settings-shell/ui/ToolsetsSettingsSection';
@@ -186,6 +187,256 @@ describe('SearchConnections', () => {
     expect(toggle.hasAttribute('disabled')).toBe(true);
     fireEvent.click(reload);
     await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false));
+    expect(api.setToolsetEnabled).not.toHaveBeenCalled();
+  });
+});
+
+describe('search credentials', () => {
+  const tavily = {
+    name: 'Tavily',
+    webBackend: 'tavily',
+    status: 'ready',
+    capabilities: ['search', 'extract'],
+    envVars: [{ key: 'TAVILY_API_KEY', isSet: false, url: 'https://example.invalid/ignored' }],
+  };
+  const saved = {
+    ...tavily,
+    envVars: [{ ...tavily.envVars[0], isSet: true }],
+  };
+
+  function serviceSetup(initial = [tavily]) {
+    const api = setup();
+    let rows = initial;
+    const details = (name: string) => ({
+      name,
+      providers: rows,
+      activeSearchBackend: 'original',
+      activeExtractBackend: 'shared',
+      searchPinned: true,
+      extractPinned: false,
+    });
+    const bridge = Object.assign(api, {
+      getToolsetConfig: vi.fn(async ({ name }: { name: string }) => details(name)),
+      setEnvVar: vi.fn(async () => {
+        rows = [saved];
+        return { ok: true };
+      }),
+      revealEnvVar: vi.fn(),
+      deleteEnvVar: vi.fn(),
+    });
+    const openExternalUrl = vi.fn(async () => ({ ok: true }));
+    vi.stubGlobal('electronAPI', { oriaCore: bridge, openExternalUrl });
+    return { ...bridge, openExternalUrl, update: (next: typeof rows) => (rows = next) };
+  }
+
+  async function showWeb() {
+    const view = render(<SearchConnections language="en" profile="work" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Web search and extraction' }));
+    await screen.findByRole('combobox', { name: 'Web search' });
+    return view;
+  }
+
+  async function editKey() {
+    fireEvent.click(await screen.findByRole('button', { name: /^Tavily/ }));
+    const input = screen.getByLabelText('Tavily API key') as HTMLInputElement;
+    expect(input.type).toBe('password');
+    expect(input.hasAttribute('data-sensitive')).toBe(true);
+    const save = screen.getByRole('button', { name: 'Save key' });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(input, { target: { value: ' fixture-only ' } });
+    return { input, save };
+  }
+
+  it('offers keyless Tavily only on an explicitly ready row, keeping the current scope and defaults', async () => {
+    const api = serviceSetup();
+    await showWeb();
+    expect(screen.getByText(/Usage is limited/)).toBeTruthy();
+    expect(screen.getByText('Following default')).toBeTruthy();
+    expect(screen.getByText('Pinned')).toBeTruthy();
+    expect(screen.getAllByRole('option', { name: /Tavily.*without a key/ })).toHaveLength(2);
+    expect(api.selectToolsetProvider).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Content extraction' }), {
+      target: { value: 'Tavily' },
+    });
+    await waitFor(() =>
+      expect(api.selectToolsetProvider).toHaveBeenCalledExactlyOnceWith({
+        name: 'web',
+        provider: 'Tavily',
+        capability: 'extract',
+        profile: 'work',
+      })
+    );
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    expect(api.openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it('opens only the bundled dashboard on request, clears canceled input and saves only the selected key', async () => {
+    const api = serviceSetup([{ ...tavily, status: 'needs_keys' }]);
+    const view = await showWeb();
+    expect(screen.queryByRole('option', { name: /Tavily/ })).toBeNull();
+    expect(screen.queryByText(/Usage is limited/)).toBeNull();
+    const { input } = await editKey();
+    expect(api.openExternalUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('link', { name: 'Get a key' }));
+    expect(api.openExternalUrl).toHaveBeenCalledExactlyOnceWith('https://app.tavily.com/home');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(input.value).toBe('');
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    const next = await editKey();
+    fireEvent.click(next.save);
+    expect(await screen.findByText('Tavily key saved. Connection untested.')).toBeTruthy();
+    await screen.findAllByRole('option', { name: 'Tavily' });
+    expect(next.input.value).toBe('');
+    expect(view.container.innerHTML).not.toContain('fixture-only');
+    expect(api.setEnvVar).toHaveBeenCalledExactlyOnceWith({
+      profile: 'work',
+      key: 'TAVILY_API_KEY',
+      value: 'fixture-only',
+    });
+    expect(api.revealEnvVar).not.toHaveBeenCalled();
+    expect(api.deleteEnvVar).not.toHaveBeenCalled();
+    expect(api.setToolsetEnabled).not.toHaveBeenCalled();
+    expect(api.selectToolsetProvider).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Tavily/ })).toBeNull();
+    expect(screen.getByText(/original/)).toBeTruthy();
+  });
+
+  it('does not overwrite a key added in another window while the editor was open', async () => {
+    const api = serviceSetup();
+    await showWeb();
+    const { input, save } = await editKey();
+    api.update([saved]);
+    fireEvent.click(save);
+    await screen.findByText(/Existing credentials were kept/);
+    expect(input.value).toBe('');
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    expect(api.revealEnvVar).not.toHaveBeenCalled();
+  });
+
+  it('stops a pending key check when the profile changes and clears the password input', async () => {
+    const api = serviceSetup();
+    const view = await showWeb();
+    const { input, save } = await editKey();
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.getToolsetConfig>>>();
+    api.getToolsetConfig.mockReturnValueOnce(pending.promise);
+    fireEvent.click(save);
+    view.rerender(<SearchConnections language="en" profile="home" />);
+    await act(async () =>
+      pending.resolve({
+        name: 'web',
+        providers: [tavily],
+        activeSearchBackend: 'original',
+        activeExtractBackend: 'shared',
+        searchPinned: true,
+        extractPinned: false,
+      })
+    );
+    expect(input.value).toBe('');
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('fails closed on a check error, redacts failed writes, and allows an explicit retry', async () => {
+    const api = serviceSetup();
+    await showWeb();
+    const { save } = await editKey();
+    api.getToolsetConfig.mockRejectedValueOnce(new Error('private/path'));
+    fireEvent.click(save);
+    expect((await screen.findByRole('alert')).textContent).not.toContain('private');
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    api.setEnvVar.mockRejectedValueOnce(new Error('fixture-only'));
+    fireEvent.click(save);
+    expect((await screen.findByRole('alert')).textContent).not.toContain('fixture-only');
+    expect(api.setEnvVar).toHaveBeenCalledTimes(1);
+    fireEvent.click(save);
+    await screen.findByText(/key saved/i);
+    expect(api.setEnvVar).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens the separate Tavily MCP inspector without granting access or modifying search settings', async () => {
+    const api = serviceSetup([saved]);
+    const inspect = vi.fn();
+    window.addEventListener('oria:inspect-connector', inspect, { once: true });
+    await showWeb();
+    expect(screen.getByText(/does not add a key for built-in search/)).toBeTruthy();
+    expect(screen.queryByText(/without a key/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View Tavily MCP' }));
+    expect(inspect.mock.calls[0][0].detail).toEqual({ connectorId: 'tavily', profile: 'work' });
+    expect(consumePendingConnectorInspect(null)).toBeNull();
+    expect(consumePendingConnectorInspect('work')).toBe('tavily');
+    expect(api.openExternalUrl).not.toHaveBeenCalled();
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    expect(api.selectToolsetProvider).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a self-hosted address or a mismatched plugin credential as a supported API key', async () => {
+    const api = serviceSetup([
+      { ...tavily, status: 'needs_keys', name: 'Other', webBackend: 'third-party' },
+      {
+        ...tavily,
+        status: 'needs_keys',
+        name: 'SearXNG',
+        webBackend: 'searxng',
+        envVars: [{ ...tavily.envVars[0], key: 'SEARXNG_URL' }],
+      },
+      {
+        ...tavily,
+        status: 'needs_keys',
+        name: 'Brave Search (Free)',
+        webBackend: 'brave-free',
+        envVars: [{ ...tavily.envVars[0], key: 'BRAVE_SEARCH_API_KEY' }],
+      },
+    ]);
+    await showWeb();
+    expect(screen.getByText(/Server URL required.*SearXNG/)).toBeTruthy();
+    expect(screen.getByText(/Key required.*Other/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Tavily/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Brave Search' }));
+    expect(screen.getByLabelText('Brave Search API key')).toBeTruthy();
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+  });
+
+  it('offers one backend pin when the engine has separate keyless and paid rows for the same service', async () => {
+    const api = serviceSetup([
+      { ...tavily, name: 'Exa · Free (keyless)', webBackend: 'exa', envVars: [] },
+      {
+        ...saved,
+        name: 'Exa · Paid (API key)',
+        webBackend: 'exa',
+        envVars: [{ ...saved.envVars[0], key: 'EXA_API_KEY' }],
+      },
+    ]);
+    await showWeb();
+    const choices = within(screen.getByRole('combobox', { name: 'Web search' }));
+    expect(choices.getAllByRole('option', { name: /Exa/ })).toHaveLength(1);
+    expect(choices.getByRole('option', { name: 'Exa' })).toBeTruthy();
+    expect(api.setEnvVar).not.toHaveBeenCalled();
+    expect(api.selectToolsetProvider).not.toHaveBeenCalled();
+  });
+
+  it('explains xAI key precedence for X before saving without enabling the tool', async () => {
+    const api = serviceSetup([
+      { ...tavily, status: 'needs_auth', name: 'xAI Grok OAuth', envVars: [] },
+      {
+        ...tavily,
+        status: 'needs_keys',
+        name: 'xAI API key',
+        envVars: [{ ...tavily.envVars[0], key: 'XAI_API_KEY' }],
+      },
+    ]);
+    render(<SearchConnections language="zh" profile={null} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'X 搜索' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'xAI' }));
+    expect(screen.getByText(/优先使用此密钥/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('xAI API 密钥'), { target: { value: 'fixture-x' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存密钥' }));
+    await screen.findByText(/xAI 密钥已保存/);
+    expect(api.setEnvVar).toHaveBeenCalledExactlyOnceWith({
+      profile: null,
+      key: 'XAI_API_KEY',
+      value: 'fixture-x',
+    });
+    expect(api.selectToolsetProvider).not.toHaveBeenCalled();
     expect(api.setToolsetEnabled).not.toHaveBeenCalled();
   });
 });

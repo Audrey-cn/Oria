@@ -9,6 +9,7 @@ import { redactSecrets } from '../../shared/secret-redaction';
 import { nodeOriaCoreProcessFactory, type OriaCoreProcessFactory } from './process-factory';
 import { currentProcessStartMarker, parentWatchdogEnv } from './parent-watchdog-env';
 import { sanitizeOriaCorePythonEnvironment } from './python-env';
+import { resolveDesktopClientIds } from './desktop-oauth-clients';
 import {
   persistSidecarOwnership,
   reapPersistedSidecars,
@@ -46,6 +47,7 @@ export class OriaCoreRestSidecar {
   private readonly processFactory: OriaCoreProcessFactory;
   private readonly readinessTimeoutMs: number;
   private readonly environment: NodeJS.ProcessEnv;
+  private readonly desktopClientIds: NodeJS.ProcessEnv;
   private child: ChildProcessWithoutNullStreams | null = null;
   private endpoint: OriaCoreRestEndpoint | null = null;
   private pending: Promise<OriaCoreRestEndpoint> | null = null;
@@ -74,16 +76,16 @@ export class OriaCoreRestSidecar {
       ) => Promise<OriaCoreRestEndpoint | null>;
       readinessTimeoutMs?: number;
       environment?: NodeJS.ProcessEnv;
+      isPackaged?: boolean;
     }
   ) {
     this.processFactory = input.processFactory ?? nodeOriaCoreProcessFactory;
     this.readinessTimeoutMs = input.readinessTimeoutMs ?? 45_000;
     // ORIA_CORE_DESKTOP must never leak in: it would enable the backend's own
     // cron ticker and desktop-dist paths. This sidecar is REST-only.
-    const environment = sanitizeOriaCorePythonEnvironment(
-      input.environment ?? process.env,
-      input.instance
-    );
+    const source = input.environment ?? process.env;
+    this.desktopClientIds = resolveDesktopClientIds(source, input.isPackaged ?? false);
+    const environment = sanitizeOriaCorePythonEnvironment(source, input.instance);
     delete environment.ORIA_CORE_DESKTOP;
     delete environment.ORIA_CORE_SERVE_HEADLESS;
     delete environment.ORIA_CORE_DASHBOARD_SESSION_TOKEN;
@@ -248,6 +250,7 @@ export class OriaCoreRestSidecar {
         cwd: paths.workingDirectory,
         env: {
           ...sanitizeOriaCorePythonEnvironment(this.environment, this.input.instance),
+          ...this.desktopClientIds,
           ORIA_CORE_PYTHON_SRC_ROOT: paths.sourceRoot,
           ORIA_CORE_SERVE_HEADLESS: '1',
           ORIA_CORE_DASHBOARD_SESSION_TOKEN: token,

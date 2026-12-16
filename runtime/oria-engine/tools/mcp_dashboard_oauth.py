@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import re
 import secrets
 import threading
 import time
@@ -48,6 +49,10 @@ class DashboardOAuthFlow:
     error: str | None = None
     tools: list[dict] = field(default_factory=list)
     discovery_error: str = ""
+    # Only the dashboard worker's probe uses this private cache. The SDK and
+    # provider manager must agree on the same namespace on the MCP loop.
+    _github_code: str | None = field(default=None, init=False, repr=False)
+    staging_home: str | None = field(default=None, init=False, repr=False)
     # The user abandoned this flow: terminal for good, never re-minted (see publish_authorization_url).
     cancelled: bool = field(default=False, init=False)
     expected_state: str | None = field(default=None, init=False)
@@ -57,6 +62,18 @@ class DashboardOAuthFlow:
     _callback_ready: threading.Event = field(default_factory=threading.Event, init=False, repr=False)
     _worker_done: threading.Event = field(default_factory=threading.Event, init=False, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+
+    async def publish_github_code(self, user_code: str) -> None:
+        """Expose only the short challenge, never the device grant or a vendor-supplied URL."""
+        if self.server_name != "github" or not re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", user_code):
+            raise ValueError("Invalid GitHub verification code")
+        with self._lock:
+            if self.cancelled or self.status != "starting":
+                raise RuntimeError("GitHub authorization ended")
+            self._github_code = user_code
+            self.authorization_url = "https://github.com/login/device"
+            self.status = "authorization_required"
+            self._authorization_ready.set()
 
     async def publish_authorization_url(self, url: str) -> None:
         """Record the SDK's authorization URL (with its ``state``) for the dashboard to show.
@@ -137,6 +154,7 @@ class DashboardOAuthFlow:
             if self.status == "error":
                 raise RuntimeError("OAuth flow already ended")
             self.status = "approved"
+            self._github_code = None
             self.error = None
 
     def mark_error(self, error: str, *, cancelled: bool = False) -> None:
@@ -152,6 +170,7 @@ class DashboardOAuthFlow:
             if self.status in {"approved", "error"}:
                 return
             self.status = "error"
+            self._github_code = None
             self.error = error or "MCP OAuth flow failed before the callback was received (empty error message)"
             # The SDK's callback waiter reads _callback_error, not error — without
             # this copy, a failure marked before any browser redirect (worker
@@ -167,8 +186,11 @@ class DashboardOAuthFlow:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return {"flow_id": self.flow_id, "server_name": self.server_name, "status": self.status,
-                    "authorization_url": self.authorization_url, "error": self.error}
+            state = {"flow_id": self.flow_id, "server_name": self.server_name, "status": self.status,
+                     "authorization_url": self.authorization_url, "error": self.error}
+            if self._github_code and self.status == "authorization_required":
+                state["user_code"] = self._github_code
+            return state
 
     def mark_worker_done(self) -> None:
         self._worker_done.set()
@@ -188,3 +210,15 @@ def dashboard_oauth_flow(flow: DashboardOAuthFlow):
 
 def get_dashboard_oauth_flow() -> DashboardOAuthFlow | None:
     return _current_dashboard_flow.get()
+
+
+def oauth_staging_home(server_name: str) -> str | None:
+    flow = get_dashboard_oauth_flow()
+    if not getattr(flow, "staging_home", None) or flow.server_name != server_name:
+        return None
+    from pathlib import Path
+    from oria_core_constants import get_oria_core_home
+
+    if get_oria_core_home().resolve() != Path(flow.oria_core_home).resolve():
+        raise RuntimeError("OAuth profile changed during sign-in")
+    return flow.staging_home

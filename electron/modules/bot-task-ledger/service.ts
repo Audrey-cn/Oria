@@ -1,6 +1,6 @@
 import { submissionFingerprintOf } from './submission';
 import { randomUUID } from 'node:crypto';
-import { evaluateAttemptRecovery } from './admission-recovery';
+import { evaluateAttemptRecovery, type NativeAdmissionReceipt } from './admission-recovery';
 import {
   assessOperationRisk,
   checkTaskLimits,
@@ -84,6 +84,11 @@ export interface BotTaskLedgerConfig {
   defaultTierByBackend: Partial<Record<BotBackendMode, BotTaskTier>>;
   budgets: Record<BotTaskTier, BotTaskBudget>;
   backoff: BackoffOptions;
+  /**
+   * Delays (from entering `awaiting_approval`) at which the user is reminded that a
+   * task still waits for a decision. Reminders never decide anything.
+   */
+  approvalReminderDelaysMs: readonly number[];
 }
 
 const MINUTE = 60_000;
@@ -121,6 +126,7 @@ export const DEFAULT_BOT_TASK_LEDGER_CONFIG: BotTaskLedgerConfig = {
     },
   },
   backoff: {},
+  approvalReminderDelaysMs: [30 * MINUTE, 2 * HOUR],
 };
 
 function higherTier(a: BotTaskTier, b: BotTaskTier): BotTaskTier {
@@ -190,6 +196,19 @@ export interface BotTaskGuardrailReport {
   violation: BotTaskLimitViolation | null;
 }
 
+/** Reads what the native runtime knows about an admitted prompt; `null` means "cannot tell". */
+export type BotTaskAdmissionProbe = (task: BotTaskRecord) => Promise<NativeAdmissionReceipt | null>;
+
+export interface BotTaskRecoveryOptions {
+  preserveRetryDeadline?: boolean;
+  /**
+   * Looks the recorded admission up in the native runtime. Without it (or when it answers
+   * `null`) the outcome stays unknown and the task is paused: an admitted prompt is never
+   * replayed on a guess.
+   */
+  probeAdmission?: BotTaskAdmissionProbe;
+}
+
 export interface BotTaskRecoveryReport {
   /** Overnight tasks queued for automatic resume. */
   resumable: BotTaskRecord[];
@@ -212,6 +231,9 @@ export interface ResolveApprovalOptions {
 const RESTART_RESUME_HINT =
   'The app restarted while this task was running. Resume it to continue from the last checkpoint.';
 
+const RESTART_ADMISSION_HINT =
+  'Paused after restart. Check the task session, then choose Continue; Continue sends the prompt again.';
+
 const ZERO_USAGE: BotTaskTokenUsage = { input: 0, output: 0, total: 0 };
 
 function invalid(message: string): BotTaskLedgerError {
@@ -230,6 +252,15 @@ function pendingApprovals(task: BotTaskRecord): BotTaskApproval[] {
 
 function nonNegative(value: number | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function sanitizeExecutionTarget(value: BotTaskTransitionMeta['executionTarget']) {
+  if (!value || typeof value.backend !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(value.backend))
+    return undefined;
+  const alias = typeof value.hostAlias === 'string' ? value.hostAlias.trim() : '';
+  // Alias only: anything shaped like user@host, an address or a path is dropped.
+  const safe = alias && alias.length <= 64 && !/[@/\\:\s]/.test(alias) && !/^[\d.]+$/.test(alias);
+  return { backend: value.backend, ...(safe ? { hostAlias: alias } : {}) };
 }
 
 export class BotTaskLedgerService {
@@ -277,6 +308,11 @@ export class BotTaskLedgerService {
   /** The task's trail, oldest first. Damaged lines are skipped. */
   async getTaskEvents(taskId: string): Promise<BotTaskEvent[]> {
     return (await this.store.readEvents(taskId)).events;
+  }
+
+  /** Reminder cadence for tasks parked on an approval (guardrail config). */
+  get approvalReminderDelaysMs(): readonly number[] {
+    return this.config.approvalReminderDelaysMs;
   }
 
   /** Whether the power-save lock is currently held. */
@@ -788,9 +824,7 @@ export class BotTaskLedgerService {
    *
    * Finally the power-save lock is brought in line with what is left.
    */
-  async recoverOnStartup(
-    options: { preserveRetryDeadline?: boolean } = {}
-  ): Promise<BotTaskRecoveryReport> {
+  async recoverOnStartup(options: BotTaskRecoveryOptions = {}): Promise<BotTaskRecoveryReport> {
     const report: BotTaskRecoveryReport = {
       resumable: [],
       paused: [],
@@ -803,6 +837,15 @@ export class BotTaskLedgerService {
     // Oldest first, so subscribers see recovery in creation order.
     stranded.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
     for (const candidate of stranded) {
+      let receipt: NativeAdmissionReceipt | null = null;
+      if (
+        options.probeAdmission &&
+        (candidate.status === 'running' || candidate.status === 'retrying') &&
+        this.admissionNeedsVerification(candidate)
+      ) {
+        // A failed or hung probe is "cannot tell", which keeps the conservative pause.
+        receipt = await options.probeAdmission(candidate).catch(() => null);
+      }
       const task = await this.mutate(candidate.id, (current) => {
         const at = this.now();
         if (current.status === 'awaiting_approval') {
@@ -815,7 +858,22 @@ export class BotTaskLedgerService {
           };
         }
         if (current.status !== 'running' && current.status !== 'retrying') return null;
-        const target = this.restartRecoveryTarget(current);
+        const target = this.restartRecoveryTarget(current, receipt);
+        if (target.settled) {
+          const settled = this.applyRecoverySettle(current, target.settled, at);
+          return {
+            record: settled.record,
+            events: [
+              ...(settled.events ?? []),
+              {
+                type: 'task.recovered',
+                at,
+                fromStatus: candidate.status,
+                data: { action: 'completed', tier: current.tier },
+              },
+            ],
+          };
+        }
         if (
           options.preserveRetryDeadline &&
           current.status === 'retrying' &&
@@ -899,38 +957,60 @@ export class BotTaskLedgerService {
     return { message, reason, retryable, at };
   }
 
-  private restartRecoveryTarget(task: BotTaskRecord): {
-    status: BotTaskStatus;
-    meta: BotTaskTransitionMeta;
-  } {
+  private recordedAdmissionId(task: BotTaskRecord): string | undefined {
     const admissionId =
       task.metadata?.admissionId ?? ('admissionId' in task ? task.admissionId : undefined);
-    if (
-      typeof admissionId === 'string' &&
-      admissionId.trim() &&
+    return typeof admissionId === 'string' && admissionId.trim() ? admissionId : undefined;
+  }
+
+  /** A retry the ledger scheduled itself (not a restart) never needs the native receipt. */
+  private admissionNeedsVerification(task: BotTaskRecord): boolean {
+    return (
+      this.recordedAdmissionId(task) !== undefined &&
       (task.status !== 'retrying' || task.resumeReason === 'interrupted_by_restart')
-    ) {
-      // The ledger cannot verify a native receipt on startup. An admission ID
-      // proves submission, so the recovery policy must treat the outcome as unknown.
+    );
+  }
+
+  private restartRecoveryTarget(
+    task: BotTaskRecord,
+    receipt: NativeAdmissionReceipt | null = null
+  ): {
+    status: BotTaskStatus;
+    meta: BotTaskTransitionMeta;
+    /** The native runtime proved the admitted prompt finished: settle instead of re-running. */
+    settled?: { outputSummary?: string };
+  } {
+    const admissionId = this.recordedAdmissionId(task);
+    if (admissionId && this.admissionNeedsVerification(task)) {
+      // An admission ID proves submission. Agent turns may have side effects, so only a
+      // verified native receipt can settle the task; anything else is an unknown outcome.
       const decision = evaluateAttemptRecovery(
         {
           taskId: task.id,
           attemptIndex: task.retryCount,
           sessionId: task.sessionId,
           admissionId,
+          hasSideEffects: true,
         },
-        null
+        receipt
       );
-      if (decision.action === 'pause-unknown') {
+      if (decision.action === 'settle') {
         return {
-          status: 'paused',
-          meta: {
-            reason: 'interrupted_by_restart',
-            resumeReason: 'interrupted_by_restart',
-            resumeHint: decision.reason,
-          },
+          status: 'completed',
+          meta: { reason: 'admission_settled' },
+          settled: { outputSummary: decision.outputSummary },
         };
       }
+      // `adopt` (still running natively) has no live stream to re-attach to after a restart;
+      // resuming would submit the prompt a second time, so it also waits for the user.
+      return {
+        status: 'paused',
+        meta: {
+          reason: 'interrupted_by_restart',
+          resumeReason: 'interrupted_by_restart',
+          resumeHint: `${decision.reason} ${RESTART_ADMISSION_HINT}`,
+        },
+      };
     }
     return task.tier === 'overnight'
       ? {
@@ -949,6 +1029,47 @@ export class BotTaskLedgerService {
             resumeHint: RESTART_RESUME_HINT,
           },
         };
+  }
+
+  /** Complete a stranded task whose admitted prompt the native runtime reports as finished. */
+  private applyRecoverySettle(
+    task: BotTaskRecord,
+    settled: { outputSummary?: string },
+    at: number
+  ): BotTaskMutation {
+    const events: BotTaskEventDraft[] = [];
+    let record = task;
+    if (record.status === 'retrying') {
+      const moved = this.applyTransition(
+        record,
+        'running',
+        { reason: 'admission_settled' },
+        { skipApprovalCheck: true }
+      );
+      record = moved.record;
+      events.push(...(moved.events ?? []));
+    }
+    const completed = this.applyTransition(
+      record,
+      'completed',
+      { reason: 'admission_settled' },
+      { skipApprovalCheck: true }
+    );
+    record = completed.record;
+    events.push(...(completed.events ?? []));
+    record.delivery = {
+      summary:
+        settled.outputSummary?.trim() ||
+        'Oria Core reports that the submitted prompt finished while the app was closed. Open the task session to review the result; it was not re-run.',
+      artifacts: [],
+      pendingApprovals: pendingApprovals(record),
+      durationMs: Math.max(0, at - (record.startedAt ?? record.createdAt)),
+      tokenUsage: { ...record.tokenUsage },
+      deliveredAt: at,
+      acknowledgedAt: null,
+    };
+    events.push({ type: 'task.delivered', at, data: { artifacts: 0, settled: 'admission' } });
+    return { record, events };
   }
 
   /** Update resume metadata without changing status. */
@@ -1026,6 +1147,8 @@ export class BotTaskLedgerService {
     if (from === 'awaiting_approval') delete task.interruptedByRestart;
     if (next === 'running') {
       task.startedAt ??= at;
+      const target = sanitizeExecutionTarget(meta.executionTarget);
+      if (target) task.executionTarget = target;
       delete task.resumeReason;
       delete task.resumeHint;
       delete task.interruptedByRestart;

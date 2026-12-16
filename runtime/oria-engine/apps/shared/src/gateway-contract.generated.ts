@@ -6768,6 +6768,13 @@ export interface NewccPreviewReadRespondResult {
   status: string
   remaining?: string[] | null
 }
+export interface NewccPreviewActRespondParams {
+  request_id: string
+  text: string
+}
+export interface NewccPreviewActRespondResult {
+  status: 'ok' | 'expired'
+}
 export interface NewccWindowReadRespondParams {
   request_id: string
   text?: unknown
@@ -6777,6 +6784,22 @@ export interface NewccWindowReadRespondParams {
 export interface NewccWindowReadRespondResult {
   status: string
   remaining?: string[] | null
+}
+export interface MessagingOnboardingParams {
+  profile: string
+  platform: 'telegram' | 'weixin' | 'whatsapp' | 'feishu' | 'dingtalk' | 'wecom' | 'qqbot'
+  key: string
+  action: 'start' | 'status' | 'apply' | 'cancel'
+}
+export interface MessagingOnboardingResult {
+  profile: string
+  platform: 'telegram' | 'weixin' | 'whatsapp' | 'feishu' | 'dingtalk' | 'wecom' | 'qqbot'
+  key: string
+  status: 'starting' | 'waiting' | 'scanned' | 'ready' | 'saved' | 'failed' | 'bridge_missing' | 'expired' | 'cancelled'
+  url?: string
+  identity?: string
+  remaining_ms?: number
+  generation?: string
 }
 export interface CanonicalShellExecParams {
   session_id: string
@@ -8378,6 +8401,12 @@ export interface NewccPreviewReadRequestPayload {
 export interface NewccPreviewReadExpirePayload {
   request_id: string
 }
+export interface NewccPreviewActRequestPayload {
+  request_id: string
+  action: 'inspect_page' | 'fill_draft' | 'submit_form'
+  ref?: string | null
+  text?: string | null
+}
 export interface NewccWindowReadRequestPayload {
   session_id: string
   request_id: string
@@ -8616,6 +8645,7 @@ export interface RpcMethods {
   /** Set/clear one author's emoji reaction on a message; returns the row's full reaction list. */
   'message.react': { params: MessageReactParams; result: MessageReactResult }
   'messaging.gateway.restart': { params: NewccMessagingGatewayRestartParams; result: NewccMessagingGatewayRestartResult }
+  'messaging.onboarding': { params: MessagingOnboardingParams; result: MessagingOnboardingResult }
   'messaging.pairing.approve': { params: NewccMessagingPairingApproveParams; result: NewccMessagingPairingApproveResult }
   'messaging.pairing.list': { params: NewccMessagingPairingListParams; result: NewccMessagingPairingListResult }
   'messaging.pairing.revoke': { params: NewccMessagingPairingRevokeParams; result: NewccMessagingPairingRevokeResult }
@@ -8701,6 +8731,7 @@ export interface RpcMethods {
   'plugins.list': { params: PluginsListParams; result: PluginsListResult }
   /** Plugins Hub backend: list installed plugins, toggle, git-install, re-pin a catalog install, or remove a user install. */
   'plugins.manage': { params: PluginsManageParams; result: PluginsManageResult }
+  'preview.act.respond': { params: NewccPreviewActRespondParams; result: NewccPreviewActRespondResult }
   'preview.read.respond': { params: NewccPreviewReadRespondParams; result: NewccPreviewReadRespondResult }
   /** Spawn a hidden agent that brings the desktop preview's dev server back up. */
   'preview.restart': { params: PreviewRestartParams; result: TaskIdResult }
@@ -9106,6 +9137,7 @@ export const RPC_METHODS = [
   'mcp.servers.test',
   'message.react',
   'messaging.gateway.restart',
+  'messaging.onboarding',
   'messaging.pairing.approve',
   'messaging.pairing.list',
   'messaging.pairing.revoke',
@@ -9163,6 +9195,7 @@ export const RPC_METHODS = [
   'plugins.catalog.lookup',
   'plugins.list',
   'plugins.manage',
+  'preview.act.respond',
   'preview.read.respond',
   'preview.restart',
   'process.kill',
@@ -9601,6 +9634,8 @@ export interface BackendGatewayEventMap {
   'pet.hatch.progress': PetHatchProgressPayload
   /** gateway_state.json moved; refetch platform status. */
   'platforms.changed': ChangeSignalPayload
+  'preview.act.expire': NewccPreviewReadExpirePayload
+  'preview.act.request': NewccPreviewActRequestPayload
   /** Close the preview pane or one tab. */
   'preview.close': PreviewClosePayload
   /** Open a URL / file in the desktop preview pane. */
@@ -9739,6 +9774,8 @@ export const GATEWAY_EVENT_TYPES = [
   'pet.generate.progress',
   'pet.hatch.progress',
   'platforms.changed',
+  'preview.act.expire',
+  'preview.act.request',
   'preview.close',
   'preview.open',
   'preview.read.expire',

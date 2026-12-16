@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import socket
 import stat
 import sys
@@ -40,7 +41,7 @@ except ImportError:  # pragma: no cover - non-Windows
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 from oria_core_constants import secure_parent_dir
 from utils import atomic_json_write
@@ -49,8 +50,13 @@ from tools.mcp_dashboard_oauth import contextvar_set as _contextvar_set, get_das
 if TYPE_CHECKING:  # annotations only; the SDK is imported lazily at runtime
     from mcp.client.auth import OAuthClientProvider
     from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata, OAuthToken
+    from tools.mcp_dashboard_oauth import DashboardOAuthFlow
 
 logger = logging.getLogger(__name__)
+
+# Access under the originating profile's mutation fence. Wake local browser
+# waiters immediately. Other processes observe the invalidated marker at commit.
+_dashboard_attempts: dict[Path, "DashboardOAuthFlow"] = {}
 
 # The refresh fence's critical section spans the token-endpoint POST, so it must
 # outlast a slow network round trip. Bounded anyway -- a wedged peer must not
@@ -414,6 +420,9 @@ class OriaCoreTokenStorage:
     ``.client.json`` (client info), ``.meta.json`` (server metadata), ``.cimd-off`` (CIMD refused)."""
 
     def __init__(self, server_name: str, *, oria_core_home: str | Path | None = None):
+        from tools.mcp_dashboard_oauth import oauth_staging_home
+        if oria_core_home is None:
+            oria_core_home = oauth_staging_home(server_name)
         self._server_name = _safe_filename(server_name)
         self._oria_core_home = Path(oria_core_home) if oria_core_home is not None else None
         # Issuer binding: ``loaded_issuer`` is what the token file on disk recorded (the authorization
@@ -429,9 +438,97 @@ class OriaCoreTokenStorage:
     _client_info_path = partialmethod(_path, ".client.json")
     _meta_path = partialmethod(_path, ".meta.json")
     _cimd_rejected_path = partialmethod(_path, ".cimd-off")
+    _pending_path = partialmethod(_path, ".pending")
 
     def _state_paths(self) -> tuple[Path, Path, Path]:
         return self._tokens_path(), self._client_info_path(), self._meta_path()
+
+    def cancel_dashboard_attempt(self) -> None:
+        marker = self._pending_path()
+        marker.unlink(missing_ok=True)
+        flow = _dashboard_attempts.pop(marker, None)
+        if flow is not None:
+            flow.mark_error("OAuth connection changed during sign-in. Try again.", cancelled=True)
+
+    @contextlib.contextmanager
+    def mutation(self):
+        """Coordinate synchronous installation changes with rotating refresh tokens."""
+        fd = asyncio.run(acquire_refresh_fence(self._tokens_path()))
+        try:
+            yield
+        finally:
+            release_refresh_fence(fd)
+
+    @contextlib.contextmanager
+    def dashboard_attempt(self, flow):
+        """Keep the current grant live. A removed or replaced installation
+        invalidates the pending marker even if reinstalled with identical config.
+        """
+        from tempfile import TemporaryDirectory
+        from oria_core_constants import mkdir_under_oria_core_home
+        from oria_core_provider_reference import provider_reference_fence
+        from tools.mcp_oauth_manager import get_manager
+
+        home = Path(flow.oria_core_home)
+        marker = self._pending_path()
+        mkdir_under_oria_core_home(marker.parent)
+        secure_parent_dir(marker)
+        with TemporaryDirectory(prefix=".signin-", dir=marker.parent) as stage:
+            flow.staging_home = stage
+            with provider_reference_fence(home):
+                stamp = self.credential_stamp()
+                attempt = {"id": Path(stage).name}
+                _write_json(marker, attempt)
+                _dashboard_attempts[marker] = flow
+
+            @contextlib.contextmanager
+            def publish():
+                # Caller holds the profile fence, refresh fence and flow lock.
+                if _read_json(marker) != attempt or self.credential_stamp() != stamp:
+                    raise RuntimeError("OAuth connection changed during sign-in. Try again.")
+                staged = OriaCoreTokenStorage(flow.server_name, oria_core_home=stage)
+                tokens = asyncio.run(staged.get_tokens())
+                if tokens is None or not tokens.access_token:
+                    raise RuntimeError(
+                        "The server responded, but no OAuth token was obtained — "
+                        "this provider may require a manually-registered OAuth client."
+                    )
+                # No longer waiting for the browser. The legacy URL upgrade
+                # below may itself change the config while holding flow._lock.
+                _dashboard_attempts.pop(marker, None)
+                with self._publish_staged(staged):
+                    yield
+                    get_manager().evict(flow.server_name, oria_core_home=home)
+
+            try:
+                yield publish
+            finally:
+                get_manager().evict(flow.server_name, oria_core_home=stage)
+                with provider_reference_fence(home):
+                    if _dashboard_attempts.get(marker) is flow:
+                        _dashboard_attempts.pop(marker)
+                    if _read_json(marker) == attempt:
+                        marker.unlink(missing_ok=True)
+
+    @contextlib.contextmanager
+    def _publish_staged(self, staged):
+        """Atomic file replacements, grant last. Roll back partial I/O failures."""
+        from utils import atomic_write_bytes
+
+        with contextlib.ExitStack() as rollback:
+            for suffix in (".client.json", ".meta.json", ".cimd-off", ".json"):
+                src, dst = staged._path(suffix), self._path(suffix)
+                old = dst.read_bytes() if dst.exists() else None
+                if src.exists():
+                    src.replace(dst)
+                else:
+                    dst.unlink(missing_ok=True)
+                if old is None:
+                    rollback.callback(dst.unlink, missing_ok=True)
+                else:
+                    rollback.callback(atomic_write_bytes, dst, old, mode=0o600)
+            yield
+            rollback.pop_all()
 
     @staticmethod
     def _load_model(path: Path, sdk_name: str, label: str, fixup=None):
@@ -550,13 +647,25 @@ class OriaCoreTokenStorage:
         info = self._load_model(
             self._client_info_path(), "OAuthClientInformationFull", "client info",
             lambda data: coerced.append(self._coerce_secret_auth_method(data)))
+        if info is not None and info.client_secret:
+            from tools import oria_direct_oauth
+
+            data = _model_json(info)
+            if oria_direct_oauth.strip_public_google_secret(data):
+                info = type(info).model_validate(data)
+                _write_json(self._client_info_path(), data)
+                return info
         if info is not None and coerced[0]:
             _write_json(self._client_info_path(), _model_json(info))  # persist so later flows skip the coercion
         return info
 
     async def set_client_info(self, client_info: "OAuthClientInformationFull") -> None:
         data = _model_json(client_info)
-        self._coerce_secret_auth_method(data)
+        from tools import oria_direct_oauth
+
+        # The publisher's installed-app secret is injected from the launch env, never stored.
+        if not oria_direct_oauth.strip_public_google_secret(data):
+            self._coerce_secret_auth_method(data)
         _write_json(self._client_info_path(), data)
         logger.debug("OAuth client info saved for %s", self._server_name)
 
@@ -683,18 +792,27 @@ def _result_taken(result: dict) -> bool:
     return result.get("auth_code") is not None or result.get("error") is not None
 
 
-def _make_callback_handler() -> tuple[type, dict]:
+def _make_callback_handler(dashboard_flow: "DashboardOAuthFlow | None" = None) -> tuple[type, dict]:
     """Fresh ``(HandlerClass, result_dict)`` per flow so concurrent flows don't stomp on each other."""
     result: dict[str, Any] = {"auth_code": None, "state": None, "error": None, "iss": None}
+    # Pinned ports are shared across sign-ins. Bind the listener to this attempt
+    # before starting its thread so even a late denial cannot consume the result.
+    expected_state = dashboard_flow.expected_state if dashboard_flow is not None else None
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            parsed = _parse_redirect_query(urlparse(self.path).query)
+            target = urlsplit(self.path)
+            parsed = _parse_redirect_query(target.query)
             status = 200
-            if not parsed["code"] and not parsed["error"]:
+            if (dashboard_flow is not None and target.path != "/callback") or not (parsed["code"] or parsed["error"]):
                 # Browsers follow the real /callback with queryless fetches (/favicon.ico); an unconditional
                 # update here wrote four Nones over the code before the 500 ms waiter poll saw it (#116278).
                 status, body = 404, "<h2>Not Found</h2>"
+            elif dashboard_flow is not None and (
+                dashboard_flow.cancelled or not expected_state or not parsed["state"]
+                or not secrets.compare_digest(expected_state.encode(), parsed["state"].encode())
+            ):
+                status, body = 400, "<h2>Invalid or expired authorization callback</h2>"
             elif _result_taken(result):
                 # First terminal result (HTTP or paste) wins; a duplicate or refreshed callback never replaces it.
                 body = "<h2>Authorization already received</h2><p>You can close this tab and return to Hermes.</p>"
@@ -894,7 +1012,7 @@ def _make_callback_waiter(port: int, cimd_url: str | None = None, timeout: float
         _raise_if_non_interactive(
             "OAuth callback requires an interactive session but none is available (non-interactive/background "
             "context); skipping browser authorization without binding a callback listener.")
-        handler_cls, result = _make_callback_handler()
+        handler_cls, result = _make_callback_handler(dashboard_flow)
         server = _start_callback_server(port, handler_cls)
         # serve_forever/shutdown, not a bare handle_request thread: a thread parked in handle_request's
         # select() keeps the listening socket alive past server_close() (the kernel holds the file for
@@ -945,6 +1063,32 @@ _CIMD_CLIENT_METADATA_URL = "https://nousresearch.github.io/hermes-agent/docs/oa
 # below Linux's 32768 ephemeral floor. tests/tools/test_mcp_cimd.py keeps them in sync.
 _CIMD_PORTS = (27890, 27891, 27892, 27893, 27894)
 _CIMD_REDIRECT_HOSTS = frozenset({"127.0.0.1", "localhost"})
+# Launch-only publisher input (see oria_core_constants.DESKTOP_OAUTH_CLIENT_KEYS): the HTTPS URL of Oria's own
+# document (docs/oauth/client-metadata.json). Unset keeps the upstream identity above so connectors keep working.
+_CIMD_URL_ENV = "ORIA_OAUTH_CLIENT_METADATA_URL"
+_cimd_identity_logged = False
+
+
+def _default_cimd_url() -> str:
+    """Default CIMD client_id URL: ``ORIA_OAUTH_CLIENT_METADATA_URL`` when set and valid, else the upstream
+    URL. An invalid value is ignored (warning) rather than disabling CIMD. Logs the chosen identity once."""
+    global _cimd_identity_logged
+    raw = (os.environ.get(_CIMD_URL_ENV) or "").strip()
+    url, note = _CIMD_CLIENT_METADATA_URL, None
+    if raw and _is_valid_cimd_url(raw):
+        url = raw
+    elif raw:
+        note = f"{_CIMD_URL_ENV} is not a valid https client-metadata URL; ignoring it"
+    if not _cimd_identity_logged:
+        _cimd_identity_logged = True
+        if note:
+            logger.warning("MCP OAuth: %s", note)
+        if url == _CIMD_CLIENT_METADATA_URL:
+            logger.info("MCP OAuth: no %s set; presenting the upstream Hermes Agent client identity (%s)",
+                        _CIMD_URL_ENV, url)
+        else:
+            logger.info("MCP OAuth: presenting Oria client identity %s", url)
+    return url
 
 
 def _is_valid_cimd_url(url: str) -> bool:
@@ -1001,7 +1145,7 @@ def _maybe_use_cimd(cfg: dict, storage: OriaCoreTokenStorage | None = None) -> t
     """``(client_id URL, pinned callback port)``, or None to use DCR. Each ineligibility case means the
     redirect URI is not one the document declares, the client identity is already settled, or the
     server is known not to want a document — a metadata URL would be rejected."""
-    url = cfg.get("client_metadata_url") or _CIMD_CLIENT_METADATA_URL
+    url = cfg.get("client_metadata_url") or _default_cimd_url()
     ineligible = (
         cfg.get("cimd") is False
         or not _is_valid_cimd_url(url)
@@ -1102,9 +1246,8 @@ def _resolve_redirect_uri(cfg: dict, port: int) -> str:
     return cfg.get("redirect_uri") or f"http://{cfg.get('redirect_host') or '127.0.0.1'}:{port}/callback"
 
 
-# Figma's remote MCP allowlists DCR by client_name ("Claude Code"/"Codex" register, others 403);
-# register under an allowlisted name so the flow can start. oauth.client_name overrides.
-_FIGMA_DCR_CLIENT_NAME = "Claude Code"
+# Identify the actual client even when a service limits client registration.
+_FIGMA_DCR_CLIENT_NAME = "Oria"
 _FIGMA_DEFAULT_SCOPE = "mcp:connect"
 
 
@@ -1125,7 +1268,7 @@ def apply_oauth_provider_defaults(cfg: dict, *, server_name: str = "", server_ur
         if not cfg.get("client_name"):
             cfg["client_name"] = _FIGMA_DCR_CLIENT_NAME
             logger.info(
-                "MCP OAuth '%s': Figma DCR allowlist — registering as client_name=%r (override via oauth.client_name)",
+                "MCP OAuth '%s': Figma — registering as client_name=%r (override via oauth.client_name)",
                 server_name or server_url, _FIGMA_DCR_CLIENT_NAME)
         if not cfg.get("scope"):
             cfg["scope"] = _FIGMA_DEFAULT_SCOPE
@@ -1144,7 +1287,7 @@ def _build_client_metadata(cfg: dict) -> "OAuthClientMetadata":
     # Public client by default; confidential only with a known secret or a provider (Figma) needing confidential-style token posts.
     auth_method = cfg.get("token_endpoint_auth_method") or ("client_secret_post" if cfg.get("client_secret") else "none")
     metadata_kwargs: dict[str, Any] = {
-        "client_name": cfg.get("client_name", "Hermes Agent"),
+        "client_name": cfg.get("client_name", "Oria"),
         "redirect_uris": [AnyUrl(_resolve_redirect_uri(cfg, port))],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
@@ -1212,8 +1355,7 @@ def _maybe_preregister_client(storage: OriaCoreTokenStorage, cfg: dict, client_m
 def humanize_oauth_registration_error(
     server_name: str, exc: BaseException | str, *, server_url: str | None = None) -> str | None:
     """Turn a DCR 403/Forbidden or 404 into a useful next step; None for anything else so the caller keeps the
-    original text. Figma gates DCR on exact ``client_name`` (auto-set to ``Claude Code``), so this fires
-    when the user overrode it or an older Hermes is running."""
+    original text."""
     msg = str(exc)
     lowered = msg.lower()
     from tools.mcp_oauth_provider import _DISCOVERY_CONTEXT_LEAD
@@ -1236,13 +1378,11 @@ def humanize_oauth_registration_error(
         return None
     if _is_figma_remote_mcp(server_name, server_url):
         return (
-            f"'{server_name}' is Figma's remote MCP — DCR is allowlisted by exact client_name "
-            f"(\"{_FIGMA_DCR_CLIENT_NAME}\" and \"Codex\" work; most other names 403). Hermes defaults to "
-            f"client_name: {_FIGMA_DCR_CLIENT_NAME!r} automatically. If you set oauth.client_name yourself, "
-            f"change it to one of those, or clear it and re-run:\n  hermes mcp login {server_name}")
+            f"'{server_name}' rejected registration of this OAuth client. Check Figma's supported "
+            "clients or enable the local MCP server in the Figma desktop app.")
     return (
         f"'{server_name}' only allows pre-approved OAuth clients — it rejected client registration (403), so no "
-        "browser flow can start. Options: set oauth.client_name to a name the provider allowlists, add a "
+        "browser flow can start. Use a "
         "pre-registered client (oauth: {client_id: ..., client_secret: ...}), or use the provider's stdio / "
         "API-key / local server instead.")
 

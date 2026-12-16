@@ -32,6 +32,15 @@ export interface BotTaskInboxDrawerProps {
 }
 
 /** Supervision only: tasks are created through chat and tool semantics. */
+/** Paused because the app restarted: say so, and that Continue is the way forward. */
+function restartPausedLabel(task: BotTaskRecord, zh: boolean): string | null {
+  return task.status === 'paused' && task.resumeReason === 'interrupted_by_restart'
+    ? zh
+      ? '重启后已暂停 · 点击继续'
+      : 'Paused after restart · Continue to resume'
+    : null;
+}
+
 export function BotTaskQueuePanel({
   controller,
   language = 'zh',
@@ -199,7 +208,10 @@ export function BotTaskQueuePanel({
           return task.delivery.summary.split('\n')[0]?.trim() || '';
         }
         if (task.status === 'paused') {
-          return task.resumeHint?.trim().split('\n')[0] || (zh ? '任务已暂停' : 'Paused');
+          return (
+            restartPausedLabel(task, zh) ??
+            (task.resumeHint?.trim().split('\n')[0] || (zh ? '任务已暂停' : 'Paused'))
+          );
         }
         return task.checkpoint?.summary?.trim() || formatTierLabel(task.tier, language);
       })();
@@ -250,7 +262,13 @@ export function BotTaskQueuePanel({
               )}
               {task.status === 'paused' && !stageOwned && (
                 <button type="button" onClick={() => void controller.resumeTask(task.id)}>
-                  {zh ? '恢复' : 'Resume'}
+                  {task.resumeReason === 'interrupted_by_restart'
+                    ? zh
+                      ? '继续'
+                      : 'Continue'
+                    : zh
+                      ? '恢复'
+                      : 'Resume'}
                 </button>
               )}
               {(RUNNING.includes(task.status) ||
@@ -293,7 +311,11 @@ export function BotTaskQueuePanel({
         </header>
         {task.checkpoint && <p className="bot-task-meta">{task.checkpoint.summary}</p>}
         {task.status === 'paused' && (
-          <p className="bot-task-meta">{task.resumeHint || (zh ? '任务已暂停' : 'Paused')}</p>
+          <p className="bot-task-meta">
+            {restartPausedLabel(task, zh)}
+            {restartPausedLabel(task, zh) && task.resumeHint ? ' ' : ''}
+            {task.resumeHint || (restartPausedLabel(task, zh) ? '' : zh ? '任务已暂停' : 'Paused')}
+          </p>
         )}
         {renderBackendDetail(task)}
         {pendingActions}
@@ -307,7 +329,13 @@ export function BotTaskQueuePanel({
           )}
           {task.status === 'paused' && !stageOwned && (
             <button type="button" onClick={() => void controller.resumeTask(task.id)}>
-              {zh ? '恢复' : 'Resume'}
+              {task.resumeReason === 'interrupted_by_restart'
+                ? zh
+                  ? '继续'
+                  : 'Continue'
+                : zh
+                  ? '恢复'
+                  : 'Resume'}
             </button>
           )}
           {(RUNNING.includes(task.status) ||

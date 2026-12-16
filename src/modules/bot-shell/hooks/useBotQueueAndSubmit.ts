@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type MutableRefObject,
 } from 'react';
+import { createHandoffEnvelope, handoffTaskMetadata } from '../../../shared/lib/botHandoff';
 import { prepareBotPrompt, type BotAttachment } from '../model/botAttachments';
 import { readBotBackendConfig } from '../model/botBackendConfig';
 import {
@@ -333,6 +334,22 @@ export function useBotQueueAndSubmit({
                 : {}),
               ...(attachmentIds.length ? { attachmentIds } : {}),
               ...(delegated ? { delegatedFromBotId: originBot.id } : {}),
+              ...(delegated && c.activeSessionId
+                ? handoffTaskMetadata(
+                    createHandoffEnvelope({
+                      kind: 'custody',
+                      handoffId: submissionId,
+                      from: {
+                        profileId: originBot.profile ?? originBot.id,
+                        sessionId: c.activeSessionId,
+                      },
+                      returnTo: {
+                        profileId: originBot.profile ?? originBot.id,
+                        sessionId: c.activeSessionId,
+                      },
+                    })
+                  )
+                : {}),
               ...(isCliSession && activeSessionId ? { cliSessionKey: activeSessionId } : {}),
               ...(backend.permissionMode ? { permissionMode: backend.permissionMode } : {}),
               botPermissionPosture: posture,

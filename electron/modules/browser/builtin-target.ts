@@ -43,6 +43,7 @@ export async function resolveFocusedBuiltinBrowserTarget(): Promise<BuiltinBrows
   const contents = view.webContents;
   const isCurrent = () => {
     if (
+      electron.BrowserWindow.getFocusedWindow() !== parent ||
       parent.isDestroyed() ||
       parent.webContents.isDestroyed() ||
       contents.isDestroyed() ||
@@ -98,4 +99,25 @@ function visibleBrowserViews(parent: BrowserWindow): WebContentsView[] {
   };
   for (const view of parent.contentView.children) visit(view, true);
   return matches;
+}
+
+/** Why resolveFocusedBuiltinBrowserTarget() would return null right now (telemetry/UI only). */
+export async function explainBuiltinTargetUnavailable(): Promise<string> {
+  try {
+    const [{ default: electron }, { windowRegistryService }] = await Promise.all([
+      import('electron'),
+      import('../window-registry'),
+    ]);
+    const parent = electron.BrowserWindow.getFocusedWindow();
+    if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed())
+      return 'no focused Oria window (app in background)';
+    if (!windowRegistryService.getByWebContentsId(parent.webContents.id))
+      return 'focused window is not a registered Oria window';
+    const count = visibleBrowserViews(parent).length;
+    return count === 0
+      ? 'focused window has no visible browser view'
+      : `focused window has ${count} visible browser views (exactly one required)`;
+  } catch {
+    return 'built-in browser target could not be inspected';
+  }
 }

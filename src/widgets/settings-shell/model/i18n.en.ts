@@ -403,6 +403,17 @@ export const i18nEn = {
   sshConnections: 'SSH remote host management',
   sshSectionSubtitle: 'Discover and manage remote hosts, test connections, and open SSH terminals.',
   sshConnectionsDesc: 'Connection tests and remote file access.',
+  sshUseForBot: 'Use for a Bot',
+  sshUseForBotPick: 'Choose a Bot',
+  sshUseForBotLoading: 'Loading Bots…',
+  sshUseForBotNone: 'No Bots found.',
+  sshUseForBotBinding: 'Binding…',
+  sshUseForBotDone: 'Terminal and files now run on this host for',
+  sshUseForBotNeedsTrust: 'Confirm the host fingerprint with Test connection first.',
+  sshUseForBotUnavailable: 'Terminal routing is unavailable right now.',
+  sshUseForBotFailed: 'Could not save the host for this Bot.',
+  sshUseForBotRouteFailed: 'Host saved, but the terminal could not be switched to it.',
+  sshUseForBotDefaultNote: 'This is the default Bot; Bots that follow the default are affected too.',
   sshOpenTerminal: 'Open SSH terminal',
   sshCloseTerminal: 'Close SSH terminal',
   sshTerminalOpening: 'Opening SSH terminal…',
@@ -415,12 +426,14 @@ export const i18nEn = {
   sshTestFailed: 'Connection test failed',
   sshErrorUnreachable: 'Unreachable host',
   sshErrorAuthFailed: 'Authentication failed',
-  sshErrorHostKeyChanged: 'Host key changed',
+  sshHostKeyCheckDisabled: 'Your SSH config disables host-key checking for this host (StrictHostKeyChecking no). Oria keeps your setting and will not verify its fingerprint.',
+  sshErrorHostKeyUnknown: 'Host key not trusted yet',
+  sshErrorHostKeyChanged: 'Host key changed. Connection refused (possible interception)',
   sshErrorTimeout: 'Connection timed out',
   sshErrorUnknown: 'Unknown error',
   sshEnableTitle: 'Enable SSH',
   sshEnableOffNote:
-    'SSH is disabled. The first connection to a new host saves its fingerprint to ~/.ssh/known_hosts for verification on subsequent connections.',
+    'SSH is disabled. On the first connection to a new host Oria shows its fingerprint and connects only after you trust it; hosts already in ~/.ssh/known_hosts need no confirmation.',
   sshAddConnection: 'Add manually',
   sshSavedHosts: 'Saved hosts',
   sshDefaultHost: 'Default host',
@@ -621,13 +634,13 @@ export const i18nEn = {
   builtinDescCuaDriver:
     'Third-party Computer Use runtime for desktop control, accessibility, window management, and trajectory recording via MCP. The tool catalog is discovered live.',
   builtinDescPlaywright:
-    'Automated browser interactions — navigation, screenshots, DOM inspection, form fills, and testing. Powered by browser_* tools.',
+    "Switch for the app's own browser_* tool group (in-app browser pane: navigation, screenshots, DOM inspection, form fills). Used by the desktop tool registry; the main Oria Core agent does not call these tools directly.",
   builtinDescSuperpowers:
     'A bundled agent workflow framework with 14 core skills: brainstorming, parallel agents, TDD, systematic debugging, and more.',
   builtinDescVisualize:
     'Interactive charts, maps, diagrams, simulations, 3D models, and data explorers rendered directly in conversation.',
   builtinDescChrome:
-    "Control the user's existing Chrome browser — reuse logged-in sessions, cookies, extensions, and tabs.",
+    'Optional, off until installed. Drives your existing Chrome only with explicit per-session consent; never used for accounts covered by a connector or in scheduled jobs.',
   builtinDescBrowser:
     'In-app browser control for local development pages — navigate, inspect, click, type, and screenshot localhost and file:// targets.',
   builtinDescExcalidraw:

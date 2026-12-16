@@ -704,6 +704,7 @@ def _run_after_agent_ready(
             return
     _run_prompt_submit(
         rid, sid, session, text, display_kind=display_kind, display_metadata=display_metadata,
+        interactive_preview=not (display_kind or turn_author or hosted_terminal_callback or hosted_images),
         image_paths=hosted_images, terminal_callback=hosted_terminal_callback, turn_author=turn_author)
 
 

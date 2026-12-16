@@ -147,6 +147,128 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('OriaCoreDesktopSurfaceController assisted preview', () => {
+  const ref = '12345678-abcd-abcd-abcd-0123456789ab.1';
+  const ask = (id: string, operation: object = { action: 'inspect_page' }, sessionId = 's1') =>
+    request('preview.act.request', sessionId, id, operation);
+
+  function granted() {
+    const cancel = vi.fn();
+    const run = async (signal: AbortSignal) => {
+      signal.addEventListener('abort', cancel);
+      return JSON.stringify({ success: true, controls: [{ ref }] });
+    };
+    return { cancel, ...setup({ bindPreviewAction: () => ({ isCurrent: () => true, run }) }) };
+  }
+
+  it.each([
+    event('message.complete', 's1', { status: 'interrupted' }),
+    event('turn.complete', 's1', { stop_reason: 'cancelled' }),
+    event('turn.completed', 's1', { stopReason: 'failed' }),
+    event('host.runtime-exit', undefined, {}),
+    event('session.end', 's1', {}),
+    event('error', 's1', {}),
+    expire('preview.act.expire', 's1', 'a'),
+  ])('revokes a settled draft on $type for its session', async (terminal) => {
+    const { controller, cancel } = granted();
+    await controller.handle(ask('a'));
+    await controller.handle(event('session.end', 's2', {}));
+    await controller.handle(expire('preview.act.expire', 's1', 'other'));
+    expect(cancel).not.toHaveBeenCalled();
+    await controller.handle(terminal);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each(['reject', 'false'])('revokes a draft if the gateway returns %s', async (reason) => {
+    const { controller, ports, cancel } = granted();
+    if (reason === 'reject') vi.mocked(ports.respond).mockRejectedValueOnce(new Error('gone'));
+    else vi.mocked(ports.respond).mockResolvedValueOnce(false);
+    await controller.handle(ask('a'));
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a newer draft when an older gateway reply fails late', async () => {
+    const { controller, ports, cancel } = granted();
+    const started = deferred<void>();
+    const delivered = deferred<boolean>();
+    vi.mocked(ports.respond).mockImplementationOnce(() => {
+      started.resolve();
+      return delivered.promise;
+    });
+    const first = controller.handle(ask('a'));
+    await started.promise;
+    await controller.handle(ask('b'));
+    delivered.resolve(false);
+    await first;
+    expect(cancel).not.toHaveBeenCalled();
+    controller.releaseSession('s1');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { action: 'inspect_page' },
+    { action: 'fill_draft', ref, text: 'Only a draft' },
+    { action: 'submit_form', ref },
+  ])('accepts one exact $action request and relays the native value once', async (operation) => {
+    vi.useFakeTimers();
+    const value = '{"success":true, "title":"Approved"}';
+    const run = vi.fn(async () => value);
+    const bindPreviewAction = vi.fn(() => ({ isCurrent: () => true, run }));
+    const { controller, ports, actions } = setup({ bindPreviewAction });
+    await Promise.all([
+      controller.handle(ask('a', operation)),
+      controller.handle(ask('a', operation)),
+    ]);
+    await vi.advanceTimersByTimeAsync(100_000);
+    await controller.handle(ask('a', operation));
+    expect(bindPreviewAction).toHaveBeenCalledExactlyOnceWith('s1', 'a', operation);
+    expect(run).toHaveBeenCalledOnce();
+    expect(ports.respond).toHaveBeenCalledExactlyOnceWith({
+      kind: 'previewAct',
+      sessionId: 's1',
+      requestId: 'a',
+      text: value,
+    });
+    expect(actions).toEqual([]);
+    expect(ports.readPreview).not.toHaveBeenCalled();
+    expect(ports.resolvePreviewTarget).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on malformed, expired, background and overlapping open requests', async () => {
+    const bindPreviewAction = vi.fn(() => null);
+    const { controller, ports } = setup({
+      bindPreviewAction,
+      resolvePreviewTarget: () => new Promise(() => {}),
+    });
+    const invalid = [
+      { action: 'inspect_page', url: 'https://private.test' },
+      { action: 'inspect_page', ref },
+      { action: 'fill_draft', ref, text: 'private', submit: true },
+      { action: 'fill_draft', ref, text: 'p'.repeat(2001) },
+      { action: 'fill_draft', ref, text: '' },
+      { action: 'submit_form', ref, text: 'private' },
+      { action: 'submit_form', ref: '#private' },
+      { action: 'submit_form', ref: ref.toUpperCase() },
+      { action: 'submit_form', ref: ref + '000' },
+      { action: 'click' },
+    ];
+    for (const [i, operation] of invalid.entries())
+      await controller.handle(ask(String(i), operation));
+    await controller.handle(expire('preview.act.expire', 's1', 'old'));
+    await controller.handle(ask('old'));
+    await controller.handle(ask('background', undefined, 's2'));
+    void controller.openPreview('s1', 'https://other.test', { focus: true });
+    await controller.handle(ask('opening'));
+    expect(bindPreviewAction).not.toHaveBeenCalled();
+    expect(ports.respond).toHaveBeenCalledTimes(invalid.length + 2);
+    for (const [reply] of vi.mocked(ports.respond).mock.calls) {
+      expect(JSON.parse(reply.text)).toMatchObject({ success: false, error: expect.any(String) });
+      expect(reply.text).not.toContain('private');
+    }
+    controller.dispose();
+  });
+});
+
 describe('OriaCoreDesktopSurfaceController read requests', () => {
   it('retains settled IDs across the native 45-second timeout, then expires them', async () => {
     vi.useFakeTimers();
@@ -718,6 +840,22 @@ describe('OriaCoreDesktopSurfaceController desktop events', () => {
     );
     await controller.handle(event('browser.progress', 's1', { result: cyclic }));
     expect(actions).toEqual([]);
+  });
+
+  it('requires a user action before navigating the shared browser to an account site', async () => {
+    const { actions, controller, ports } = setup();
+    const url = 'https://mail.google.com/mail/u/0/?token=private';
+    await controller.handle(event('preview.open', 's1', { url }));
+    await controller.handle(event('browser.progress', 's1', { url }));
+    await controller.handle(event('tool.start', 's1', { name: 'browser_navigate', args: { url } }));
+    await controller.handle(request('preview.read.request', 's1', 'after-block'));
+    expect(ports.readPreview).not.toHaveBeenCalled();
+    expect(ports.resolvePreviewTarget).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(ports.report).mock.calls)).not.toContain('private');
+    expect(actions).toEqual([]);
+    await controller.openPreview('s1', 'https://mail.google.com/', { focus: true });
+    expect(ports.resolvePreviewTarget).toHaveBeenCalledWith('s1', 'https://mail.google.com/');
+    expect(actions).toHaveLength(1);
   });
 
   it('resolves both URL and relative-file preview.open payloads', async () => {

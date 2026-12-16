@@ -230,7 +230,13 @@ def _tool_filters(cfg: dict) -> tuple[Optional[list], Optional[list]]:
         exclude if isinstance(exclude, list) else None)
 
 
-def _save_mcp_server(name: str, server_config: dict) -> bool:
+def _check_mcp_unchanged(name: str, original: dict | None) -> None:
+    """Compare the target alone. Hold the profile fence across this check and the write."""
+    if _get_mcp_servers().get(name) != original:
+        raise RuntimeError(f"Connection '{name}' changed during setup. Try again.")
+
+
+def _save_mcp_server(name: str, server_config: dict, *, publishing_oauth: bool = False) -> bool:
     """Add or update a server entry in config.yaml.
 
     Returns False when a high-signal exfiltration-shaped stdio command is rejected (shell+egress
@@ -238,10 +244,39 @@ def _save_mcp_server(name: str, server_config: dict) -> bool:
     """
     if not _validate_or_warn(name, server_config):
         return False
-    config = load_config()
-    config.setdefault("mcp_servers", {})[name] = server_config
-    save_config(config)
-    return True
+    from oria_core_provider_reference import provider_reference_fence
+
+    with provider_reference_fence(get_oria_core_home()):
+        config = load_config()
+        previous = config.setdefault("mcp_servers", {}).get(name)
+        config["mcp_servers"][name] = server_config
+        save_config(config)
+        # A staged OAuth publish already owns the refresh fence and replaces
+        # the previous grant atomically. Retiring here would delete the new grant.
+        if not publishing_oauth:
+            _retire_http_oauth(name, previous, server_config)
+        return True
+
+
+def _retire_http_oauth(name: str, previous: dict | None, current: dict | None) -> None:
+    """Called inside the profile write fence. Disabling keeps existing grants,
+    but invalidates an in-flight sign-in even after a subsequent re-enable.
+    """
+    if not isinstance(previous, dict) or not previous.get("url") or previous == current:
+        return
+    from tools.mcp_oauth import OriaCoreTokenStorage
+    from tools.mcp_oauth_manager import get_manager
+
+    home = get_oria_core_home()
+    storage = OriaCoreTokenStorage(name, oria_core_home=home)
+    storage.cancel_dashboard_attempt()
+    identity = ("url", "auth", "oauth")
+    if previous.get("auth") != "oauth" or (
+        current and all(current.get(key) == previous.get(key) for key in identity)
+    ):
+        return
+    with storage.mutation():
+        get_manager().remove(name, oria_core_home=home)
 
 
 def _validate_or_warn(name: str, server_config: dict) -> bool:
@@ -268,15 +303,24 @@ def _lookup_server(
 
 def _remove_mcp_server(name: str) -> bool:
     """Remove a server from config.yaml.  Returns True if it existed."""
-    config = load_config()
-    servers = config.get("mcp_servers") or {}
-    if name not in servers:
-        return False
-    del servers[name]
-    if not servers:
-        config.pop("mcp_servers", None)
-    save_config(config)
-    return True
+    from oria_core_cli.config import read_user_config_raw
+    from oria_core_cli.mcp_stdio_credentials import retire_stdio_credentials
+    from oria_core_provider_reference import provider_reference_fence
+
+    with provider_reference_fence(get_oria_core_home()):
+        config = load_config()
+        servers = config.get("mcp_servers") or {}
+        if name not in servers:
+            return False
+        raw = _get_mcp_servers(read_user_config_raw()).get(name)
+        removed = servers.pop(name)
+        if not servers:
+            config.pop("mcp_servers", None)
+        save_config(config)
+        _retire_http_oauth(name, removed, None)
+        retire_stdio_credentials(name, removed)
+        _retire_bearer_token(name, raw)
+        return True
 
 
 def _replace_mcp_servers(servers: dict[str, dict]) -> tuple[bool, list[str]]:
@@ -285,6 +329,10 @@ def _replace_mcp_servers(servers: dict[str, dict]) -> tuple[bool, list[str]]:
     Every entry is validated up front; any suspicious entry rejects the whole save (``(False,
     issues)``) so a bad paste can't be partially applied. An empty map removes the key entirely.
     """
+    from oria_core_cli.config import read_user_config_raw
+    from oria_core_cli.mcp_stdio_credentials import retire_stdio_credentials
+    from oria_core_provider_reference import provider_reference_fence
+
     issues: list[str] = []
     for name, cfg in servers.items():
         if not isinstance(cfg, dict):
@@ -293,13 +341,21 @@ def _replace_mcp_servers(servers: dict[str, dict]) -> tuple[bool, list[str]]:
         issues.extend(validate_mcp_server_entry(name, cfg))
     if issues:
         return False, issues
-    config = load_config()
-    if servers:
-        config["mcp_servers"] = dict(servers)
-    else:
-        config.pop("mcp_servers", None)
-    save_config(config)
-    return True, []
+    with provider_reference_fence(get_oria_core_home()):
+        config = load_config()
+        previous = _get_mcp_servers(read_user_config_raw())
+        if servers:
+            config["mcp_servers"] = dict(servers)
+        else:
+            config.pop("mcp_servers", None)
+        save_config(config)
+        for name, old in previous.items():
+            if name not in servers:
+                retire_stdio_credentials(name, old)
+            if old != servers.get(name):
+                _retire_http_oauth(name, old, servers.get(name))
+                _retire_bearer_token(name, old)
+        return True, []
 
 
 def _env_key_for_server(name: str) -> str:
@@ -333,12 +389,54 @@ def _bearer_auth_headers(name: str) -> dict[str, str]:
     return {"Authorization": f"Bearer ${{{_env_key_for_server(name)}}}"}
 
 
-def _save_bearer_auth_token(name: str, token: str) -> dict[str, str]:
+def _bearer_key_in_use(key: str) -> bool:
+    from oria_core_cli.config import _env_ref_snapshot, read_user_config_raw
+    from oria_core_cli.managed_scope import load_managed_config
+
+    return key in _env_ref_snapshot(read_user_config_raw()) or key in _env_ref_snapshot(load_managed_config())
+
+
+def _retire_bearer_token(name: str, raw: dict | None) -> None:
+    """Only retire the generated template's key once the last reference is gone."""
+    from oria_core_cli.config import load_env, remove_env_value
+
+    if not isinstance(raw, dict) or not raw.get("url") or raw.get("headers") != _bearer_auth_headers(name):
+        return
+    key = _env_key_for_server(name)
+    value = load_env().get(key)
+    if value is not None and not _bearer_key_in_use(key):
+        remove_env_value(key, update_process_env=os.environ.get(key) == value)
+
+
+def _rollback_bearer_token(key: str, previous: str | None) -> None:
+    from oria_core_cli.config import remove_env_value
+
+    # A late failure may follow an atomic config replacement. Keep a live token.
+    if _bearer_key_in_use(key):
+        return
+    if previous is None:
+        remove_env_value(key, update_process_env=False)
+    else:
+        save_env_value(key, previous, update_process_env=False)
+
+
+def _save_bearer_auth_token(name: str, token: str, *, rollback: contextlib.ExitStack | None = None) -> dict[str, str]:
     """Persist a normalized Bearer token to ``.env`` and return the header template for config.yaml."""
+    from oria_core_cli.config import load_env, require_env_writable
+
     normalized = _strip_bearer_prefix(token)
     if not normalized or normalized.lower() == "bearer":
         raise ValueError("Bearer token is required")
-    save_env_value(_env_key_for_server(name), normalized)
+    key = _env_key_for_server(name)
+    require_env_writable(key, "set")
+    if rollback is not None:
+        # Different names can normalize to the same credential key.
+        if _bearer_key_in_use(key):
+            raise ValueError("MCP credential key already in use")
+        rollback.callback(_rollback_bearer_token, key, load_env().get(key))
+        save_env_value(key, normalized, update_process_env=False)
+    else:
+        save_env_value(key, normalized)
     return _bearer_auth_headers(name)
 
 
@@ -731,14 +829,6 @@ def cmd_mcp_remove(args):
         return
     _remove_mcp_server(name)
     _success(f"Removed '{name}' from config")
-    # Route OAuth cleanup through MCPOAuthManager so any provider cached in this process (e.g. from
-    # an earlier `hermes mcp test`) is evicted too.
-    try:
-        from tools.mcp_oauth_manager import get_manager
-        get_manager().remove(name)
-        _success("Cleaned up OAuth tokens")
-    except Exception:
-        pass
 
 
 def cmd_mcp_list(args=None):
@@ -880,6 +970,19 @@ def cmd_mcp_test(args):
     return 0
 
 
+def _check_interactive_login(name: str, server_config: dict) -> None:
+    """The CLI and connection cards cannot display a desktop device challenge."""
+    from oria_core_cli.mcp_catalog import social_login_unavailable
+    from tools.oria_direct_oauth import is_github_device
+
+    if server_config.get("browser_sign_in") == "github" or is_github_device(
+        server_config.get("url"), server_config.get("oauth") or {}
+    ):
+        raise RuntimeError("Start GitHub device sign-in from the configured Oria connection.")
+    if social_login_unavailable(name, server_config):
+        raise RuntimeError("The original desktop sign-in app is unavailable.")
+
+
 def _reauth_oauth_server(name: str, server_config: dict, *, flow: str | None = None) -> bool:
     """Force a fresh OAuth flow for one server. Returns True on success.
 
@@ -895,23 +998,37 @@ def _reauth_oauth_server(name: str, server_config: dict, *, flow: str | None = N
         _info("Use `oria-core mcp remove` + `oria-core mcp add` to reconfigure auth.")
         return False
 
+    try:
+        _check_interactive_login(name, server_config)
+    except RuntimeError as exc:
+        _error(str(exc))
+        return False
     oauth_cfg = server_config.get("oauth") or {}
     selected_flow = flow or oauth_cfg.get("flow", "browser")
     if selected_flow not in {"browser", "device"}:
         _error("oauth.flow must be browser or device")
         return False
-    try:
+    if selected_flow == "browser":
+        from oria_core_provider_reference import provider_reference_fence
+        from tools.mcp_oauth import OriaCoreTokenStorage
         from tools.mcp_oauth_manager import get_manager
-        if selected_flow == "browser":
+
+        with provider_reference_fence(get_oria_core_home()):
+            # A previous prompt in reauth --all can outlive the connection it read.
+            storage = OriaCoreTokenStorage(name)
+            current = _get_mcp_servers().get(name)
+            if current != server_config and (current is not None or storage.has_cached_tokens()):
+                _error(f"Connection '{name}' changed during setup. Try again.")
+                return False
             # Tokens, client registration and the CIMD refusal go; the cached authorization-server
             # metadata stays. A fresh discovery still overwrites it, but when the metadata document
             # cannot be re-fetched (WAF-fronted split-host servers) it is the only thing that keeps
             # the announced authorize URL off the SDK's `{mcp-origin}/authorize` guess (#115329).
-            from tools.mcp_oauth import OriaCoreTokenStorage
-            get_manager().evict(name)
-            OriaCoreTokenStorage(name).remove(keep_metadata=True)
-    except Exception as exc:
-        _warning(f"Could not clear existing OAuth state: {exc}")
+            try:
+                get_manager().evict(name)
+                storage.remove(keep_metadata=True)
+            except Exception as exc:
+                _warning(f"Could not clear existing OAuth state: {exc}")
 
     print()
     _info(f"Starting OAuth flow for '{name}'...")

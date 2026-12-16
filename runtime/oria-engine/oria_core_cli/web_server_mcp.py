@@ -17,8 +17,8 @@ from oria_core_cli.web_models import MCPServerCreate
 def _normalize_mcp_server_create(body: MCPServerCreate) -> tuple[str, dict[str, Any], Optional[str]]:
     """Validate a Dashboard MCP create request and build its safe config.
 
-    The returned config never contains the Bearer token; callers persist it via
-    the shared Bearer helper once inside the intended profile scope. Shared by
+    The returned config never contains the Bearer token or stdio env values.
+    Callers persist those once inside the intended profile scope. Shared by
     the MCP page and the Profile Builder so both enforce one transport/auth contract.
     """
     from oria_core_cli.mcp_config import _bearer_auth_headers, _strip_bearer_prefix
@@ -67,6 +67,9 @@ def _normalize_mcp_server_create(body: MCPServerCreate) -> tuple[str, dict[str, 
     issues = validate_mcp_server_entry(name, server_config)
     if issues:
         raise ValueError(f"Server '{name}' rejected: {'; '.join(issues)}")
+    if body.env:
+        from oria_core_cli.mcp_stdio_credentials import new_stdio_references
+        server_config["env"] = new_stdio_references(body.env)
     return name, server_config, bearer_token
 
 
@@ -82,10 +85,14 @@ def _redact_mcp_env(env: dict[str, Any]) -> dict[str, str]:
 
 
 def _mcp_server_summary(name: str, cfg: dict[str, Any], plugin: str | None = None) -> dict[str, Any]:
+    from oria_connectors.graph_auth import manages
+    from oria_core_cli.mcp_microsoft import sign_in_unavailable
+    from oria_core_cli.mcp_catalog import social_login_unavailable
     from tools.mcp_tool_common import mcp_server_enabled
 
     transport = "http" if cfg.get("url") else ("stdio" if cfg.get("command") else "unknown")
-    auth = cfg.get("auth")
+    managed_graph = plugin is None and manages(name, cfg)
+    auth = "oauth" if managed_graph else cfg.get("auth")
     headers = cfg.get("headers") or {}
     if not auth and isinstance(headers, dict) and any(str(key).lower() == "authorization" for key in headers):
         auth = "header"
@@ -97,6 +104,8 @@ def _mcp_server_summary(name: str, cfg: dict[str, Any], plugin: str | None = Non
         "args": list(cfg.get("args") or []),
         "env": _redact_mcp_env(cfg.get("env") or {}),
         "auth": auth,
+        **({"browser_sign_in_unavailable": True} if (managed_graph and sign_in_unavailable(cfg))
+           or social_login_unavailable(name, cfg) else {}),
         "enabled": mcp_server_enabled(cfg),
         # Tool selection: list of enabled tool names, or None = all.
         "tools": cfg.get("tools"),
@@ -118,13 +127,14 @@ def _mcp_oauth_transaction(flow) -> threading.Lock:
 
 def _run_dashboard_mcp_oauth(flow, cfg: dict) -> None:
     """Run the normal MCP probe with dashboard redirect/callback handlers."""
-    from oria_core_cli.mcp_config import _oauth_tokens_present, _probe_single_server, _save_mcp_server
+    from oria_core_cli.mcp_config import _get_mcp_servers, _probe_single_server, _save_mcp_server
     try:
         from agent.secret_scope import build_profile_secret_scope, reset_secret_scope, set_secret_scope
         from oria_core_constants import reset_oria_core_home_override, set_oria_core_home_override
         from tools.mcp_dashboard_oauth import dashboard_oauth_flow
         from tools.mcp_oauth import OriaCoreTokenStorage, force_interactive_oauth, login_connect_timeout
-        from tools.mcp_oauth_manager import get_manager
+        from oria_core_provider_reference import provider_reference_fence
+        from tools.mcp_tool_common import mcp_server_enabled
 
         home_token = secret_token = None
         try:
@@ -132,32 +142,56 @@ def _run_dashboard_mcp_oauth(flow, cfg: dict) -> None:
             secret_token = set_secret_scope(
                 build_profile_secret_scope(Path(flow.oria_core_home)), profile_home=flow.oria_core_home)
             transaction = _mcp_oauth_transaction(flow)
-            with transaction, force_interactive_oauth(), dashboard_oauth_flow(flow):
-                manager = get_manager()
-                storage = OriaCoreTokenStorage(flow.server_name)
-                backup = storage.snapshot()
-                previous_entry = None
-                try:
-                    previous_entry = manager.remove(flow.server_name, oria_core_home=flow.oria_core_home)
-                    tools = _probe_single_server(
-                        flow.server_name, cfg, connect_timeout=login_connect_timeout(cfg)
-                    )
-                    if not _oauth_tokens_present(flow.server_name):
-                        raise RuntimeError(
-                            "The server responded, but no OAuth token was obtained — "
-                            "this provider may require a manually-registered OAuth client."
-                        )
-                    _save_mcp_server(flow.server_name, cfg)
-                    flow.tools = [{"name": t, "description": d} for t, d in tools]
-                    flow.mark_approved()
-                    if flow.reconnect_live:
-                        from tools.mcp_tool_loop import reconnect_mcp_server
+            with transaction, force_interactive_oauth():
+                if cfg.get("browser_sign_in") == "microsoft":
+                    from oria_core_cli.mcp_microsoft import authorize
 
-                        reconnect_mcp_server(flow.server_name)
-                except Exception:
-                    storage.restore(backup, only_if_absent=True)
-                    manager.restore_entry(flow.server_name, previous_entry, oria_core_home=flow.oria_core_home)
-                    raise
+                    with dashboard_oauth_flow(flow):
+                        return authorize(flow, cfg)
+                name = flow.server_name
+                home = Path(flow.oria_core_home)
+                storage = OriaCoreTokenStorage(name, oria_core_home=home)
+                with storage.dashboard_attempt(flow) as publish:
+                    original = _get_mcp_servers().get(name)
+                    if (not original or not mcp_server_enabled(original) or not original.get("url")
+                            or original.get("auth") not in (None, "none", "oauth")
+                            or (original.get("headers") and original.get("auth") != "oauth")
+                            or {**original, "auth": "oauth"} != cfg):
+                        raise RuntimeError("OAuth connection changed or disabled. Start sign-in again.")
+                    from oria_core_cli.mcp_catalog import social_login_unavailable
+
+                    if social_login_unavailable(name, cfg):
+                        raise RuntimeError("The original desktop sign-in app is unavailable")
+                    with dashboard_oauth_flow(flow):
+                        if cfg.get("browser_sign_in") == "github":
+                            import asyncio
+                            from tools.mcp_oauth_device import login_github_desktop
+
+                            asyncio.run(login_github_desktop(name, cfg["url"], cfg["oauth"], flow))
+                            if flow.cancelled or flow.status == "error":
+                                return
+                        tools = _probe_single_server(name, cfg, connect_timeout=login_connect_timeout(cfg))
+                    # A cancel after callback delivery must still win until the
+                    # grant and approval are committed together. No network I/O
+                    # while holding the profile or flow locks.
+                    with provider_reference_fence(home), storage.mutation(), flow._lock:
+                        if flow.cancelled or flow.status == "error":
+                            return
+                        if _get_mcp_servers().get(name) != original:
+                            raise RuntimeError("OAuth connection changed during sign-in. Try again.")
+                        with publish():
+                            # Legacy URL connections can opt into OAuth on first
+                            # login. Ordinary re-auth never rewrites YAML.
+                            if original != cfg and not _save_mcp_server(name, cfg):
+                                raise RuntimeError("Could not enable OAuth for this connection.")
+                        flow.tools = [{"name": t, "description": d} for t, d in tools]
+                        flow._github_code = None
+                        flow.status = "approved"
+                        flow.error = None
+                if flow.reconnect_live:
+                    from tools.mcp_tool_loop import reconnect_mcp_server
+
+                    reconnect_mcp_server(name)
         finally:
             if secret_token is not None:
                 reset_secret_scope(secret_token)
@@ -179,6 +213,11 @@ def _run_dashboard_mcp_oauth(flow, cfg: dict) -> None:
                 msg = humanized
         except Exception:
             pass
+        if cfg.get("browser_sign_in") == "github":
+            # Provider bodies, tokens and device codes do not belong in dashboard errors.
+            reason = next((code for code in ("access_denied", "expired_token", "device_flow_disabled",
+                                              "invalid_scope") if code in msg), "authorization_failed")
+            msg = f"GitHub sign-in: {reason}"
         flow.mark_error(msg)
     finally:
         flow.mark_worker_done()

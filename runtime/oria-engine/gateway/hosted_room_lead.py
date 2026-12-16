@@ -28,6 +28,8 @@ if TYPE_CHECKING:
     from gateway.hosted_room_discussion import (
         DiscussionMember, DiscussionRoom, DiscussionTaskPlan, EventPlan, _ValidatedEvent)
 
+from gateway.hosted_room_capabilities import roster_line
+
 ASSIGNMENT_EVENT_KIND = "room.assignment"
 ASSIGNMENT_FIELDS = frozenset(
     {"discussion_event_id", "thread_id", "task_id", "lead_member_id", "member_ids", "fallback"})
@@ -66,10 +68,14 @@ def is_routing_task(task: DiscussionTaskPlan) -> bool:
 
 
 def routing_prompt(
-    *, room: DiscussionRoom, lead: DiscussionMember, discussion: _ValidatedEvent, context_lines: Sequence[str]
+    *, room: DiscussionRoom, lead: DiscussionMember, discussion: _ValidatedEvent, context_lines: Sequence[str],
+    capabilities: Mapping[str, str] | None = None,
 ) -> str:
-    roster = [f"- @{member.handle}" + (f" ({member.display_name})" if member.display_name else "")
-              + (" (you)" if member.member_id == lead.member_id else "") for member in room.members]
+    """``capabilities`` maps a member's profile to a short note (``hosted_room_capabilities``); a missing or
+    malformed map leaves the plain ``@handle (name)`` roster, and the routing JSON contract never changes."""
+    notes = capabilities if isinstance(capabilities, Mapping) else {}
+    roster = [roster_line(member.handle, member.display_name, member.member_id == lead.member_id,
+                          str(notes.get(member.profile) or "").strip()) for member in room.members]
     return "\n".join([
         f'[Discussion: "{room.name}"] You are @{lead.handle}, the lead of this room.', "",
         *context_lines, "Members:", *roster, "",

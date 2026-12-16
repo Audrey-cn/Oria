@@ -100,6 +100,7 @@ interface ShellWorkspaceOptions extends Omit<
   WorkspacePanelOptions,
   'desktop' | 'projection' | 'sessionOwnershipPending'
 > {
+  allowBrowserAssistance: boolean;
   sessions: ChatSession[];
   chat: Chat;
   layout: Layout;
@@ -107,6 +108,7 @@ interface ShellWorkspaceOptions extends Omit<
 }
 
 export function useOriaCoreShellWorkspace({
+  allowBrowserAssistance,
   sessions,
   chat,
   layout,
@@ -133,6 +135,11 @@ export function useOriaCoreShellWorkspace({
     openRightPanelForSession(sessionId);
   }, [openRightPanelForSession, projectsController, projection.activeSessionId]);
   const desktop = useOriaCoreDesktopSurface({
+    assistanceVisible:
+      allowBrowserAssistance &&
+      panelOptions.isRightPanelOpen === true &&
+      !panelOptions.projectTerminalWorkspace &&
+      activeSession?.id === projection.activeSessionId,
     activeSessionId: projection.activeSessionId,
     activeProfile: activeSession ? (activeSession.oriaCoreProfile ?? null) : undefined,
     sessionOwnershipPending,

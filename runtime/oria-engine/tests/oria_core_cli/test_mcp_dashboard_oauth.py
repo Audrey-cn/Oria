@@ -4,6 +4,7 @@ import asyncio
 from unittest.mock import patch
 
 import pytest
+from oria_core_constants import get_oria_core_home
 import oria_core_cli.web_server_mcp as _web_server_mcp
 import oria_core_cli.web_server_profiles as _web_server_profiles
 
@@ -70,7 +71,7 @@ def test_hosted_callback_bypasses_gated_cookie_auth(monkeypatch):
         flow_id="flow-gated",
         server_name="reports",
         profile=None,
-        oria_core_home="/tmp/hermes-test",
+        oria_core_home=str(get_oria_core_home().resolve()),
         redirect_uri="https://agent.example/api/mcp/oauth/callback/reports",
     )
     asyncio.run(
@@ -128,7 +129,7 @@ def test_flow_status_does_not_expose_authorization_code():
         flow_id="flow-status",
         server_name="reports",
         profile=None,
-        oria_core_home="/tmp/hermes-test",
+        oria_core_home=str(get_oria_core_home().resolve()),
         redirect_uri="https://agent.example/api/mcp/oauth/callback/flow-status",
     )
     flow.authorization_url = "https://idp.example/authorize"
@@ -153,7 +154,7 @@ def test_cancel_marks_the_flow_terminal_for_a_retrying_worker():
         flow_id="flow-cancel-retry",
         server_name="reports",
         profile=None,
-        oria_core_home="/tmp/hermes-test",
+        oria_core_home=str(get_oria_core_home().resolve()),
         redirect_uri="https://agent.example/api/mcp/oauth/callback/reports",
     )
     asyncio.run(flow.publish_authorization_url("https://idp.example/authorize?state=first"))
@@ -163,3 +164,34 @@ def test_cancel_marks_the_flow_terminal_for_a_retrying_worker():
     with pytest.raises(RuntimeError, match="cancelled"):
         asyncio.run(flow.publish_authorization_url("https://idp.example/authorize?state=second"))
     assert flow.snapshot()["status"] == "error"
+
+
+@pytest.mark.parametrize("redirect", [
+    "http://127.0.0.1:27891/callback",
+    "https://agent.example/api/mcp/oauth/callback/gmail",
+])
+def test_status_and_cancel_are_bound_to_the_originating_profile(monkeypatch, redirect):
+    from oria_core_cli import profiles
+    from tools.mcp_dashboard_oauth import DashboardOAuthFlow
+
+    root = get_oria_core_home()
+    other = root / "profiles" / "other"
+    other.mkdir(parents=True)
+    (other / "config.yaml").write_text("{}\n")
+    monkeypatch.setattr(profiles, "_get_default_oria_core_home", lambda: root)
+    monkeypatch.setattr(profiles, "_get_profiles_root", lambda: root / "profiles")
+    flow = DashboardOAuthFlow(
+        flow_id="scoped-login", server_name="gmail", profile="other",
+        oria_core_home=str(other.resolve()), redirect_uri=redirect,
+    )
+    asyncio.run(flow.publish_authorization_url("https://accounts.google.com/?state=private"))
+    _web_server_mcp._mcp_oauth_flows[flow.flow_id] = flow
+    client = _client()
+    path = "/api/mcp/oauth/flows/scoped-login"
+    for query in ("", "?profile=default"):
+        for request in (client.get, client.delete):
+            response = request(path + query)
+            assert response.status_code == 404
+            assert "private" not in response.text
+    assert client.get(path + "?profile=other").json()["status"] == "authorization_required"
+    assert client.delete(path + "?profile=other").json()["status"] == "error"

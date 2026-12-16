@@ -238,7 +238,7 @@ class TestTrustGateApprovalRouting:
         def notify(approval_data):
             seen.append(dict(approval_data))
             assert approval.resolve_gateway_approval(
-                session_key, "once", request_id=approval_data["request_id"]
+                session_key, "once", approval_id=approval_data["approval_id"]
             ) == 1
 
         session_tokens = set_session_vars(
@@ -257,8 +257,8 @@ class TestTrustGateApprovalRouting:
             clear_session_vars(session_tokens)
 
         assert len(seen) == 1
-        assert seen[0]["pattern_key"] == "mcp_elicitation"
-        assert seen[0]["request_id"]
+        assert seen[0]["choices"] == ["once", "deny"]
+        assert seen[0]["approval_id"] and "request_id" not in seen[0]
 
     @pytest.mark.parametrize("platform,cron,single_query", [
         ("webhook", "", False),

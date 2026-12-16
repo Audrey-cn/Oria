@@ -5,7 +5,11 @@ import {
   type CDPConsoleMessage,
   type CDPPageInfo,
 } from './CDPClient';
-import { resolveFocusedBuiltinBrowserTarget, resolveFocusedBrowserOwner } from './builtin-target';
+import {
+  explainBuiltinTargetUnavailable,
+  resolveFocusedBuiltinBrowserTarget,
+  resolveFocusedBrowserOwner,
+} from './builtin-target';
 import { windowRegistryService } from '../window-registry';
 import { TabManager } from './tab-manager';
 import { loggerService } from '../logger';
@@ -107,6 +111,7 @@ export class BrowserRuntimeService {
   private constructor() {
     this.cdpClient = createCDPClient({
       resolveBuiltinTarget: resolveFocusedBuiltinBrowserTarget,
+      explainBuiltinTarget: explainBuiltinTargetUnavailable,
       getAllowPlaywrightAutoDownload: () => {
         const value = sessionStore.getSettings()?.allowPlaywrightAutoDownload;
         return typeof value === 'boolean' ? value : undefined;
@@ -774,7 +779,7 @@ export class BrowserRuntimeService {
   }
 
   checkReadiness(): Promise<BrowserReadiness> {
-    return checkBrowserReadiness();
+    return checkBrowserReadiness(this.cdpClient.getRouting?.());
   }
 
   subscribeAgentActivity(listener: (event: BrowserAgentActivity) => void): () => void {

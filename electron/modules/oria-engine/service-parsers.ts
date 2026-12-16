@@ -6,6 +6,7 @@
  */
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { registrationChannels } from './messaging-onboarding-contract';
 import type {
   OriaCoreApprovalChoice,
   OriaCoreApprovalRecord,
@@ -320,6 +321,10 @@ function messagingState(value: unknown): string | null {
 }
 
 function messagingPlatform(value: unknown): OriaCoreMessagingPlatform {
+  const raw = object(value);
+  const hasQrFlag =
+    (raw.id === 'whatsapp' || registrationChannels.some((id) => id === raw.id)) &&
+    Object.hasOwn(raw, 'qr_available');
   const entry = strictObject(
     value,
     [
@@ -331,6 +336,7 @@ function messagingPlatform(value: unknown): OriaCoreMessagingPlatform {
       'gateway_running',
       'error_message',
       'restart_generation',
+      ...(hasQrFlag ? ['qr_available'] : []),
       'fields',
     ],
     'messaging platform'
@@ -352,6 +358,7 @@ function messagingPlatform(value: unknown): OriaCoreMessagingPlatform {
     gatewayRunning: requiredBoolean(entry.gateway_running, 'messaging gateway state'),
     errorMessage: messagingError(entry.error_message),
     restartGeneration: messagingGeneration(entry.restart_generation),
+    ...(hasQrFlag ? { qrAvailable: requiredBoolean(entry.qr_available, 'QR availability') } : {}),
     fields,
   };
 }
@@ -1602,6 +1609,7 @@ export function profileCopyResult(
 export const desktopReadMethod = {
   terminal: 'terminal.read.respond',
   preview: 'preview.read.respond',
+  previewAct: 'preview.act.respond',
   window: 'window.read.respond',
 } as const satisfies Record<OriaCoreDesktopReadKind, OriaCoreRpcMethod>;
 

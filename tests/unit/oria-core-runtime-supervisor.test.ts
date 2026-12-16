@@ -223,6 +223,9 @@ describe('OriaCoreRuntimeSupervisor', () => {
         PYTHONPATH: '/bad',
         ORIA_CORE_HOME: '/native-sentinel',
         ORIA_CORE_GATEWAY_LOCK_DIR: '/native-sentinel/locks',
+        ORIA_MICROSOFT_DESKTOP_CLIENT_ID: '00000000-0000-4000-8000-000000000000',
+        ORIA_GOOGLE_DESKTOP_CLIENT_ID: '/unused/file.json',
+        oria_google_desktop_client_secret: 'synthetic',
         VIRTUAL_ENV: '/bad',
         CONDA_PREFIX: '/bad',
       },
@@ -231,6 +234,9 @@ describe('OriaCoreRuntimeSupervisor', () => {
     const env = (calls[0]?.options as { env: NodeJS.ProcessEnv }).env;
     expect(env.PYTHONHOME).toBeUndefined();
     expect(env.PYTHONPATH).toBeUndefined();
+    expect(env.ORIA_MICROSOFT_DESKTOP_CLIENT_ID).toBe('00000000-0000-4000-8000-000000000000');
+    expect(env.ORIA_GOOGLE_DESKTOP_CLIENT_ID).toBeUndefined();
+    expect(env.oria_google_desktop_client_secret).toBeUndefined();
     expect(env.NEW_CC_ORIA_CORE_RUNTIME_EXTRAS).toBe(
       resolveInstancePath(
         'test-results/stage1/unit',

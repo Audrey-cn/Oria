@@ -5,6 +5,8 @@ import type { BotGoalsApi, GroupGoalRecord } from '../../shared/bot-goals';
 import { recordRsiRoutineTaskSettlement } from '../rsi/routine-evolve';
 import { windowRegistryService } from '../window-registry';
 import { onBotClaimChanged } from '../rpe-workflow/bot-owner';
+import type { AgentTaskProposal, AgentTaskProposalDecision } from '../../shared/bot-task-ledger';
+import type { AgentTaskPort, AgentTaskProposalStore } from './agent-tasks';
 import type { BotTaskLedgerService, ResolveApprovalOptions } from './service';
 import type {
   BotTaskApprovalDecision,
@@ -39,10 +41,17 @@ export interface BotTaskLedgerIpcRunner {
   ): Promise<BotTaskRecord>;
 }
 
+/** Agent-requested starts and cancels, held until the user confirms them in the UI. */
+export interface BotTaskAgentRequests {
+  port: AgentTaskPort;
+  proposals: AgentTaskProposalStore;
+}
+
 interface Dependencies {
   ledger: BotTaskLedgerIpcService;
   runner: BotTaskLedgerIpcRunner;
   goals?: BotGoalsApi;
+  agentTasks?: BotTaskAgentRequests;
   dispose(): void;
 }
 let dependencies: Dependencies | undefined;
@@ -111,14 +120,29 @@ function broadcastChange(change: BotTaskLedgerChange): void {
   }
 }
 
+function broadcastProposals(pending: AgentTaskProposal[]): void {
+  for (const entry of windowRegistryService.getAll()) {
+    if (entry.type !== 'main') continue;
+    const sender = webContents.fromId(entry.webContentsId);
+    if (!sender || sender.isDestroyed()) continue;
+    try {
+      sender.send(ch('bot-task:agent-proposal'), pending);
+    } catch {
+      // A window may close between the liveness check and delivery.
+    }
+  }
+}
+
 /** Bind services after lifecycle composition; replacing a binding releases its listener. */
 export function configureBotTaskLedgerIpc(
   ledger: BotTaskLedgerIpcService,
   runner: BotTaskLedgerIpcRunner,
-  goals?: BotGoalsApi
+  goals?: BotGoalsApi,
+  agentTasks?: BotTaskAgentRequests
 ): () => void {
   dependencies?.dispose();
   const unsubscribe = ledger.subscribe(broadcastChange);
+  const unsubscribeProposals = agentTasks?.proposals.subscribe(broadcastProposals);
   const unsubscribeClaims = onBotClaimChanged((id) => runner.refreshClaimReceipt?.(id));
   const retryTask = runner.retryTask?.bind(runner);
   if (retryTask) {
@@ -131,10 +155,12 @@ export function configureBotTaskLedgerIpc(
     ledger,
     runner,
     goals,
+    agentTasks,
     dispose() {
       if (dependencies !== configured) return;
       dependencies = undefined;
       unsubscribe();
+      unsubscribeProposals?.();
       unsubscribeClaims();
       if (retryTask) ipcMain.removeHandler(ch('bot-task-runner:retry-task'));
     },
@@ -223,6 +249,21 @@ export function registerBotTaskLedgerIpc(
       return requireDependencies().runner.resolveApproval(taskId, approvalId, decision, options);
     }
   );
+  ipcMain.handle(ch('bot-task:agent-proposals'), async (event) => {
+    requireMainWindow(event);
+    return requireDependencies().agentTasks?.proposals.pending() ?? [];
+  });
+  ipcMain.handle(
+    ch('bot-task:agent-proposal-resolve'),
+    async (event, id: string, decision: AgentTaskProposalDecision) => {
+      requireMainWindow(event);
+      if (typeof id !== 'string' || (decision !== 'confirmed' && decision !== 'dismissed'))
+        throw new Error('Invalid proposal decision.');
+      const agentTasks = requireDependencies().agentTasks;
+      if (!agentTasks) return { ok: false, status: 'unknown' as const };
+      return agentTasks.port.resolve(id, decision);
+    }
+  );
   ipcMain.handle(ch('bot-task:acknowledge'), async (event, taskId: string) => {
     requireMainWindow(event);
     const task = await requireDependencies().ledger.acknowledgeDelivery(taskId);
@@ -249,6 +290,8 @@ export function registerBotTaskLedgerIpc(
       'bot-task:steer',
       'bot-task:resolve-approval',
       'bot-task:acknowledge',
+      'bot-task:agent-proposals',
+      'bot-task:agent-proposal-resolve',
     ])
       ipcMain.removeHandler(channel);
   };

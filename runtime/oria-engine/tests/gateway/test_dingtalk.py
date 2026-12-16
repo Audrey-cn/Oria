@@ -432,6 +432,15 @@ class TestMentionPatterns:
 
 class TestShouldProcessMessage:
 
+    def test_direct_only_policy_precedes_mentions_and_free_response(self, monkeypatch):
+        adapter = _make_gating_adapter(
+            monkeypatch, extra={"group_policy": "disabled", "free_response_chats": ["grp1"]}
+        )
+        msg = MagicMock(is_in_at_list=True)
+        assert not adapter._should_process_message(msg, "hi", is_group=True, chat_id="grp1")
+        assert not adapter._should_process_message(msg, "hi", is_group=True, chat_id="")
+        assert adapter._should_process_message(msg, "hi", is_group=False, chat_id="dm1")
+
     def test_dm_always_accepted(self, monkeypatch):
         adapter = _make_gating_adapter(
             monkeypatch, extra={"require_mention": True}

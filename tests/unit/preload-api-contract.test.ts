@@ -92,6 +92,14 @@ describe('workspace-scoped preload requests', () => {
       bounds: { x: 0, y: 0, width: 800, height: 600 },
     });
     await api.read({ scopeId: 'oria-core-preview:s1', start: 0, count: 24_000 });
+    const target = { scopeId: 'oria-core-preview:s1:tab', sessionId: 's1', requestId: 'request' };
+    const inspect = {
+      ...target,
+      expectedUrl: 'https://mail.google.com/',
+      operation: { action: 'inspect_page' as const },
+    };
+    await api.assist(inspect);
+    await api.cancelAssist(target);
 
     expect(invoke.mock.calls).toEqual([
       ['browser-view:open', { scopeId: 'oria-core-preview:s1', url: 'https://example.com' }],
@@ -101,6 +109,8 @@ describe('workspace-scoped preload requests', () => {
         { scopeId: 'oria-core-preview:s1', bounds: { x: 0, y: 0, width: 800, height: 600 } },
       ],
       ['browser-view:read', { scopeId: 'oria-core-preview:s1', start: 0, count: 24_000 }],
+      ['browser-view:assist', inspect],
+      ['browser-view:cancel-assist', target],
     ]);
     expect(api).not.toHaveProperty('evaluate');
   });

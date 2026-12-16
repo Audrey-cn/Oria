@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { z } from 'zod';
+import { configureOriaKnownHosts, HostKeyTrustError, trustHostKey } from './host-keys';
 import { sshService } from './service';
 import type { SshConnection } from './types';
 import { isEnabled } from '../../shared/featureFlags';
@@ -49,6 +50,7 @@ function notifyWindows({ id, status, errorMessage }: SshStatusChangedEvent): voi
 }
 
 export function registerSshIpc(): void {
+  configureOriaKnownHosts(app.getPath('userData'));
   sshService.onStatusChange(() => {
     void sshService.list().then(
       ({ connections }) => connections.forEach(notifyWindows),
@@ -233,6 +235,27 @@ export function registerSshIpc(): void {
         errorClass: 'unknown',
         message: error instanceof Error ? error.message : String(error),
       };
+    }
+  });
+
+  const trustRequestSchema = z
+    .object({
+      host: z.string().min(1).max(255),
+      port: z.number().int().min(1).max(65535),
+      hostKeyAlias: z.string().min(1).max(255).optional(),
+      fingerprints: z.array(z.string().max(64)).min(1).max(8),
+    })
+    .strict();
+  ipcMain.handle('ssh:trust-host-key', async (event, request: unknown) => {
+    assertMainWindowAuthorized(event);
+    requireSshFlag();
+    const parsed = trustRequestSchema.safeParse(request);
+    if (!parsed.success) return { ok: false, reason: 'invalid' };
+    try {
+      await trustHostKey(parsed.data, { file: configureOriaKnownHosts(app.getPath('userData')) });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, reason: error instanceof HostKeyTrustError ? error.reason : 'failed' };
     }
   });
 

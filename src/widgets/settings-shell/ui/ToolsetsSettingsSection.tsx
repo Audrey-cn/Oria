@@ -2,7 +2,10 @@ import { useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
 
 import { formatSettingsError } from './formatSettingsError';
+import { SearchKeySetup } from './SearchKeySetup';
+import { keylessTavily, searchKeyService, sharedTierName } from '../model/searchCredentials';
 import type { AppSettings } from '../../../types';
+import { openConnectorInSettings } from '../../../shared/lib/connectorNavigation';
 import { McpProfileContext } from '../../../shared/lib/mcpProfile';
 import Modal from '../../../shared/ui/Modal';
 import Toggle from '../../../shared/ui/Toggle';
@@ -50,7 +53,7 @@ const COPY = {
     extract: '内容提取',
     x_search: 'X 搜索',
     webHint: '可分别指定网页搜索和内容提取的提供方。',
-    xHint: '只读搜索 X 公开帖子和讨论串，需要 xAI OAuth 或 XAI_API_KEY。',
+    xHint: '只读搜索 X 公开帖子和讨论串。可使用已有的 xAI 授权或添加 API 密钥。',
     xConfigured: '检测到 xAI 凭据，尚未验证连接。',
     xMissing: '未检测到 xAI 凭据。',
     unknown: '运行时未报告当前状态。',
@@ -60,10 +63,16 @@ const COPY = {
     reset: '恢复默认',
     choose: '指定提供方',
     noReady: '暂无可选提供方',
-    webChoice: '跟随默认时优先使用共用服务，未设置时由运行时自动选择。固定或恢复只影响所选功能。',
+    webChoice: '跟随默认时优先使用共用服务，否则自动选择。两项可分别固定。',
     needs_keys: '需配置密钥',
     needs_auth: '需授权',
     needs_setup: '需完成设置',
+    needsUrl: '需配置服务地址',
+    keyless: '免密试用',
+    keylessHint: '选择 Tavily 即可免密试用，调用次数有限。需要更高额度时可添加密钥。',
+    mcpLink: '查看 Tavily MCP',
+    mcpHint: '使用 Tavily 独立工具可直接网页登录。授权后内置搜索设置保持不变。',
+    moreSetup: '其他服务的设置要求',
   },
   en: {
     title: 'Toolsets',
@@ -87,7 +96,7 @@ const COPY = {
     extract: 'Content extraction',
     x_search: 'X search',
     webHint: 'Choose separate providers for web search and content extraction.',
-    xHint: 'Read-only search of public X posts and threads requires xAI OAuth or XAI_API_KEY.',
+    xHint: 'Search public X posts and threads with your existing xAI sign-in or an API key.',
     xConfigured: 'xAI credentials detected. Connection untested.',
     xMissing: 'No xAI credentials detected.',
     unknown: 'The runtime did not report the current status.',
@@ -98,10 +107,18 @@ const COPY = {
     choose: 'Set provider',
     noReady: 'No providers available',
     webChoice:
-      'The default uses the shared provider or automatic selection. Each override applies to one function.',
+      'The default uses the shared provider or automatic selection. Pin each function separately.',
     needs_keys: 'Key required',
     needs_auth: 'Authorization required',
     needs_setup: 'Setup required',
+    needsUrl: 'Server URL required',
+    keyless: 'Try without a key',
+    keylessHint:
+      'Select Tavily to try it without a key. Usage is limited. Add a key for higher limits.',
+    mcpLink: 'View Tavily MCP',
+    mcpHint:
+      'Browser sign-in grants access to Tavily MCP tools only. It does not add a key for built-in search.',
+    moreSetup: 'Setup for other services',
   },
 } as const;
 
@@ -114,18 +131,29 @@ function WebProviders({
   config,
   t,
   disabled,
+  canAddKey,
   select,
 }: {
   config: OriaCoreToolsetConfig;
   t: Copy;
   disabled: boolean;
+  canAddKey: boolean;
   select: (provider: string, capability: Capability) => void;
 }) {
   const providers = config.providers.filter((p) => p.webBackend && p.capabilities.length);
-  const pending = providers.filter((p) => p.status !== 'ready');
+  const pending = providers.filter(
+    (p) => p.status !== 'ready' && !(canAddKey && searchKeyService(config.name, p))
+  );
+  const needsUrl = (p: (typeof providers)[number]) =>
+    p.status === 'needs_keys' &&
+    p.envVars?.length === 1 &&
+    ['FIRECRAWL_API_URL', 'SEARXNG_URL'].includes(p.envVars[0].key);
+  const label = (provider: (typeof providers)[number]) =>
+    keylessTavily(provider)
+      ? `${provider.name} · ${t.keyless}`
+      : (sharedTierName(provider.webBackend) ?? provider.name);
   return (
     <div className="mt-3 space-y-3 text-sm text-text-400">
-      <p>{t.webChoice}</p>
       {(['search', 'extract'] as const).map((capability) => {
         const backend =
           capability === 'search' ? config.activeSearchBackend : config.activeExtractBackend;
@@ -133,10 +161,16 @@ function WebProviders({
         const pinned = capability === 'search' ? config.searchPinned : config.extractPinned;
         // Several credential routes can share the resolved backend.
         const matching = candidates.filter((p) => p.webBackend === backend);
-        const current = matching.length === 1 ? matching[0].name : backend;
+        const current =
+          matching.length === 1 ? label(matching[0]) : (sharedTierName(backend) ?? backend);
         const options = candidates
           .filter((p) => p.status === 'ready')
-          .map(({ name }) => ({ value: name, label: name }));
+          .filter(
+            (p, i, ready) =>
+              !sharedTierName(p.webBackend) ||
+              ready.findIndex((row) => row.webBackend === p.webBackend) === i
+          )
+          .map((p) => ({ value: p.name, label: label(p) }));
         return (
           <div key={capability} className="space-y-1.5" data-web-capability={capability}>
             <div className="flex flex-wrap items-center gap-2">
@@ -154,12 +188,13 @@ function WebProviders({
                 </Button>
               )}
             </div>
-            <p>{current ? `${t.current} · ${current}` : t.unknown}</p>
             <Select
               aria-label={t[capability]}
               options={options}
               value=""
-              placeholder={options.length ? t.choose : t.noReady}
+              placeholder={
+                current ? `${t.current} · ${current}` : options.length ? t.choose : t.noReady
+              }
               disabled={disabled || !options.length}
               onChange={(value) => {
                 if (options.some((option) => option.value === value)) select(value, capability);
@@ -168,15 +203,25 @@ function WebProviders({
           </div>
         );
       })}
-      {(['needs_keys', 'needs_auth', 'needs_setup'] as const).map((status) => {
-        const names = pending.filter((p) => p.status === status).map((p) => p.name);
-        return names.length ? (
-          <p key={status}>
-            {t[status]} · {names.join(', ')}
-          </p>
-        ) : null;
-      })}
-      <p>{t.credentialsHint}</p>
+      {providers.some(keylessTavily) && <p>{t.keylessHint}</p>}
+      {pending.length > 0 && (
+        <details className="space-y-1.5 text-xs">
+          <summary className="cursor-pointer hover:text-text-100">{t.moreSetup}</summary>
+          {(['needs_auth', 'needs_keys', 'needsUrl', 'needs_setup'] as const).map((status) => {
+            const names = pending
+              .filter((p) => (needsUrl(p) ? 'needsUrl' : p.status) === status)
+              .map((p) => (needsUrl(p) ? `${p.name} (${p.envVars[0].key})` : p.name));
+            return names.length ? (
+              <p key={status} className="break-words">
+                {t[status]} · {names.join(', ')}
+              </p>
+            ) : null;
+          })}
+          {pending.some((p) => p.status === 'needs_keys' && !needsUrl(p)) && (
+            <p>{t.credentialsHint}</p>
+          )}
+        </details>
+      )}
     </div>
   );
 }
@@ -275,13 +320,18 @@ function ToolsetsPanel({
     };
   }, [api, profile, selectedName, t.error, version]);
 
-  const save = async (name: string, write: () => Promise<{ ok: boolean; enabled?: boolean }>) => {
+  const save = async (
+    name: string,
+    write: () => Promise<{ ok: boolean; enabled?: boolean } | null>
+  ) => {
     if (saving.current) return;
     saving.current = true;
     setBusy(name);
     setSaveError('');
     try {
-      const { ok, enabled } = await write();
+      const result = await write();
+      if (!result) return;
+      const { ok, enabled } = result;
       if (!ok) throw new Error(t.saveFailed);
       if (typeof enabled === 'boolean') {
         setToolsets((list) =>
@@ -435,7 +485,7 @@ function ToolsetsPanel({
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm leading-5 text-text-400">
                 {selected.name === 'web'
-                  ? t.webHint
+                  ? t.webChoice
                   : selected.name === 'x_search'
                     ? t.xHint
                     : selected.description || selected.name}
@@ -449,6 +499,7 @@ function ToolsetsPanel({
                 <WebProviders
                   config={config}
                   t={t}
+                  canAddKey={Boolean(api.setEnvVar)}
                   disabled={detailDisabled || !api.selectToolsetProvider}
                   select={selectProvider}
                 />
@@ -461,7 +512,7 @@ function ToolsetsPanel({
                         ? t.xMissing
                         : t.unknown}
                   </p>
-                  <p>{t.credentialsHint}</p>
+                  {!api.setEnvVar && <p>{t.credentialsHint}</p>}
                 </div>
               ) : (
                 <>
@@ -535,6 +586,35 @@ function ToolsetsPanel({
                   )}
                 </>
               ))}
+            {config && (selected.name === 'web' || selected.name === 'x_search') && (
+              <div className="mt-3 space-y-3 text-sm text-text-400">
+                {selected.name === 'web' &&
+                  config.providers.some((p) => p.webBackend === 'tavily') && (
+                    <div className="flex items-center gap-3 border-t border-border-subtle pt-3">
+                      <p className="text-xs">{t.mcpHint}</p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="shrink-0"
+                        disabled={detailDisabled}
+                        onClick={() => {
+                          setSelectedName(null);
+                          openConnectorInSettings('tavily', profile);
+                        }}
+                      >
+                        {t.mcpLink}
+                      </Button>
+                    </div>
+                  )}
+                <SearchKeySetup
+                  config={config}
+                  profile={profile}
+                  disabled={detailDisabled}
+                  zh={language === 'zh'}
+                  onSave={(write) => void save(selected.name, write)}
+                />
+              </div>
+            )}
           </div>
         ) : null}
       </Modal>

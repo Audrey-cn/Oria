@@ -172,7 +172,7 @@ describe('bot task IPC request boundary', () => {
       expect(await harness.handlers.get(`bot-task:${name}`)!(event, ...args)).toEqual(result);
       expect(target).toHaveBeenCalledWith(...args);
     }
-    expect(harness.handlers.size).toBe(channels.length + 3);
+    expect(harness.handlers.size).toBe(channels.length + 5);
   });
 
   it.each(channels)(

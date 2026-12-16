@@ -77,6 +77,8 @@ export const INVOKE_CHANNELS = {
   'bot-task:resume': { type: 'invoke' as const, preloadParamCount: 1 },
   'bot-task:steer': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task-runner:retry-task': { type: 'invoke' as const, preloadParamCount: 1 },
+  'bot-task:agent-proposals': { type: 'invoke' as const, preloadParamCount: 0 },
+  'bot-task:agent-proposal-resolve': { type: 'invoke' as const, preloadParamCount: 2 },
   'bot-task:resolve-approval': { type: 'invoke' as const, preloadParamCount: 4 },
   'bot-task:acknowledge': { type: 'invoke' as const, preloadParamCount: 1 },
   // ── CLI agent bots ────────────────────────────────────────────────────
@@ -279,6 +281,8 @@ export const INVOKE_CHANNELS = {
   'browser-view:hit-test': { type: 'invoke' as const, preloadParamCount: 1 },
   'browser-view:start-element-picker': { type: 'invoke' as const, preloadParamCount: 1 },
   'browser-view:stop-element-picker': { type: 'invoke' as const, preloadParamCount: 1 },
+  'browser-view:assist': { type: 'invoke' as const, preloadParamCount: 1 },
+  'browser-view:cancel-assist': { type: 'invoke' as const, preloadParamCount: 1 },
   'browser-view:read': { type: 'invoke' as const, preloadParamCount: 1 },
 
   // ── Change Tracker / Checkpoint ──────────────────────────────────────
@@ -639,6 +643,7 @@ export const INVOKE_CHANNELS = {
   'ssh:add': { type: 'invoke' as const, preloadParamCount: 1 },
   'ssh:update': { type: 'invoke' as const, preloadParamCount: 1 },
   'ssh:remove': { type: 'invoke' as const, preloadParamCount: 1 },
+  'ssh:trust-host-key': { type: 'invoke' as const, preloadParamCount: 1 },
   'ssh:run-workspace-command': { type: 'invoke' as const, preloadParamCount: 2 },
   'ssh:update-workspace-text': { type: 'invoke' as const, preloadParamCount: 4 },
   'ssh:create-workspace-text': { type: 'invoke' as const, preloadParamCount: 3 },
@@ -768,6 +773,7 @@ export const INVOKE_CHANNELS = {
   'oria-engine:get-profile-context': { type: 'invoke' as const, preloadParamCount: 0 },
   'oria-engine:set-active-profile': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:get-profile-catalog': { type: 'invoke' as const, preloadParamCount: 0 },
+  'oria-engine:messaging-onboarding': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:list-messaging-platforms': {
     type: 'invoke' as const,
     preloadParamCount: 1,
@@ -1064,6 +1070,7 @@ export const SEND_CHANNELS = {
 
   // ── Preview Chrome (F9 — ⌘W close routing) ──────────────────────────
   // Separate labeled block; NOT part of any region above.
+  'bot-task-notifications:set-viewing': { type: 'send' as const, preloadParamCount: 1 },
   'preview:set-shortcut-active': { type: 'send' as const, preloadParamCount: 1 },
 
   // ── Zoom (F10 — zoom trio) ────────────────────────────────────────────
@@ -1099,6 +1106,7 @@ export const ON_CHANNELS = {
   'sandbox:computer-window-state': { type: 'on' as const },
   'sandbox:computer-window-mode': { type: 'on' as const },
   'bot-task:changed': { type: 'on' as const },
+  'bot-task:agent-proposal': { type: 'on' as const },
   // ── CLI agent bot events (main → renderer) ─────────────────────────────
   'cli-agent-bot:event': { type: 'on' as const },
   'rpe-workflow:reviews-changed': { type: 'on' as const },

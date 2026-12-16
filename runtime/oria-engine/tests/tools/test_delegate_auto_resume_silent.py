@@ -438,3 +438,16 @@ def test_a_stop_during_the_parents_own_continue_claim_is_never_lost(tmp_path, ca
     dispatched, (state, _pinned, rec), events = _manual_claim_then(tmp_path, cancel)
     assert dispatched == [] and events == [], (dispatched, events)
     assert state in ("superseded", "stopped") and rec["auto_promised"] is False and "auto_cancel" not in rec
+
+
+def test_a_tick_with_auto_resume_never_enabled_does_not_open_the_store_each_pass(tmp_path):
+    import tools.delegate_tool_auto_resume as auto
+    from oria_core_constants import get_oria_core_home
+    parent = _parent()
+    (get_oria_core_home() / "config.yaml").write_text(json.dumps({"delegation": {"auto_resume": False}}))
+    auto.tick(lambda *args: None, capacity=3)  # this process's one scan for rows an earlier process promised
+    opened, write = [], auto._write
+    with patch.object(auto, "_write", side_effect=lambda fn: (opened.append(1), write(fn))[1]):
+        for _ in range(5):
+            auto.tick(lambda *args: None, capacity=3)
+    assert opened == [] and parent._session_db.db_path

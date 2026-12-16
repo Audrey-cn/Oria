@@ -819,7 +819,7 @@ class _LeadRound:
 
 def _lead_round(
     room: DiscussionRoom, discussion: _ValidatedEvent, validated: Sequence[_ValidatedEvent],
-    context: Mapping[str, str]) -> _LeadRound | None:
+    context: Mapping[str, str], capabilities: Mapping[str, str] | None = None) -> _LeadRound | None:
     """None unless the room routes through a lead and this message goes to it (``hosted_room_lead``)."""
     if len(room.members) == 1:
         return None
@@ -827,7 +827,8 @@ def _lead_round(
     if lead is None or not lead_routing.routes_through_lead(discussion, room, validated):
         return None
     prompt = lead_routing.routing_prompt(
-        room=room, lead=lead, discussion=discussion, context_lines=_context_lines(context))
+        room=room, lead=lead, discussion=discussion, context_lines=_context_lines(context),
+        capabilities=capabilities)
     task = _make_task_plan(room=room, discussion_event=discussion, member=lead, member_index=0, round_index=0,
                            seen_through_seq=discussion.seq - 1, prompt=prompt, lead_routing=True)
     chosen = lead_routing.first_round_members(room, lead, validated, discussion.event_id, task.identity.task_id)
@@ -840,6 +841,7 @@ def plan_next_task(
     freeze_input_context: bool = False,
     limits: DiscussionLimits = DiscussionLimits(),
     room_context: Mapping[str, Any] | None = None,
+    member_capabilities: Mapping[str, str] | None = None,
 ) -> DiscussionDecision:
     """Replay the complete room log and return at most one next member task. ``room_context`` is the
     room settings in force when the pending discussion opened (``hosted_room_context.room_context``)."""
@@ -859,7 +861,7 @@ def plan_next_task(
     thread_messages, discussion_messages, member_messages = _thread_messages(validated, discussion)
     if len(member_messages) >= limits.max_messages:
         return decide("bounded", "max_messages")
-    if (lead_round := _lead_round(room, discussion, validated, context)) is not None and lead_round.task:
+    if (lead_round := _lead_round(room, discussion, validated, context, member_capabilities)) is not None and lead_round.task:
         return decide("task", "lead_routing", task=lead_round.task)
     # The lead's routing receipt is not its round-0 turn: a lead that gave the message to itself still answers.
     routing_task_id = lead_round.routing_task_id if lead_round else None

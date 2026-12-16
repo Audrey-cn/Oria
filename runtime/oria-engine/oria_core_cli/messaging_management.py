@@ -92,6 +92,7 @@ _TELEGRAM_USER_ID_RE = re.compile(r"\d+")
 _SLACK_MEMBER_ID_RE = re.compile(r"[UW][A-Z0-9]{2,}")
 _RESTART_GENERATION_RE = re.compile(r"[0-9a-f]{16}")
 _RESTART_MARKER_NAME = ".messaging-restart-required.json"
+_BOT_QR_PLATFORMS = frozenset({"dingtalk", "wecom", "qqbot"})
 
 
 def _validate_messaging_env_value(platform_id: str, key: str, value: str) -> None:
@@ -255,11 +256,11 @@ _PLATFORM_OVERRIDES: dict[str, dict[str, Any]] = {
         "docs_url": "https://hermes-agent.nousresearch.com/docs/user-guide/messaging/google_chat",
     },
     "wecom": {
-        "name": "WeCom (group bot)",
-        "description": "Send-only WeCom group bot via webhook.",
-        "docs_url": "https://developer.work.weixin.qq.com/document/path/91770",
+        "name": "WeCom (AI Bot)",
+        "description": "Connect a WeCom AI Bot over a persistent WebSocket.",
+        "docs_url": "https://work.weixin.qq.com/wework_admin/frame",
         "env_vars": ("WECOM_BOT_ID", "WECOM_SECRET"),
-        "required_env": ("WECOM_BOT_ID",),
+        "required_env": ("WECOM_BOT_ID", "WECOM_SECRET"),
     },
     "wecom_callback": {
         "name": "WeCom (app)",
@@ -480,9 +481,9 @@ _MESSAGING_ENV_FALLBACKS: dict[str, dict[str, Any]] = {
         "prompt": "Twilio Auth Token",
         "password": True,
     },
-    "WECOM_BOT_ID": {"description": "WeCom group bot ID", "prompt": "WeCom Bot ID"},
+    "WECOM_BOT_ID": {"description": "WeCom AI Bot ID", "prompt": "WeCom Bot ID"},
     "WECOM_SECRET": {
-        "description": "WeCom group bot secret",
+        "description": "WeCom AI Bot secret",
         "prompt": "WeCom Secret",
         "password": True,
     },
@@ -635,7 +636,7 @@ def _platform_env_prefixes(platform_id: str) -> tuple[str, ...]:
 # Which per-platform knobs the setup UI hides, and why: see
 # oria_core_cli/setup_hidden_env.py. Shared with the `hermes setup gateway`
 # wizard so the surfaces ask for the same things.
-from oria_core_cli.setup_hidden_env import (  # noqa: E402
+from oria_core_cli.setup_hidden_env import (
     is_setup_hidden_env as _is_setup_hidden_env,
 )
 
@@ -742,6 +743,41 @@ def _gateway_platform_config(platform_id: str):
     platform = Platform(platform_id)
     platform_config = config.platforms.get(platform)
     return config, platform, platform_config
+
+
+def check_onboarding_paths(profile):
+    """Check before entering profile_scope (which can hydrate sources) and under the fence."""
+    from oria_core_cli.profiles import get_profile_dir
+    from pm.filesystem import is_junction
+
+    home = get_profile_dir(profile)
+    root = get_profile_dir("default")
+    if (
+        not home.is_absolute()
+        or ".." in home.parts
+        or not home.is_dir()
+        or any(p.is_symlink() or is_junction(p) for p in (root, home.parent, home))
+    ):
+        raise ValueError("Unsafe Profile")
+    for path in (
+        home / ".env",
+        home / "config.yaml",
+        _restart_marker_path(home),
+        home / ".provider-references.lock",
+        home / ".env.lock",
+        home / "gateway_state.json",
+        home / "gateway.json",
+    ):
+        if path.is_symlink() or (
+            path.exists() and (not path.is_file() or path.stat().st_nlink != 1)
+        ):
+            raise ValueError("Unsafe settings path")
+    # Both layouts are consulted on startup. Check before load_config can
+    # initialize the Profile or PairingStore can merge the two directories.
+    for path in (home / "platforms", home / "platforms/pairing", home / "pairing"):
+        if path.is_symlink() or is_junction(path) or (path.exists() and not path.is_dir()):
+            raise ValueError("Unsafe pairing directory")
+    return home
 
 
 def _restart_marker_path(profile_home: Path) -> Path:
@@ -1075,20 +1111,24 @@ def profile_scope(profile: str | None, *, allow_current_alias: bool = True):
         profile_dir = get_profile_dir(requested)
         token = set_oria_core_home_override(str(profile_dir))
         scoped_dir = profile_dir
-    from agent.secret_scope import build_profile_secret_scope, set_secret_scope, reset_secret_scope
-    from oria_core_cli.env_loader import hydrate_profile_secret_sources
-    from tui_gateway.launch_profile_policy import launch_secret_scope
-    home = Path(get_oria_core_home())
-    if scoped_dir is not None:
-        hydrate_profile_secret_sources(home)
-        values = build_profile_secret_scope(home)
-    else:
-        values = launch_secret_scope(home)
-    secret_token = set_secret_scope(values, profile_home=str(home))
     try:
-        yield scoped_dir
+        # Hydration can fail before a secret scope exists (e.g. unavailable
+        # vault). The next request must still see its own Profile home.
+        from agent.secret_scope import build_profile_secret_scope, set_secret_scope, reset_secret_scope
+        from oria_core_cli.env_loader import hydrate_profile_secret_sources
+        from tui_gateway.launch_profile_policy import launch_secret_scope
+        home = Path(get_oria_core_home())
+        if scoped_dir is not None:
+            hydrate_profile_secret_sources(home)
+            values = build_profile_secret_scope(home)
+        else:
+            values = launch_secret_scope(home)
+        secret_token = set_secret_scope(values, profile_home=str(home))
+        try:
+            yield scoped_dir
+        finally:
+            reset_secret_scope(secret_token)
     finally:
-        reset_secret_scope(secret_token)
         if token is not None:
             reset_oria_core_home_override(token)
 
@@ -1249,7 +1289,7 @@ def _inventory_platform(
         and _RESTART_GENERATION_RE.fullmatch(raw_generation) is not None
         else None
     )
-    return {
+    inventory = {
         "id": platform_id,
         "name": str(payload["name"]),
         "enabled": bool(payload["enabled"]),
@@ -1262,6 +1302,22 @@ def _inventory_platform(
         ),
         "fields": fields,
     }
+    if payload.get("qr_available") is True and (
+        platform_id == "feishu" or platform_id in _BOT_QR_PLATFORMS
+    ):
+        inventory["qr_available"] = True
+    if platform_id == "whatsapp" and not inventory["configured"] and not inventory["enabled"]:
+        # Desktop-only inventory. A missing or older onboarding module must
+        # never break manual configuration or the rest of the catalog.
+        try:
+            from tui_gateway.whatsapp_onboarding import bridge_command
+
+            bridge_command()
+        except Exception:
+            inventory["qr_available"] = False
+        else:
+            inventory["qr_available"] = True
+    return inventory
 
 
 def _list_platform_payloads(
@@ -1318,13 +1374,36 @@ def _list_platform_payloads(
 
 def list_messaging_platforms(profile: str | None) -> dict[str, object]:
     """Return the narrow secret-free inventory for one runtime Profile."""
+    from agent.secret_scope import current_secret_scope
+    from oria_core_cli.config_backend import ConfigBackendUnavailable
+
     _, platforms = _list_platform_payloads(profile, allow_current_alias=False)
-    with profile_scope(profile, allow_current_alias=False):
+    with profile_scope(profile, allow_current_alias=False) as home:
         sensitive_values = {
             str(value)
-            for value in load_env().values()
+            for source in (load_env(), current_secret_scope() or {})
+            for value in source.values()
             if isinstance(value, str) and value
         }
+
+        for platform in platforms:
+            if platform["configured"] or platform["enabled"]:
+                continue
+            try:
+                if platform["id"] == "feishu":
+                    from tui_gateway.feishu_onboarding import check_fields, check_target
+
+                    check_fields(field["key"] for field in platform["env_vars"])
+                    check_target(home, profile or "default")
+                elif platform["id"] in _BOT_QR_PLATFORMS:
+                    from tui_gateway import bot_onboarding
+
+                    bot_onboarding.check_target(home, profile or "default", platform["id"])
+                else:
+                    continue
+            except (Exception, ConfigBackendUnavailable):
+                continue  # Keep manual setup available if preflight fails.
+            platform["qr_available"] = True
     sensitive_values.update(
         value
         for platform in platforms
@@ -1635,7 +1714,7 @@ def restart_messaging_gateway(
     if restart_owner is None:
         from oria_core_cli.web_server import _spawn_gateway_restart
 
-        restart_owner = lambda target: _spawn_gateway_restart(  # noqa: E731
+        restart_owner = lambda target: _spawn_gateway_restart(
             target, exact_profile=True
         )
     _, reused = _restart_messaging_profile(

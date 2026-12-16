@@ -11,7 +11,7 @@ import { i18n } from '../../src/widgets/settings-shell/model/i18n';
 // main-authoritative runtime flag (feature-flags:set), so it survives restarts.
 
 const SSH_ENABLE_OFF_NOTE =
-  'SSH 已关闭。首次连接到新主机时，主机指纹会保存到 ~/.ssh/known_hosts，以便在后续连接时验证。';
+  'SSH 已关闭。首次连接新主机时，Oria 会先显示其指纹，经你确认信任后才会连接；已在 ~/.ssh/known_hosts 中的主机无需再次确认。';
 
 const labels: Record<string, string> = { ...i18n.en, ...i18n.zh };
 
@@ -153,7 +153,7 @@ describe('SSH settings capability toggle', () => {
     await act(async () => renderer.unmount());
   });
 
-  it('shows the TOFU explanation and hides connection actions while SSH is disabled', async () => {
+  it('shows the host-key trust explanation and hides connection actions while SSH is disabled', async () => {
     const api = createApi();
     const renderer = await renderSection();
 

@@ -11089,7 +11089,7 @@
     {
       "path": "model_tools.py",
       "upstreamSha256": "24850d5ce74f7bcf17e58638fc787d6b955bfb89f4980e74b361d7927de74581",
-      "currentSha256": "9ec8619bd35e5e46debc63674108b82851a143186c1ef1110f9349a5d065c0f8",
+      "currentSha256": "e723abefbaf763234fad6f3a1609d3b4d06f95dbfc9ae9294e766d1fd86dfa6c",
       "reason": "newcc-runtime-integration"
     },
     {
@@ -29373,6 +29373,12 @@
       "upstreamSha256": "9f53b5e2106c46a4744739cf1179cb7b9d7a87c70e71b45a44279fe333440cd0",
       "currentSha256": "4e15140befe92df70a9cece3226620ef5c19da184d124adad665343bd0c4fe91",
       "reason": "oria-core-runtime-names"
+    },
+    {
+      "path": "tests/test_model_tools_async_bridge.py",
+      "upstreamSha256": "9ad71fa958fbacbf7e94158012c0567bf1103f62e722985eb9f1cc24fbf1ee9b",
+      "currentSha256": "d3263473784679f7734fb17e53cf969b3a76024fed18d2a30780f0d1951ee9bf",
+      "reason": "newcc-runtime-integration"
     },
     {
       "path": "tests/test_old_updater_compat_surface.py",

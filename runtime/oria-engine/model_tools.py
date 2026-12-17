@@ -93,6 +93,27 @@ def _get_worker_loop():
     return loop
 
 
+def _drain_worker_loop(loop):
+    """Reap tasks on a disposable loop without waiting forever for cancellation."""
+    # Give finally blocks time to finish, then interrupt a stuck cleanup once.
+    # wait_for(gather(...)) can itself hang while waiting for cancellation.
+    for grace in (1.0, 0.1):
+        pending = asyncio.all_tasks(loop)
+        if not pending:
+            return
+        for task in pending:
+            task.cancel()
+        done, remaining = loop.run_until_complete(asyncio.wait(pending, timeout=grace))
+        for task in done:
+            if not task.cancelled():
+                error = task.exception()
+                if error is not None:
+                    # Tool arguments, paths and credentials may appear in error text.
+                    logger.warning("Async tool worker cleanup failed (%s)", type(error).__name__)
+        if remaining:
+            logger.warning("%d async tool task(s) still pending after %.1fs cleanup", len(remaining), grace)
+
+
 def _run_async(coro):
     """Run a coroutine from sync code; safe under a running loop (gateway/RL env)."""
     try:
@@ -100,30 +121,35 @@ def _run_async(coro):
     except RuntimeError:
         loop = None
     if loop and loop.is_running():
-        # Inside a running loop: run in a fresh thread whose loop we keep a
-        # reference to, so on timeout we can cancel the task inside it
-        # (ThreadPoolExecutor.cancel() is a no-op on a running worker).
         import concurrent.futures
-        worker_loop: Optional[asyncio.AbstractEventLoop] = None
-        loop_ready = threading.Event()
+
+        # Signal the owner loop instead of enumerating/cancelling its tasks
+        # from another thread. A timeout before the worker starts is retained.
+        stop = concurrent.futures.Future()
 
         def _run_in_worker():
-            nonlocal worker_loop
             worker_loop = asyncio.new_event_loop()
-            loop_ready.set()
             try:
                 asyncio.set_event_loop(worker_loop)
-                return worker_loop.run_until_complete(coro)
+                tool = asyncio.ensure_future(coro, loop=worker_loop)
+                if stop.cancelled():
+                    tool.cancel()
+                deadline = asyncio.wrap_future(stop, loop=worker_loop)
+                # Waiting on the task itself would strand the thread if the
+                # tool catches CancelledError and continues to await work.
+                worker_loop.run_until_complete(
+                    asyncio.wait((tool, deadline), return_when=asyncio.FIRST_COMPLETED)
+                )
+                if not tool.done():
+                    raise concurrent.futures.TimeoutError()
+                return tool.result()
             finally:
-                try:  # drain tasks still pending after an external cancel
-                    pending = asyncio.all_tasks(worker_loop)
-                    for t in pending:
-                        t.cancel()
-                    if pending:
-                        worker_loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-                except Exception:
-                    pass
-                worker_loop.close()
+                try:
+                    _drain_worker_loop(worker_loop)
+                except (Exception, asyncio.CancelledError) as exc:
+                    logger.warning("Async tool worker drain failed (%s)", type(exc).__name__)
+                finally:
+                    worker_loop.close()
 
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         # Carry profile + approval/sudo context so get_oria_core_home() resolves correctly.
@@ -132,13 +158,7 @@ def _run_async(coro):
         try:
             return future.result(timeout=300)
         except concurrent.futures.TimeoutError:
-            # Cancel inside the worker's own loop so the thread can wind down.
-            if loop_ready.wait(timeout=1.0) and worker_loop is not None:
-                try:
-                    for t in asyncio.all_tasks(worker_loop):
-                        worker_loop.call_soon_threadsafe(t.cancel)
-                except RuntimeError:
-                    pass  # loop already closed
+            stop.cancel()
             raise
         finally:
             pool.shutdown(wait=False)  # never block the caller on a stuck coroutine

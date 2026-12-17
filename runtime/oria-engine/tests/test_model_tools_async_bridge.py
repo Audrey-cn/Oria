@@ -97,6 +97,167 @@ class TestRunAsyncWithRunningLoop:
         assert loop is not asyncio.get_running_loop()
 
     @pytest.mark.asyncio
+    async def test_child_cleanup_error_is_visible_without_disclosing_tool_data(self, caplog):
+        """A cancelled child's failure must not replace the tool result (Oria #13)."""
+        from model_tools import _run_async
+
+        async def child(started):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                raise OSError("sensitive-tool-data")
+
+        async def tool():
+            started = asyncio.Event()
+            asyncio.create_task(child(started))
+            await started.wait()
+            return asyncio.get_running_loop()
+
+        with caplog.at_level("WARNING", logger="model_tools"):
+            loop = _run_async(tool())
+        assert loop.is_closed()
+        assert any(r.name == "model_tools" and "OSError" in r.message for r in caplog.records)
+        assert "sensitive-tool-data" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_child_resisting_cancel_cannot_hold_worker_until_deadline(self, caplog):
+        """A slow cleanup should get a bounded grace period and a final cancel."""
+        from model_tools import _run_async
+
+        stopped = threading.Event()
+        fallback = threading.Event()
+
+        async def child(started):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                # A failsafe for unbounded implementations, not a timing assertion.
+                gate = asyncio.Event()
+                timer = asyncio.get_running_loop().call_later(5, gate.set)
+                try:
+                    await gate.wait()
+                    fallback.set()
+                finally:
+                    timer.cancel()
+                    stopped.set()
+
+        async def tool():
+            started = asyncio.Event()
+            asyncio.create_task(child(started))
+            await started.wait()
+            raise ValueError("original tool error")
+
+        with caplog.at_level("WARNING", logger="model_tools"), pytest.raises(
+            ValueError, match="original tool error"
+        ):
+            _run_async(tool())
+        assert stopped.is_set() and not fallback.is_set()
+        assert any(r.name == "model_tools" and "pending" in r.message for r in caplog.records)
+
+    @pytest.mark.asyncio
+    async def test_timeout_bounds_cleanup_when_tool_resists_cancel(self, monkeypatch):
+        """The owner loop must exit even if the main task ignores cancellation."""
+        import concurrent.futures as cf
+        from model_tools import _run_async
+
+        started = threading.Event()
+        worker = []
+        fallback = threading.Event()
+        real_result = cf.Future.result
+
+        def expire_when_running(future, timeout=None):
+            if timeout == 300:
+                assert started.wait(5)
+                raise cf.TimeoutError()
+            return real_result(future, timeout=timeout)
+
+        async def tool():
+            worker.append((threading.current_thread(), asyncio.get_running_loop()))
+            started.set()
+            gate = asyncio.Event()
+            timer = asyncio.get_running_loop().call_later(6, gate.set)
+            try:
+                while not gate.is_set():
+                    try:
+                        await gate.wait()
+                    except asyncio.CancelledError:
+                        continue
+                fallback.set()
+            finally:
+                timer.cancel()
+
+        monkeypatch.setattr(cf.Future, "result", expire_when_running)
+        with pytest.raises(cf.TimeoutError):
+            _run_async(tool())
+        thread, loop = worker[0]
+        thread.join(timeout=4)
+        assert not thread.is_alive() and loop.is_closed() and not fallback.is_set()
+
+    @pytest.mark.asyncio
+    async def test_drain_setup_failure_is_logged_and_loop_closed(self, caplog, monkeypatch):
+        from model_tools import _run_async
+
+        real_tasks = asyncio.all_tasks
+        worker = []
+
+        def fail_on_worker(loop=None):
+            if worker and loop is worker[0]:
+                raise RuntimeError("private details")
+            return real_tasks(loop)
+
+        async def tool():
+            worker.append(asyncio.get_running_loop())
+            return 42
+
+        monkeypatch.setattr(asyncio, "all_tasks", fail_on_worker)
+        with caplog.at_level("WARNING", logger="model_tools"):
+            assert _run_async(tool()) == 42
+        assert worker[0].is_closed()
+        assert any(r.name == "model_tools" and "RuntimeError" in r.message for r in caplog.records)
+        assert "private details" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_timeout_before_worker_start_does_not_execute_tool(self, monkeypatch):
+        """Do not run a queued tool after the caller has already timed out."""
+        import concurrent.futures as cf
+        from model_tools import _run_async
+
+        starting = threading.Event()
+        release = threading.Event()
+        ran = threading.Event()
+        worker = []
+        real_loop = asyncio.new_event_loop
+        real_result = cf.Future.result
+
+        def delayed_loop():
+            worker.append(threading.current_thread())
+            starting.set()
+            assert release.wait(5)
+            return real_loop()
+
+        def expire(future, timeout=None):
+            if timeout == 300:
+                assert starting.wait(5)
+                raise cf.TimeoutError()
+            return real_result(future, timeout=timeout)
+
+        async def tool():
+            ran.set()
+
+        monkeypatch.setattr(asyncio, "new_event_loop", delayed_loop)
+        monkeypatch.setattr(cf.Future, "result", expire)
+        try:
+            with pytest.raises(cf.TimeoutError):
+                _run_async(tool())
+        finally:
+            release.set()
+        assert worker
+        worker[0].join(timeout=5)
+        assert not worker[0].is_alive() and not ran.is_set()
+
+    @pytest.mark.asyncio
     async def test_timeout_uses_nonblocking_executor_shutdown(self, monkeypatch):
         """A timeout in the running-loop branch must not block the caller.
 
@@ -154,8 +315,12 @@ class TestRunAsyncWithRunningLoop:
             FakeExecutor,
         )
 
-        with pytest.raises(concurrent.futures.TimeoutError):
-            _run_async(_never_finishes())
+        coro = _never_finishes()
+        try:
+            with pytest.raises(concurrent.futures.TimeoutError):
+                _run_async(coro)
+        finally:
+            coro.close()  # The fake executor never starts the coroutine.
 
         assert events["result_timeout"] == 300
         # The worker wrapper creates its own event loop so _run_async can

@@ -25,8 +25,7 @@
     "oria-local-skill-recall": "Profile and workspace scoped recall of previously used local skills and inert archived skill metadata.",
     "oria-tool-effect-receipts": "Scoped tool effect intent, result evidence, duplicate suppression and crash recovery.",
     "oria-cron-redelivery": "Oria scheduled delivery recovery, bounded retries and tests for isolated profiles.",
-    "oria-connector-ecosystem": "Profile-scoped connector catalog entries, bundled tools and direct OAuth support.",
-    "oria-async-tool-cleanup": "Oria async tool worker lifecycle, bounded cancellation and redacted cleanup diagnostics, including regression tests. Preserve the existing tool integration."
+    "oria-connector-ecosystem": "Profile-scoped connector catalog entries, bundled tools and direct OAuth support."
   },
   "modified": [
     {
@@ -11091,7 +11090,7 @@
       "path": "model_tools.py",
       "upstreamSha256": "24850d5ce74f7bcf17e58638fc787d6b955bfb89f4980e74b361d7927de74581",
       "currentSha256": "e723abefbaf763234fad6f3a1609d3b4d06f95dbfc9ae9294e766d1fd86dfa6c",
-      "reason": "oria-async-tool-cleanup"
+      "reason": "newcc-runtime-integration"
     },
     {
       "path": "native/fts5_cjk/README.md",
@@ -29379,7 +29378,7 @@
       "path": "tests/test_model_tools_async_bridge.py",
       "upstreamSha256": "9ad71fa958fbacbf7e94158012c0567bf1103f62e722985eb9f1cc24fbf1ee9b",
       "currentSha256": "d3263473784679f7734fb17e53cf969b3a76024fed18d2a30780f0d1951ee9bf",
-      "reason": "oria-async-tool-cleanup"
+      "reason": "newcc-runtime-integration"
     },
     {
       "path": "tests/test_old_updater_compat_surface.py",

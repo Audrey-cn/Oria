@@ -165,6 +165,7 @@ def is_deferrable_tool_name(name: str, defer_tools: Optional[frozenset] = None) 
     # time in tool_call.calls led to repeated malformed requests. Only the
     # desktop-owned overlay pays for the two schemas, respecting explicit defer.
     if toolset == "mcp-oria-rpe-harness" and name in (
+        "mcp__oria_rpe_harness__rpe_preview_json",
         "mcp__oria_rpe_harness__rpe_capabilities", "mcp__oria_rpe_harness__rpe_start_task",
     ):
         from tools.registry import current_session_tool_scope

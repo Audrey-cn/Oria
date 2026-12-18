@@ -715,7 +715,7 @@
     {
       "path": "agent/conversation_loop.py",
       "upstreamSha256": "bc1a44a42e254c9500cee099aa0d81590534aecb0ae6986f0f5bce6f24849d49",
-      "currentSha256": "5bd205b60d3128537d6a36e29f9f185352ba8712de4a24bcd264709fa7af318a",
+      "currentSha256": "bbb3f4f058f4154e4cc325df745e4dbcced43cd07eaca9282f14ea4642d28ffa",
       "reason": "newcc-runtime-integration"
     },
     {
@@ -1027,7 +1027,7 @@
     {
       "path": "agent/managed_worker.py",
       "upstreamSha256": "05ed19c86ba6756f73378b6a68170029084c25ef6ee0eee244ee2e39cce2082e",
-      "currentSha256": "8501de6e44c9ab5b33e9187d5a36c6d89980ba83e46ff13f6a0baef7d4f68fb5",
+      "currentSha256": "6f242c693ac1e863b47139d988362a6c94fcf6a3c67b6b4ae286562c3a16aaa2",
       "reason": "newcc-runtime-integration"
     },
     {
@@ -10015,7 +10015,7 @@
     {
       "path": "gateway/run_turn_runner.py",
       "upstreamSha256": "90c986818dabf6dffc94dc45c98f309a50cd1aa8121f2101bb6eda2e39f840b6",
-      "currentSha256": "ff515e44f3abdbefcd1f5d65759b52e547a985248306ba7d0459c4323e7d45e3",
+      "currentSha256": "63c591dd404b6574c747df7b7d359ed8e099c90121d98fd2fb8c6f358eca9272",
       "reason": "newcc-runtime-integration"
     },
     {
@@ -10255,7 +10255,7 @@
     {
       "path": "gateway/session_execution.py",
       "upstreamSha256": "d3ff9ef1f0227075b01da3360cf89ead0a63659a0722d4248f1d821a2091342e",
-      "currentSha256": "bc6ce189986f1c00d12ec2e77efb604ace4b666d7d203c1dc0fff2fb1f336b9b",
+      "currentSha256": "fd304a6d5f9ab7989d86f45233e064e7d05e9aa43c138d5af6cf317153e555ce",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -35443,7 +35443,7 @@
     {
       "path": "tools/tool_search.py",
       "upstreamSha256": "87e06c029304dae1ff1f592fa97f238165a04f1406cbdab68a2e3a0c3fd489a5",
-      "currentSha256": "0b8c30f248fed63e6c811f7caa19ced3d824207c75e08b072f9e9fe23f21b084",
+      "currentSha256": "c9034a5a8e74cc2f4bd82e6df34da578eb70b93cb3078caa79a25b2615f9e3f0",
       "reason": "oria-core-runtime-names"
     },
     {
@@ -39721,6 +39721,12 @@
       "reason": "upstream-v1.0.0-cherry-pick"
     },
     {
+      "path": "agent/scoped_json_turn.py",
+      "currentSha256": "5717acad89183aa05f9b537fd0190142d9112cbc27be7dd0b08e939c5939c0f2",
+      "executable": false,
+      "reason": "oria-rpe-workflow-integration"
+    },
+    {
       "path": "agent/semantic_archive.py",
       "currentSha256": "9807433e012cef25a5f61afdee856b4a1b6a745198f8a56483ef760f52dd421f",
       "executable": false,
@@ -41384,7 +41390,7 @@
     },
     {
       "path": "gateway/session_oria_rpe.py",
-      "currentSha256": "a0ca4972f5c7470fcee07b869e23bd4013804d23eb49483e052fec91f0ead26e",
+      "currentSha256": "960b0ea9e778e3b696bbf46c8d9562f548df9a4c44689fcd59b09ffaa3267fc7",
       "executable": false,
       "reason": "oria-rpe-workflow-integration"
     },
@@ -48698,7 +48704,7 @@
     },
     {
       "path": "tests/gateway/test_desktop_queue_context.py",
-      "currentSha256": "02419b373bf5c4aee9670cf6f0958f96f68028a5b6b037ee65fc7c7d5ad4bf61",
+      "currentSha256": "677c41e4bd23371dac5165dbcd36d6045f5bd4a312a7c63c923408ef385ce4d0",
       "executable": false,
       "reason": "newcc-turn-queue"
     },

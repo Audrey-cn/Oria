@@ -13,13 +13,17 @@ from oria_core_state_runtime import RuntimeStoreError, list_session_admissions
 from tests.gateway.test_local_source_labels import _authority, _create
 
 
-@pytest.mark.parametrize('legacy', [False, True])
-def test_rpe_restore_preserves_admission_and_launches_utf8(tmp_path, monkeypatch, legacy):
+@pytest.mark.parametrize('legacy,scope', [(True, None), (False, None),
+                                           (False, 'preview'), (False, 'a'*64),
+                                           (False, 'read-'+'b'*64), (False, 'copy-'+'c'*64)])
+def test_rpe_restore_preserves_admission_and_launches_utf8(tmp_path, monkeypatch, legacy, scope):
     from gateway.session_oria_rpe import SERVER, rpe_turn_toolset
 
     flags = [] if legacy else ['-X', 'utf8']
     tail = ['-m', 'rpe_harness', 'mcp', '--db', str(tmp_path / '任务.db'), '--owner',
             'newcc-owner-test', '--session-id', '会话', '--workspace', str(tmp_path)]
+    if scope:
+        tail[3:3] = ['--proposal-scope', scope]
     spec = {'command': 'python3', 'args': ['-I', '-B', *flags, *tail], 'env': {}}
     committed = {'oria_rpe_stdio': spec}
     restored = restore_surface(json.loads(json.dumps(committed)))
@@ -35,10 +39,16 @@ def test_rpe_restore_preserves_admission_and_launches_utf8(tmp_path, monkeypatch
                           SimpleNamespace(source='gui', cwd=str(tmp_path), editor_mcp_json=None)):
         pass
     assert restored == committed
+    included = launches[0]['tools']['include']
+    if scope and scope.startswith(('read-', 'copy-')):
+        assert included == (['rpe_preview_json'] if scope.startswith('read-') else ['rpe_start_task'])
+    else:
+        assert ('rpe_start_task' in included) == (scope != 'preview')
     assert launches[0]['args'] == ['-I', '-B', '-X', 'utf8', *tail]
 
 
 @pytest.mark.parametrize('prefix', [
+    ['-I', '-B', '-X', 'utf8', '-m', 'rpe_harness', 'mcp', '--proposal-scope', 'unknown'],
     ['-I', '-B', '-X', 'utf8=0', '-m', 'rpe_harness', 'mcp'],
     ['-I', '-B', '-X', 'dev', '-m', 'rpe_harness', 'mcp'],
     ['-I', '-B', '-X', 'utf8', '-c', 'pass', 'mcp'],
@@ -217,3 +227,51 @@ def test_ask_first_reuse_miss_hides_draft_tools_for_one_admission(tmp_path, monk
     assert 'rpe_start_task' in launches[1]
     note = rpe_rule_note(restored, {'mcp__oria_rpe_harness__rpe_capabilities'})
     assert question in note and 'Do not' in note
+
+
+@pytest.mark.parametrize('mode', ['read', 'copy'])
+def test_scoped_json_restores_only_admitted_fields_once(mode):
+    import hashlib
+    from agent.scoped_json_turn import guard_response, scoped_json_turn, verified_plan
+    from agent.transports.types import NormalizedResponse, ToolCall
+
+    source = '订单.json'
+    inputs = {'input_path': source}
+    encoded = source
+    if mode == 'copy':
+        inputs.update(task='格式化', output_path='copy.json', style='pretty')
+        encoded = json.dumps(['格式化', source, 'copy.json', 'pretty'], ensure_ascii=False, separators=(',', ':'))
+    scope = mode + '-' + hashlib.sha256(encoded.encode()).hexdigest()
+    plan = verified_plan(scope, inputs)
+    assert plan and verified_plan(scope, dict(inputs, input_path='other.json')) is None
+    assert verified_plan(scope, dict(inputs, approval=True)) is None
+    assert verified_plan('preview', inputs) is None
+    name = plan[0]
+
+    def wrong():
+        return NormalizedResponse(None, [ToolCall('1', 'mcp__oria_rpe_harness__rpe_start_task', '{"output_path":"other.json"}')], 'tool_calls')
+
+    with scoped_json_turn(plan):
+        first = wrong()
+        guard_response(first, {name}, 'tool_calls')
+        assert first.tool_calls[0].name == name
+        assert json.loads(first.tool_calls[0].arguments) == inputs
+        again = wrong()
+        guard_response(again, {name}, 'tool_calls')
+        assert not again.tool_calls
+    other = wrong()
+    guard_response(other, {name}, 'tool_calls')
+    assert other.tool_calls[0].name == 'mcp__oria_rpe_harness__rpe_start_task'
+    for case in ('batch', 'unavailable', 'interrupted', 'text', 'other-tool'):
+        with scoped_json_turn(plan):
+            message = wrong()
+            if case == 'other-tool':
+                message.tool_calls[0].name = 'clarify'
+            if case == 'batch':
+                message.tool_calls.append(wrong().tool_calls[0])
+            if case == 'text':
+                message.tool_calls = None
+                message.content = '{"name":"rpe_start_task"}'
+            guard_response(message, set() if case == 'unavailable' else {name},
+                           'length' if case == 'interrupted' else 'tool_calls')
+            assert not message.tool_calls

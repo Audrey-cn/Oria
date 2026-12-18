@@ -3,6 +3,25 @@ import type { ProposalLedgerService } from '../proposal-ledger/service';
 import type { ProposalLedgerItem } from '../proposal-ledger/types';
 import type { RpeProposalReview, RpeTaskLinkage, RpeTaskView } from './types';
 
+// Put the actual Host draft before free-form review prose in the collapsed card.
+function reviewSummary(view: RpeTaskView): string {
+  const summary = view.summary ?? '';
+  const execution = view.draft?.execution;
+  if (view.draft?.capability !== 'json.normalize' || !execution || typeof execution !== 'object')
+    return summary;
+  const { input_path: source, output_path: target, style } = execution as Record<string, unknown>;
+  const name = /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,119}\.json$/u;
+  if (
+    typeof source !== 'string' ||
+    typeof target !== 'string' ||
+    !name.test(source) ||
+    !name.test(target) ||
+    (style !== 'pretty' && style !== 'minify')
+  )
+    return summary;
+  return `${style === 'pretty' ? '格式化' : '压缩'} · ${source} → ${target} · ${summary}`;
+}
+
 export function projectRpeReview(
   ledger: Pick<ProposalLedgerService, 'projectRpeProposal'>,
   link: RpeTaskLinkage,
@@ -26,7 +45,7 @@ export function projectRpeReview(
       kind: 'plan',
       format: 'markdown',
       title: capability ? `RPE · ${capability}` : 'RPE Harness',
-      summary: view.summary ?? '',
+      summary: reviewSummary(view),
       content: [
         view.summary,
         view.runId

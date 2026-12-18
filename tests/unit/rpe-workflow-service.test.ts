@@ -1399,32 +1399,36 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
     const request = { raw: 'Normalize JSON', sessionId: 'lifecycle-test', workspace, draft };
     const source = await service.startTask(7, request);
     expect(source.status, JSON.stringify(source)).toBe('awaiting_confirmation');
-    const operationId = source.operationId!;
-    const handedOff = await service.handoffOperation(7, operationId, 8);
+    const sourceId = source.operationId!;
+    const handedOff = await service.handoffOperation(7, sourceId, 8);
     expect(handedOff.status, JSON.stringify(handedOff)).toBe('awaiting_confirmation');
-    expect(handedOff.operationId).not.toBe(operationId);
-    expect(await service.showTask(8, { operationId: handedOff.operationId! })).toMatchObject({
+    expect(handedOff.operationId).not.toBe(sourceId);
+    const received = await service.showTask(8, { operationId: handedOff.operationId! });
+    expect(received).toMatchObject({
       status: 'awaiting_confirmation',
       confirmationId: null,
     });
-    const confirmed = await service.confirmTask(7, {
+    // A handoff can revoke the original operation. Only the receiving window
+    // should approve and run the new proposal, including on earlier Hosts.
+    const operationId = handedOff.operationId!;
+    const confirmed = await service.confirmTask(8, {
       operationId,
-      digest: source.digest!,
-      generation: source.generation!,
+      digest: received.digest!,
+      generation: received.generation!,
     });
     expect(confirmed.status, JSON.stringify(confirmed)).toBe('confirmed');
-    const unverified = await service.startTask(7, { ...request, fromOperationId: operationId });
+    const unverified = await service.startTask(8, { ...request, fromOperationId: operationId });
     expect(unverified).toMatchObject({
       status: 'missing',
       missing: ['verified_upstream_artifact'],
     });
-    const denied = await service.startTask(8, { ...request, fromOperationId: operationId });
+    const denied = await service.startTask(7, { ...request, fromOperationId: operationId });
     expect(denied).toMatchObject({ status: 'forbidden', operationId: null });
-    const executed = await service.executeOperation(7, operationId);
+    const executed = await service.executeOperation(8, operationId);
     expect(executed.status, JSON.stringify(executed)).toBe('succeeded');
     expect(executed.artifact).toMatchObject({ path: outputPath, published: true });
     expect(JSON.parse(readFileSync(outputPath, 'utf8'))).toEqual({ hello: 'world' });
-    const next = await service.startTask(7, {
+    const next = await service.startTask(8, {
       ...request,
       fromOperationId: operationId,
       draft: {

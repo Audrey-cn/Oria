@@ -1824,6 +1824,8 @@ def _run_conversation_turn(
                 return _ri.result
             if _ri.action == "continue":
                 continue
+            from agent.scoped_json_turn import guard_response
+            guard_response(s.assistant_message, getattr(agent, 'valid_tool_names', ()), s.finish_reason)
             _v = _run_phase(
                 run_tool_round if s.assistant_message.tool_calls else finish_text_response, agent, s
             )

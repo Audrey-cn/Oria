@@ -201,6 +201,12 @@ class GatewaySessionAgentMixin:
             user_id_alt=getattr(ctx.source, "user_id_alt", None),
             skip_context_files=skip_context_files,
         )
+        # The same session toolset has distinct read and copy schemas.
+        from gateway.session_oria_rpe import natural_rpe_mode
+        from gateway.session_surface import surface_rpe_stdio
+        mode = natural_rpe_mode(surface_rpe_stdio())
+        if mode:
+            sig = (sig, mode)
         cache_lock = getattr(runner, "_agent_cache_lock", None)
         cache = getattr(runner, "_agent_cache", None)
         peek_sid, dead = self._cached_sid_is_dead(cache_lock, cache)

@@ -42,6 +42,7 @@
     "electron/shared/companion.ts",
     "electron/shared/ssh-identity-path.ts",
     "electron/shared/ssh-terminal.ts",
+    "electron/shared/rpe-natural-intent.ts",
     "electron/shared/voiceTranscriptionEndpoint.ts",
     "electron/shared/cache-telemetry.ts"
   ],

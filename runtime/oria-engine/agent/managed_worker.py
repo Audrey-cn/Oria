@@ -357,11 +357,14 @@ def execute(frame, channel):
     register_gateway_notify(frame['route'], controls.approval, include_request_id=True)
     agent = None
     try:
-        from gateway.session_oria_rpe import rpe_turn_toolset
+        from gateway.session_oria_rpe import natural_rpe_mode, rpe_turn_toolset
         turn = json.loads(frame['policy'].get('request_json') or '{}').get('turn_v1') or {}
         rpe_stdio = (turn.get('surface_v1') or {}).get('oria_rpe_stdio')
         with policy_scope(policy), rpe_turn_toolset(rpe_stdio, policy) as rpe_toolset:
-            enabled_toolsets = list(policy.toolsets)
+            scoped = natural_rpe_mode(rpe_stdio)
+            if scoped and rpe_toolset is None:
+                raise RuntimeError('Scoped RPE unavailable. No fallback tools are authorized.')
+            enabled_toolsets = [] if scoped else list(policy.toolsets)
             if rpe_toolset is not None:
                 enabled_toolsets.append(rpe_toolset)
             agent = _construct_agent(frame, AIAgent, policy, model=policy.model, provider=policy.provider, base_url=policy.base_url,

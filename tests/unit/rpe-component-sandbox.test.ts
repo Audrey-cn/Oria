@@ -442,12 +442,12 @@ p = pathlib.Path(sys.argv[1])
 api = HostAPI(p)
 owner = 'oria-component-probe'
 `;
-    const legacyTask = (db: string, label: string) =>
+    const seedTask = (db: string, label: string) =>
       python(
         host +
           String.raw`
 from importlib.metadata import version
-assert version('rpe-harness') == '2.3.2'
+assert version('rpe-harness') == sys.argv[3]
 label = sys.argv[2]
 src, dst = label + '.json', label + '-out.json'
 (p.parent / src).write_text('{"one":1}')
@@ -463,17 +463,20 @@ if label == 'bot':
     child = api.handoff_task(oid, owner, {'owner':'desktop','session_id':'target','workspace':str(p.parent)})
     assert child['status'] == 'awaiting_confirmation'
     owner, oid, digest = 'desktop', child['operation_id'], child['digest']
-if label != 'pending':
+if label not in ('pending', 'fresh'):
     result = api.confirm_task(oid, digest, TrustedHostAction(owner, oid, 1, digest))
     assert result['status'] == 'confirmed'
     if label != 'confirmed':
         receipt = api.execute_task(oid, owner, confirmation_id=result['confirmation_id'])
         assert receipt['status'] == 'succeeded' and receipt['artifact']['published']
         assert json.loads((p.parent / dst).read_text()) == {'one':1}
+print(op['operation_id'])
 `,
-        [db, label],
-        previousPython
-      );
+        [db, label, label === 'fresh' ? version : '2.3.2'],
+        label === 'fresh' ? basePython : previousPython
+      )
+        .toString()
+        .trim();
 
     it('preserves Host receipts across the previous Oria bundle, current bundle and rollback', async () => {
       const home = await mkdtemp(join(root, 'previous-'));
@@ -496,7 +499,7 @@ print(json.dumps([schema,rows]))
             executable
           ).toString()
         ) as [unknown, string[][]];
-      legacyTask(db, 'before');
+      seedTask(db, 'before');
       const [schema, first] = read(previousPython);
       expect(first).toHaveLength(1);
       expect(read(basePython)).toEqual([schema, first]);
@@ -508,7 +511,7 @@ print(json.dumps([schema,rows]))
       expect(second).toHaveLength(3);
       expect(second).toEqual(expect.arrayContaining(first));
       expect(read(previousPython)).toEqual([schema, second]);
-      legacyTask(db, 'after');
+      seedTask(db, 'after');
       const [restored, third] = read(basePython);
       expect(restored).toEqual(schema);
       expect(third).toHaveLength(4);
@@ -525,21 +528,7 @@ print(json.dumps([schema,rows]))
     it('isolates old approvals and Bot sources without blocking new work after restart', async () => {
       const home = await mkdtemp(join(root, 'approvals-'));
       const dbPath = join(home, 'host.sqlite');
-      legacyTask(dbPath, 'pending');
-      legacyTask(dbPath, 'confirmed');
-      legacyTask(dbPath, 'bot');
-      const ids = JSON.parse(
-        python(
-          host +
-            String.raw`
-with sqlite3.connect(p) as conn:
-    rows = conn.execute('SELECT operation_id FROM rpe_operations WHERE run_id IS NULL').fetchall()
-print(json.dumps([row[0] for row in rows]))
-`,
-          [dbPath]
-        ).toString()
-      ) as string[];
-      expect(ids).toHaveLength(3);
+      const ids = ['pending', 'confirmed', 'bot'].map((label) => seedTask(dbPath, label));
       const start = () =>
         new RpeComponentManager({
           basePython,
@@ -551,7 +540,7 @@ print(json.dumps([row[0] for row in rows]))
           chooseFile: async () => null,
         });
       let manager = start();
-      await expect(manager.use(async () => 'new', 'start')).resolves.toBe('new');
+      const fresh = await manager.use(async () => seedTask(dbPath, 'fresh'), 'start');
       manager = start();
       for (const id of ids) {
         for (const command of ['confirm', 'execute', 'handoff'])
@@ -561,27 +550,46 @@ print(json.dumps([row[0] for row in rows]))
         await expect(manager.use(async () => 'visible', 'show', id)).resolves.toBe('visible');
       }
       await expect(manager.use(async () => 'mcp')).resolves.toBe('mcp');
-      await expect(manager.use(async () => 'fresh', 'confirm', 'f'.repeat(32))).resolves.toBe(
-        'fresh'
-      );
       expect(
         await snapshotRpeDatabase({ basePython, dbPath, backupPath: join(home, 'switch.sqlite') })
       ).toBe('busy');
+      const cancel = async (id: string) =>
+        manager.use(
+          async () =>
+            python(
+              host +
+                String.raw`
+oid = sys.argv[2]
+generation = api.show_task(oid, owner)['generation']
+assert api.cancel_task(oid, generation, owner=owner)['status'] == 'cancelled'
+`,
+              [dbPath, id]
+            ),
+          'cancel',
+          id
+        );
+      for (const [i, id] of ids.entries()) {
+        await cancel(id);
+        const prefs = JSON.parse(await readFile(join(home, 'components', 'settings.json'), 'utf8'));
+        expect((prefs.legacyOperations ?? []).sort()).toEqual(ids.slice(i + 1).sort());
+        await expect(manager.use(async () => 'allowed', 'confirm', fresh)).resolves.toBe('allowed');
+      }
       await manager.use(
         async () =>
           python(
             host +
               String.raw`
-with sqlite3.connect(p) as conn:
-    rows = conn.execute('SELECT operation_id,generation FROM rpe_operations WHERE run_id IS NULL').fetchall()
-assert len(rows) == 3
-for oid, generation in rows:
-    assert api.cancel_task(oid, generation, owner=owner)['status'] == 'cancelled'
+oid = sys.argv[2]
+op = api.show_task(oid, owner)
+action = TrustedHostAction(owner, oid, op['generation'], op['digest'])
+assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
 `,
-            [dbPath]
+            [dbPath, fresh]
           ),
-        'cancel'
+        'confirm',
+        fresh
       );
+      await cancel(fresh);
       await expect(manager.use(async () => 'ready', 'start')).resolves.toBe('ready');
       expect(
         await snapshotRpeDatabase({ basePython, dbPath, backupPath: join(home, 'settled.sqlite') })

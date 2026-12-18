@@ -40,6 +40,7 @@ import {
   getCompanionWindow,
   hideCompanionWindow,
   interceptMainWindowClose,
+  onMainWindowVisible,
   registerCompanionWindowIpc,
   restoreMainWindowFromCompanion,
   showCompanionFromMainWindowClose,
@@ -707,6 +708,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
             restoreMainWindowFromCompanion();
           } else {
             hideCompanionWindow();
+            if (main.isMinimized()) main.restore();
             main.show();
             main.focus();
           }
@@ -969,9 +971,12 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
   // Auxiliary windows (including Quick Entry) may outlive the main window.
   app.on('browser-window-created', (_event, win) => {
     let closingMain = false;
-    win.on('show', () => {
-      if (win === getMainWindow()) hideCompanionWindow();
-    });
+    const onMainVisible = () => {
+      // macOS can deliver a delayed show after a rapid restore → minimize.
+      if (win === getMainWindow() && !win.isMinimized() && win.isVisible()) onMainWindowVisible();
+    };
+    win.on('show', onMainVisible);
+    win.on('restore', onMainVisible);
     win.on('close', (event) => {
       closingMain = win === getMainWindow();
       if (closingMain) interceptMainWindowClose(event, win, quitRequested);

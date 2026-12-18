@@ -1,37 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ElectronApplication } from 'playwright';
 
-import { launchElectronApp } from './electron-launch';
+import { launchElectronApp, setElectronViewport } from './electron-launch';
 import { completeOriaCoreFirstRun } from './oria-core-first-run';
 
 async function openSettings(page: Page) {
   await completeOriaCoreFirstRun(page);
   await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible();
-  await page.locator('.shell-dock-user-button').click();
+  await page.locator('.shell-dock-user-button:visible').click();
   const settings = page.locator('[data-settings-shell]');
   await expect(settings).toBeVisible();
   return settings;
-}
-
-async function setElectronViewport(
-  app: ElectronApplication,
-  page: Page,
-  width: number,
-  height: number
-) {
-  await app.evaluate(
-    ({ BrowserWindow }, requested) => {
-      const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-      if (!window) throw new Error('Renderer window is unavailable');
-      window.setMinimumSize(0, 0);
-      window.setContentSize(requested.width, requested.height, false);
-      window.webContents.setZoomFactor(1);
-    },
-    { width, height }
-  );
-  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
 }
 
 async function startToolsetsFixture() {

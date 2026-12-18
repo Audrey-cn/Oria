@@ -68,6 +68,25 @@ export function buildElectronLaunchArgs(params: {
   ];
 }
 
+// Auxiliary windows can be prewarmed before the main renderer.
+export async function setElectronViewport(
+  app: ElectronApplication,
+  page: Page,
+  width: number,
+  height: number
+) {
+  const window = await app.browserWindow(page);
+  await window.evaluate(
+    (win, requested) => {
+      win.setMinimumSize(0, 0);
+      win.setContentSize(requested.width, requested.height, false);
+      win.webContents.setZoomFactor(1);
+    },
+    { width, height }
+  );
+  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
+}
+
 export async function launchElectronApp(
   options: {
     env?: NodeJS.ProcessEnv;

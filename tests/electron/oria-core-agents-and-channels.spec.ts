@@ -167,7 +167,7 @@ test.describe.serial('Hermes visible Agents and Profile channels', () => {
 
       await test.step('localize pairing management to English and revoke', async () => {
         await page.locator('[data-settings-back-button]').click();
-        await page.locator('.shell-dock-user-button').click();
+        await page.locator('.shell-dock-user-button:visible').click();
         const settings = page.locator('[data-settings-shell]');
         await expect(settings).toBeVisible();
         await settings.locator('[data-settings-nav-item="appearance"]').click();
@@ -346,7 +346,7 @@ async function activeProfileRequests(
 async function openWorkChannels(page: Page, language: 'en' | 'zh') {
   const shell = page.locator('[data-settings-shell]');
   if (!(await shell.isVisible())) {
-    await page.locator('.shell-dock-user-button').click();
+    await page.locator('.shell-dock-user-button:visible').click();
   }
   await shell.locator('[data-settings-nav-item="agent-channels"]').click();
   const channels = shell.locator('[data-settings-view="agent-channels"]');

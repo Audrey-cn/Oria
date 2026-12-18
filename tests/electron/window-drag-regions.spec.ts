@@ -146,7 +146,7 @@ test('window top strips are draggable in settings panel (inline overlay)', async
   });
   try {
     await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible();
-    await page.locator('.shell-dock-user-button').click();
+    await page.locator('.shell-dock-user-button:visible').click();
 
     const settings = page.locator('[data-settings-shell]');
     await expect(settings).toBeVisible();

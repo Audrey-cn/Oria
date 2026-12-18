@@ -4433,3 +4433,27 @@ describe('Hermes runtime preload', () => {
     );
   });
 });
+
+it('shares one status IPC subscription across shell surfaces and releases the last listener', async () => {
+  const { createOriaCoreRuntimeApi } = await import('@electron/preload-api/oria-engine');
+  const renderer = new EventEmitter();
+  const api = createOriaCoreRuntimeApi(renderer as never);
+  const receive = vi.fn();
+  const channel = 'oria-engine:status';
+  const off = Array.from({ length: 12 }, (_, i) =>
+    i % 2 ? api.onStatus(receive) : api.onStatusChanged(receive)
+  );
+  expect(renderer.listenerCount(channel)).toBe(1);
+  off[0]();
+  off[0]();
+  renderer.emit(channel, {}, { state: 'ready' });
+  expect(receive).toHaveBeenCalledTimes(11);
+  expect(receive).toHaveBeenCalledWith({ state: 'ready' });
+  off.forEach((unsubscribe) => unsubscribe());
+  expect(renderer.listenerCount(channel)).toBe(0);
+  const again = api.onStatus(receive);
+  renderer.emit(channel, {}, { state: 'starting' });
+  expect(receive).toHaveBeenCalledTimes(12);
+  again();
+  expect(renderer.listenerCount(channel)).toBe(0);
+});

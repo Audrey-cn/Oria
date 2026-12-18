@@ -164,7 +164,7 @@ with SessionDB(home / "state.db") as db:
         { timeout: 35_000 }
       )
       .toContain('Desktop archive fixture');
-    await page.locator('.shell-dock-user-button').click();
+    await page.locator('.shell-dock-user-button:visible').click();
     await page.locator('[data-settings-nav-item="archived-chats"]').click();
     const settings = page.locator('[data-settings-shell]');
     await expect(settings.getByText('Desktop archive fixture', { exact: true })).toBeVisible();

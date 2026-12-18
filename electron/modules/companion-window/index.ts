@@ -4,6 +4,7 @@ export {
   getCompanionWindow,
   hideCompanionWindow,
   interceptMainWindowClose,
+  onMainWindowVisible,
   restoreMainWindowFromCompanion,
   showCompanionFromMainWindowClose,
   toggleCompanionQuickPanel,

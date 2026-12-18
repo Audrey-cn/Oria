@@ -547,7 +547,7 @@ test('runs the Codex-aligned sidebar contract through the authoritative Hermes s
     ).toBeVisible();
 
     await expect(sidebar.locator('[data-agent-quick-switch-trigger]')).toHaveCount(0);
-    await page.locator('.shell-dock-user-button').click();
+    await page.locator('.shell-dock-user-button:visible').click();
     const settings = page.locator('[data-settings-shell]');
     await settings.locator('[data-settings-nav-item="models"]').click();
     // This gateway supplies the session list but no Bot model catalog.

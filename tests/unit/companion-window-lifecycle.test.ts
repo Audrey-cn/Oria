@@ -947,6 +947,29 @@ describe('main-window close to companion', () => {
     }
   );
 
+  it.runIf(process.platform === 'darwin')(
+    'keeps a background workbench warm only until quit',
+    () => {
+      const main = windowSurface();
+      const event = { preventDefault: vi.fn() };
+      mocks.getSettings.mockReturnValue({
+        closeToCompanion: false,
+        windowCloseBehavior: 'keep_daemon',
+      });
+      interceptMainWindowClose(event, main as unknown as BrowserWindow, false);
+      expect(main.hide).toHaveBeenCalledOnce();
+      expect(companion.isVisible()).toBe(false);
+      interceptMainWindowClose(event, main as unknown as BrowserWindow, true);
+      mocks.getSettings.mockReturnValue({
+        closeToCompanion: false,
+        windowCloseBehavior: 'quit_with_window',
+      });
+      interceptMainWindowClose(event, main as unknown as BrowserWindow, false);
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+      expect(main.hide).toHaveBeenCalledOnce();
+    }
+  );
+
   it.each([true, false])(
     'preserves native minimize and reveals the companion when enabled=%s',
     async (enabled) => {
@@ -970,6 +993,12 @@ describe('main-window close to companion', () => {
       expect(main.hide).not.toHaveBeenCalled();
       expect(main.webContents.send).not.toHaveBeenCalled();
       expect(companion.isVisible()).toBe(enabled);
+      // macOS may deliver a pending show from the previous transition after minimize.
+      main.emit('show');
+      expect(companion.isVisible()).toBe(enabled);
+      main.isMinimized = () => false;
+      main.emit('restore');
+      expect(companion.isVisible()).toBe(false);
     }
   );
 
@@ -1126,6 +1155,17 @@ describe('main-window close to companion', () => {
         )
       );
       mocks.getMainWindow.mockReturnValue(main);
+      const { bootstrapElectronApp } = await import('../../electron/app/lifecycle');
+      bootstrapElectronApp();
+      const onCreated = mocks.appOn.mock.calls.find(
+        ([name]) => name === 'browser-window-created'
+      )![1];
+      onCreated({}, main);
+      main.show.mockImplementation(() => {
+        main.isVisible = () => true;
+        main.isMinimized = () => false;
+        main.emit('show');
+      });
       // Mirror the real restore helper, which shows and focuses an existing window.
       mocks.restorePrimaryWindow.mockImplementation(() => {
         main.show();

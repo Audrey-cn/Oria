@@ -98,7 +98,7 @@ async function requireHandoffDialog(page: Page): Promise<Locator> {
 }
 
 async function openArchivedSettings(page: Page): Promise<Locator> {
-  await page.locator('.shell-dock-user-button').click();
+  await page.locator('.shell-dock-user-button:visible').click();
   await page.locator('[data-settings-nav-item="archived-chats"]').click();
   const overlay = page.locator('[data-settings-shell]');
   await expect(overlay).toBeVisible();

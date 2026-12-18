@@ -25,7 +25,7 @@ async function verifyWorkspaceSettings(
   }
 ) {
   await completeOriaCoreFirstRun(page);
-  await page.locator('.shell-dock-user-button').click();
+  await page.locator('.shell-dock-user-button:visible').click();
   const settings = page.locator('[data-settings-shell]');
   await settings.locator('[data-settings-nav-item="projects-workspaces"]').click();
   await settings.locator('[data-settings-tab="ssh"]').click();

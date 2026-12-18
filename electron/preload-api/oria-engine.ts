@@ -214,6 +214,38 @@ function subscribe<T>(ipcRenderer: IpcRenderer, channel: string, listener: (valu
   return () => ipcRenderer.removeListener(channel, wrapped);
 }
 
+// Keep one IPC listener per channel and renderer while both shell surfaces are mounted.
+function sharedSubscription<T>(ipcRenderer: IpcRenderer, channel: OnChannelName) {
+  const listeners = new Set<(value: T) => void>();
+  let detach: (() => void) | undefined;
+  return (listener: (value: T) => void) => {
+    // Each registration has its own unsubscribe, even for the same callback.
+    const receive = (value: T) => listener(value);
+    listeners.add(receive);
+    detach ??= subscribe<T | T[]>(ipcRenderer, channel, (payload) => {
+      // Deliver each gateway frame to all current listeners before advancing the batch.
+      for (const value of Array.isArray(payload) ? payload : [payload]) {
+        for (const deliver of [...listeners]) {
+          try {
+            deliver(value);
+          } catch (error) {
+            queueMicrotask(() => {
+              throw error;
+            });
+          }
+        }
+      }
+    });
+    return () => {
+      listeners.delete(receive);
+      if (!listeners.size) {
+        detach?.();
+        detach = undefined;
+      }
+    };
+  };
+}
+
 function exactKeys(value: Record<string, unknown>, keys: string[]): boolean {
   const actual = Object.keys(value).sort();
   return actual.length === keys.length && actual.every((key, index) => key === keys[index]);
@@ -1305,9 +1337,8 @@ function unwrapRecovery<T>(value: T) {
 }
 
 export function createOriaCoreRuntimeApi(ipcRenderer: IpcRenderer): OriaCoreRendererApi {
-  // Deliver each gateway frame to all current listeners before advancing the batch.
-  const eventListeners = new Set<(event: OriaCoreHostEvent) => void>();
-  let detachEvents: (() => void) | undefined;
+  const onEvent = sharedSubscription<OriaCoreHostEvent>(ipcRenderer, 'oria-engine:event');
+  const onStatus = sharedSubscription<OriaCoreRuntimeStatus>(ipcRenderer, 'oria-engine:status');
   const getAdvancedModelSettings: OriaCoreRendererApi['getAdvancedModelSettings'] = (input) =>
     ipcRenderer.invoke(
       ch('oria-engine:list-advanced-model-settings') satisfies InvokeChannelName,
@@ -2181,40 +2212,9 @@ export function createOriaCoreRuntimeApi(ipcRenderer: IpcRenderer): OriaCoreRend
       ipcRenderer.invoke(ch('oria-engine:save-advanced-config') satisfies InvokeChannelName, input),
     getStarmapGraph: (input) =>
       ipcRenderer.invoke(ch('oria-engine:get-starmap-graph') satisfies InvokeChannelName, input),
-    onEvent(listener) {
-      // Each registration has its own unsubscribe, even for the same callback.
-      const receive = (event: OriaCoreHostEvent) => listener(event);
-      eventListeners.add(receive);
-      detachEvents ??= subscribe<OriaCoreHostEvent | OriaCoreHostEvent[]>(
-        ipcRenderer,
-        'oria-engine:event' satisfies OnChannelName,
-        (payload) => {
-          for (const event of Array.isArray(payload) ? payload : [payload]) {
-            for (const deliver of [...eventListeners]) {
-              try {
-                deliver(event);
-              } catch (error) {
-                // Surface renderer exceptions without aborting later frames in this IPC send.
-                queueMicrotask(() => {
-                  throw error;
-                });
-              }
-            }
-          }
-        }
-      );
-      return () => {
-        eventListeners.delete(receive);
-        if (!eventListeners.size) {
-          detachEvents?.();
-          detachEvents = undefined;
-        }
-      };
-    },
-    onStatus: (listener) =>
-      subscribe(ipcRenderer, 'oria-engine:status' satisfies OnChannelName, listener),
-    onStatusChanged: (listener) =>
-      subscribe(ipcRenderer, 'oria-engine:status' satisfies OnChannelName, listener),
+    onEvent,
+    onStatus,
+    onStatusChanged: onStatus,
     onProfilesChanged: (listener) =>
       subscribe(ipcRenderer, 'oria-engine:profiles-changed' satisfies OnChannelName, listener),
   };

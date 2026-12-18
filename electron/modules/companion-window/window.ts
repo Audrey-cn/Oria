@@ -504,6 +504,7 @@ async function showCompanion(display: Display, screenLookup = false): Promise<vo
 }
 
 export function showCompanionFromMainWindowClose(main = getMainWindow()): Promise<void> {
+  if (transition?.kind === 'home') cancelCompanionTransitions();
   return showCompanion(main ? screen.getDisplayMatching(main.getBounds()) : cursorDisplay());
 }
 
@@ -755,6 +756,12 @@ export function cancelCompanionTransitions(): void {
   current?.controller.abort();
 }
 
+export function onMainWindowVisible(): void {
+  // Home Dive reveals the live window before its final paint and dissolve.
+  // Its own show/restore events must not abort that handoff.
+  if (transition?.kind !== 'home') hideCompanionWindow();
+}
+
 export function hideCompanionWindow(): void {
   cancelCompanionTransitions();
   wantsCompanionVisible = false;
@@ -769,7 +776,16 @@ export function interceptMainWindowClose(
   quitRequested: boolean
 ): void {
   const settings = sessionStore.getSettings();
-  if (quitRequested || settings?.closeToCompanion !== true) return;
+  if (quitRequested) return;
+  if (settings?.closeToCompanion !== true) {
+    // Keep the workbench alive for Dock activation even without the floating orb.
+    if (process.platform === 'darwin' && settings?.windowCloseBehavior === 'keep_daemon') {
+      event.preventDefault();
+      hideCompanionWindow();
+      main.hide();
+    }
+    return;
+  }
   event.preventDefault();
   if (transition?.kind === 'collapse') return;
   cancelCompanionTransitions();

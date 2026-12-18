@@ -2404,8 +2404,6 @@ html[data-privacy-mask="true"] :is(input[type="password"], input[type="email"], 
   transition: filter 150ms ease;
 }
 
-html[data-privacy-mask="true"] span[data-sensitive] { display: inline-block; max-width: 100%; }
-
 @keyframes oria-thread-switch-fade {
   from { opacity: 0.92; }
   to { opacity: 1; }

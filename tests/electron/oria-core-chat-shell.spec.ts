@@ -5,35 +5,13 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { getRendererWindow, launchInitializedApp } from './electron-launch';
+import { getRendererWindow, launchInitializedApp, setElectronViewport } from './electron-launch';
 
 const VIEWPORTS = [
   { width: 640, height: 480 },
   { width: 900, height: 700 },
   { width: 1440, height: 900 },
 ] as const;
-
-// Pin the Electron content size so the CSS viewport matches the requested
-// dimensions regardless of the macOS display scale (see the same pattern in
-// tests/electron/codex-summary-panel-alignment.spec.ts).
-async function setElectronViewport(
-  app: ElectronApplication,
-  page: Page,
-  width: number,
-  height: number
-) {
-  await app.evaluate(
-    ({ BrowserWindow }, requested) => {
-      const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-      if (!window) throw new Error('Renderer window is unavailable');
-      window.setMinimumSize(0, 0);
-      window.setContentSize(requested.width, requested.height, false);
-      window.webContents.setZoomFactor(1);
-    },
-    { width, height }
-  );
-  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
-}
 
 async function expectInsideViewport(page: Page, locator: Locator, label: string) {
   await expect(locator, `${label} should be visible`).toBeVisible();
@@ -188,7 +166,7 @@ async function expectBoundedProductFrame(page: Page) {
   const main = page.locator('[data-shell-sidebar-row] > main');
   const composer = page.locator('[data-composer-shell]');
   const textarea = page.locator('[data-composer-input]');
-  const account = page.locator('.shell-dock-user-button');
+  const account = page.locator('.shell-dock-user-button:visible');
   const title = page.locator('[data-shell-header-title]');
   const transcriptScroller = page.locator('[data-message-scroll]');
 
@@ -1574,7 +1552,7 @@ test('connects the Hermes desktop surface through real Electron UI', async ({}, 
       );
       await expectInsideViewport(
         page,
-        page.locator('.shell-dock-user-button'),
+        page.locator('.shell-dock-user-button:visible'),
         'closed-state Account footer'
       );
       if (viewport.width === 640) {
@@ -2507,7 +2485,7 @@ test('runs the bounded Hermes product shell and native task lifecycle', async ({
     await main.locator('[data-shell-toggle-sidebar]').click();
     await expect(sidebarRow).toHaveAttribute('data-shell-sidebar-open', 'true');
     await waitForSurfaceTransition(sidebarRow);
-    const account = page.locator('.shell-dock-user-button');
+    const account = page.locator('.shell-dock-user-button:visible');
     await expectInsideViewport(page, account, 'Account button before opening Settings');
     await account.click();
     await expect(page.getByRole('menuitem', { name: /^(帮助与关于|Help & About)$/ })).toHaveCount(

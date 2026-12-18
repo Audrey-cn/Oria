@@ -1,6 +1,32 @@
+# Oria Beta 1.0 (1.0.0-beta.12)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.12) · 1.0.0-beta.12
+
+## 本次更新
+
+- **隐私遮罩**。切换遮罩时，侧栏头像保持原位，隐藏的账户名称不会挤占空间。
+- **macOS 窗口恢复**。关闭桌面伴侣并选择后台运行时，关闭窗口后可从 Dock 回到原工作台，保留未发送的草稿。
+- **桌面伴侣**。修复从伴侣返回工作台时动画提前中断的问题。工作台与伙伴页共用运行状态监听，避免重复注册。
+
+## What's new in 1.0.0-beta.12
+
+- **Privacy mask**. Turning the mask on or off keeps the sidebar avatar in place and the account name hidden.
+- **Window restore on macOS**. With the desktop companion off and background operation enabled, closing the window and reopening it from the Dock preserves the workbench and unsent drafts.
+- **Desktop companion**. Fixed an interrupted animation when returning to the workbench. The workbench and Bots now share one runtime status subscription.
+
+## 安装 · Installation
+
+安装前请核对 [SHA-256 校验值](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.12/SHA256SUMS.txt)。macOS 版使用临时签名，未经 Apple 公证。Windows 安装程序未签名。请保持系统安全防护开启。
+
+Verify the [SHA-256 checksums](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.12/SHA256SUMS.txt) before installing. The macOS builds are ad hoc signed and have not been notarized by Apple. The Windows installer is unsigned. Keep system protections enabled.
+
+[完整变更 · Full changelog](https://github.com/Audrey-cn/Oria/compare/v1.0.0-beta.11...v1.0.0-beta.12)
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.11)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.11) · 1.0.0-beta.11
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.11) · 1.0.0-beta.11
 
 ## 本次更新
 

@@ -3,29 +3,10 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { launchInitializedApp } from './electron-launch';
+import { launchInitializedApp, setElectronViewport } from './electron-launch';
 
 async function expectOriaCoreShell(page: Page): Promise<void> {
   await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible({ timeout: 60000 });
-}
-
-async function setElectronViewport(
-  app: ElectronApplication,
-  page: Page,
-  width: number,
-  height: number
-) {
-  await app.evaluate(
-    ({ BrowserWindow }, requested) => {
-      const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-      if (!window) throw new Error('Renderer window is unavailable');
-      window.setMinimumSize(0, 0);
-      window.setContentSize(requested.width, requested.height, false);
-      window.webContents.setZoomFactor(1);
-    },
-    { width, height }
-  );
-  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
 }
 
 async function seedProjectSession(page: Page, projectPath: string, title: string): Promise<void> {

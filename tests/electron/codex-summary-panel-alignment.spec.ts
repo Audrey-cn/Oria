@@ -1,35 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ElectronApplication } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { launchInitializedApp } from './electron-launch';
+import { launchInitializedApp, setElectronViewport } from './electron-launch';
 
 async function createFixtureRepository(userDataDir: string) {
   const root = await mkdtemp(join(userDataDir, 'overview-project-'));
   execFileSync('git', ['init', '--quiet', root]);
   return root;
-}
-
-async function setElectronViewport(
-  app: ElectronApplication,
-  page: Page,
-  width: number,
-  height: number
-) {
-  await app.evaluate(
-    ({ BrowserWindow }, requested) => {
-      const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-      if (!window) throw new Error('Renderer window is unavailable');
-      window.setMinimumSize(0, 0);
-      window.setContentSize(requested.width, requested.height, false);
-      window.webContents.setZoomFactor(1);
-    },
-    { width, height }
-  );
-  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
 }
 
 async function createFixtureSession(page: Page, cwd: string, title: string): Promise<string> {
@@ -158,7 +138,7 @@ test('usage is available through model settings with daily and model totals', as
         };
       });
     });
-    await page.locator('.shell-dock-user-button').click();
+    await page.locator('.shell-dock-user-button:visible').click();
     await page.locator('[data-settings-nav-item="models"]').click();
     await page.locator('[data-settings-tab="usage"]').click();
     const dashboard = page.locator('[data-usage-dashboard]');

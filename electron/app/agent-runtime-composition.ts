@@ -79,6 +79,7 @@ import {
   usesStandardOriaCoreGateway,
   readOriaCoreRuntimeManifest,
   resolveOriaCoreRuntimePaths,
+  resolveOriaCoreRuntimeTarget,
   type GatedOriaCoreRuntimeService,
   type OriaCoreOpsRunnerPort,
   type OriaCoreProcessFactory,
@@ -332,6 +333,11 @@ export async function createOriaCoreRuntimeComposition(input: {
     platform,
     arch,
   });
+  // Reject a mixed installation before migrating or starting the selected instance.
+  const manifest = await readOriaCoreRuntimeManifest(
+    paths.manifestPath,
+    input.isPackaged ? resolveOriaCoreRuntimeTarget(platform, arch) : undefined
+  );
   await adoptCoreInstanceLayout(
     input.userDataPath,
     { paths, environment: env },
@@ -344,7 +350,6 @@ export async function createOriaCoreRuntimeComposition(input: {
       environment: env,
     })
   );
-  const manifest = await readOriaCoreRuntimeManifest(paths.manifestPath);
   const identity = {
     version: manifest.oriaCore.version,
     commit: manifest.oriaCore.commit,

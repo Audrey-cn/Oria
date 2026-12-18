@@ -50,7 +50,7 @@ export default defineConfig({
       // Bind the desktop build to the same manifest bytes verified by afterPack.
       __ORIA_ENGINE_MANIFEST_SHA256__: JSON.stringify(
         createHash('sha256')
-          .update(readFileSync(new URL('./runtime/engine-manifest.json', import.meta.url)))
+          .update(readFileSync(resolve(import.meta.dirname, 'runtime/engine-manifest.json')))
           .digest('hex')
       ),
     },

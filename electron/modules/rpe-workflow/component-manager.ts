@@ -32,6 +32,9 @@ import {
 } from './component-catalog';
 import { prepareRpeComponent, snapshotRpeDatabase } from './component-sandbox';
 
+// The previous Oria bundle was built locally and has no signed cache entry.
+const bundled232 = '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f332a52';
+
 const preferences = z.strictObject({
   channel,
   pinned: z.boolean(),
@@ -41,6 +44,7 @@ const preferences = z.strictObject({
   dismissed: sha.nullable(),
   attemptedAt: z.number().int().nonnegative().default(0),
   recoveryHold: z.boolean().default(false),
+  legacyOperations: z.array(z.string().regex(/^[0-9a-f]{32}$/)).optional(),
   checkedAt: z.number().int().nonnegative().nullable(),
   upstream: version.nullable(),
   catalog: envelope.nullable(),
@@ -142,6 +146,7 @@ export class RpeComponentManager {
   }
   private save(patch: Partial<Preferences>) {
     const next = preferences.parse({ ...this.prefs, ...patch });
+    if (Buffer.byteLength(JSON.stringify(next)) > 512 * 1024) throw new ComponentFailure('failed');
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     atomicWrite(this.prefsFile, next);
     this.prefs = next;
@@ -178,11 +183,29 @@ export class RpeComponentManager {
     });
     return { python, directory };
   }
+  private adoptBundle() {
+    const recoveryHold = existsSync(this.opts.dbPath);
+    this.save({
+      active: BUNDLED.sha256,
+      previous: null,
+      recoveryHold,
+      // Opt in only for a bundle upgrade, never for an untrusted cache fallback.
+      legacyOperations: recoveryHold && !this.prefs.recoveryHold ? [] : undefined,
+    });
+  }
   private async initialize() {
-    if (!existsSync(this.prefsFile)) return;
     try {
+      if (!existsSync(this.prefsFile)) {
+        // Record the build before first use. A pre-existing ledger has unknown provenance.
+        this.adoptBundle();
+        return;
+      }
       this.prefs = preferences.parse(readFile(this.prefsFile, 512 * 1024));
       if (this.prefs.catalog) this.loadCatalog(this.prefs.catalog);
+      if (this.prefs.active === bundled232) {
+        this.adoptBundle();
+        return;
+      }
       if (this.prefs.previous) {
         try {
           this.previous =
@@ -227,6 +250,7 @@ export class RpeComponentManager {
           active: this.active.sha256,
           previous: null,
           catalog,
+          legacyOperations: undefined,
           recoveryHold: existsSync(this.opts.dbPath),
         });
       } catch {
@@ -251,13 +275,24 @@ export class RpeComponentManager {
   private async verifyRecovery() {
     const backupPath = path.join(this.root, 'recovery-' + randomUUID() + '.sqlite');
     try {
+      let pending: string[] | undefined;
       const result = await (this.opts.snapshot ?? snapshotRpeDatabase)({
         basePython: this.opts.basePython,
         dbPath: this.opts.dbPath,
         backupPath,
+        onPending: this.prefs.legacyOperations
+          ? (ids) => {
+              pending = ids;
+            }
+          : undefined,
       });
-      if (result !== 'busy') {
-        this.save({ recoveryHold: false });
+      if (result !== 'busy' || pending) {
+        // On a later cancellation, never classify proposals from the new build as old.
+        const remaining = new Set(pending);
+        const legacy = this.prefs.recoveryHold
+          ? pending
+          : this.prefs.legacyOperations?.filter((id) => remaining.has(id));
+        this.save({ recoveryHold: false, legacyOperations: legacy?.length ? legacy : undefined });
         this.emit(this.phase, this.percent);
       }
     } catch {
@@ -266,21 +301,34 @@ export class RpeComponentManager {
       await rm(backupPath, { force: true }).catch(() => {});
     }
   }
-  async use<T>(work: () => Promise<T>, command = 'mcp') {
+  private recheck() {
+    this.verifyingRecovery ??= this.verifyRecovery().finally(() => {
+      this.verifyingRecovery = undefined;
+    });
+    return this.verifyingRecovery;
+  }
+  async use<T>(work: () => Promise<T>, command = 'mcp', operationId?: string) {
     const end = retainRpeRuntime();
     try {
       await this.ready;
       if (this.prefs.recoveryHold && !['show', 'reconcile', 'cancel'].includes(command)) {
-        this.verifyingRecovery ??= this.verifyRecovery().finally(() => {
-          this.verifyingRecovery = undefined;
-        });
-        await this.verifyingRecovery;
+        await this.recheck();
         if (this.prefs.recoveryHold && command !== 'capabilities')
           throw new ComponentFailure('review-required');
       }
+      const legacy = this.prefs.legacyOperations;
+      if (
+        legacy?.length &&
+        ['confirm', 'execute', 'handoff'].includes(command) &&
+        (!operationId || legacy.includes(operationId))
+      )
+        throw new ComponentFailure('review-required');
       const result = await work();
-      if (this.prefs.recoveryHold && (command === 'cancel' || command === 'reconcile'))
-        await this.verifyRecovery();
+      if (
+        (this.prefs.recoveryHold || (operationId && legacy?.includes(operationId))) &&
+        (command === 'cancel' || command === 'reconcile')
+      )
+        await this.recheck();
       return result;
     } finally {
       end();
@@ -432,6 +480,7 @@ export class RpeComponentManager {
       this.save({
         active: build.sha256,
         recoveryHold: false,
+        legacyOperations: undefined,
         previous: this.active.sha256,
         dismissed: null,
         ...(imported ? { catalog: signed } : {}),

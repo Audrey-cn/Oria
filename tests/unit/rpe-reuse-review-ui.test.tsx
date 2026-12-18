@@ -91,9 +91,14 @@ function Reviews() {
 }
 
 it('keeps failed proposal reads private and retries only the list', async () => {
-  const listReviews = vi.fn().mockRejectedValueOnce(
-    new Error("Error invoking remote method 'rpe-workflow:list-reviews': SQLITE_BUSY /private/a.db")
-  ).mockResolvedValueOnce([]);
+  const listReviews = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'rpe-workflow:list-reviews': SQLITE_BUSY /private/a.db"
+      )
+    )
+    .mockResolvedValueOnce([]);
   const executeOperation = vi.fn();
   vi.stubGlobal('electronAPI', { rpeWorkflow: { listReviews, executeOperation } });
   render(<Reviews />);
@@ -119,6 +124,28 @@ const delivered: RpeProposalReview = {
   errors: [],
   canWithdrawRule: true,
 };
+
+it('can cancel a confirmed workflow without running it after an engine upgrade', async () => {
+  const cancelTask = vi.fn(async () => ({ status: 'cancelled' }));
+  const executeOperation = vi.fn();
+  const listReviews = vi
+    .fn()
+    .mockResolvedValueOnce([
+      { ...delivered, status: 'approved', state: 'confirmed', generation: 3, runId: null },
+    ])
+    .mockResolvedValue([]);
+  vi.stubGlobal('electronAPI', { rpeWorkflow: { listReviews, cancelTask, executeOperation } });
+  render(<Reviews />);
+  fireEvent.click(await screen.findByRole('button', { name: '取消工作流' }));
+  await waitFor(() =>
+    expect(cancelTask).toHaveBeenCalledExactlyOnceWith({
+      operationId: 'operation',
+      expectedGeneration: 3,
+      reason: undefined,
+    })
+  );
+  expect(executeOperation).not.toHaveBeenCalled();
+});
 
 it('limits withdrawal to saved rules with a successful run, regardless of the title', async () => {
   const items = [

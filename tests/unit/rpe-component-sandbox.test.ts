@@ -9,18 +9,75 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  checkProbeDelivery,
   prepareRpeComponent,
   verifyProbeDelivery,
   snapshotRpeDatabase,
 } from '../../electron/modules/rpe-workflow/component-sandbox';
 import { RPE_PYTHON_FLAGS, rpePythonEnvironment } from '../../electron/modules/rpe-workflow/runner';
 
+describe('component delivery checks', () => {
+  const expected = 'private-output';
+  const good = { status: 'succeeded', artifact: { path: expected, published: true } };
+
+  it('requires success, publication and an exact match for the output path', () => {
+    expect(() => checkProbeDelivery(good, expected)).not.toThrow();
+    expect(() => checkProbeDelivery({ ...good, status: 'failed' }, expected)).toThrow(
+      'delivery status=failed published=true pathMatches=true'
+    );
+    expect(() => checkProbeDelivery({ ...good, artifact: { path: expected } }, expected)).toThrow(
+      'delivery status=succeeded published=false pathMatches=true'
+    );
+    const other = { ...good, artifact: { path: 'private-other', published: true } };
+    expect(() => checkProbeDelivery(other, expected)).toThrow(
+      'delivery status=succeeded published=true pathMatches=false'
+    );
+  });
+
+  it('reports the Windows execution failure without the raw Host message', () => {
+    const error = { code: 'execution_failed', type: 'OSError', message: 'private-output' };
+    const result = { status: 'failed', run: { stage: 'execute', error } };
+    expect(() => checkProbeDelivery(result, expected)).toThrow(
+      new Error(
+        'RPE component check failed (delivery status=failed published=false pathMatches=false stage=execute code=execution_failed type=OSError).'
+      )
+    );
+  });
+
+  it('uses the execution error when there is no run receipt', () => {
+    const error = { code: 'harness_timeout', type: 'RuntimeError', message: 'private-output' };
+    const result = { status: 'failed', execution_result: { error } };
+    expect(() => checkProbeDelivery(result, expected)).toThrow(
+      new Error(
+        'RPE component check failed (delivery status=failed published=false pathMatches=false stage=unknown code=harness_timeout type=RuntimeError).'
+      )
+    );
+  });
+
+  it('keeps untrusted values and paths out of the entire diagnostic', () => {
+    const result = {
+      status: 'untrusted',
+      artifact: { path: 'private-other', published: true },
+      run: {
+        stage: 'execute\nprivate-output',
+        error: { code: 'private-code', type: 'private-type', message: 'private-message' },
+      },
+    };
+    expect(() => checkProbeDelivery(result, expected)).toThrow(
+      new Error(
+        'RPE component check failed (delivery status=unknown published=true pathMatches=false stage=unknown code=unknown type=unknown).'
+      )
+    );
+  });
+});
+
 const provided = process.env.ORIA_VERIFY_RPE_PYTHON;
 const binary = process.platform === 'win32' ? 'oria-engine.exe' : 'bin/oria-engine';
 const bundled =
   provided ?? resolve('runtime/python', process.platform + '-' + process.arch, 'python', binary);
 const wheels = resolve('runtime/rpe-wheels');
-const version = '2.3.2';
+const version = BUNDLED.version;
+const fixtureVersion = version.replace(/\d+$/, (n) => String(Number(n) + 1));
 const wheelPath = join(wheels, 'rpe_harness-' + version + '-py3-none-any.whl');
 const wheel = readFileSync(wheelPath);
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -49,8 +106,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 record, = (n for n in files if n.endswith('/RECORD'))
 del files[record]
 if change == 'fixture':
-    files = {n.replace('2.3.2.dist-info/', '2.3.3.dist-info/'): (d.replace(b'2.3.2',b'2.3.3') if n.endswith(('__init__.py','METADATA')) else d) for n,d in files.items()}
-    record = record.replace('2.3.2.dist-info/', '2.3.3.dist-info/')
+    old, new = sys.argv[3:]
+    files = {n.replace(old+'.dist-info/', new+'.dist-info/'): (d.replace(old.encode(),new.encode()) if n.endswith(('__init__.py','METADATA')) else d) for n,d in files.items()}
+    record = record.replace(old+'.dist-info/', new+'.dist-info/')
 elif change == 'approval':
     name = 'rpe_harness/host_api.py'
     files[name] = files[name].replace(b"'automatic_confirmation': False", b"'automatic_confirmation': True")
@@ -77,7 +135,7 @@ with zipfile.ZipFile(b, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
     archive.writestr(record, rows.getvalue())
 sys.stdout.buffer.write(b.getvalue())
 `,
-    [wheelPath, change]
+    [wheelPath, change, version, fixtureVersion]
   );
 }
 
@@ -94,7 +152,7 @@ it('rejects an untrusted location or changed bytes before provisioning', async (
   await expect(prepareRpeComponent({ ...input, basePython: 'python' })).rejects.toThrow();
   await expect(prepareRpeComponent({ ...input, directory: 'relative' })).rejects.toThrow();
   await expect(prepareRpeComponent({ ...input, sha256: '0'.repeat(64) })).rejects.toThrow();
-  await expect(prepareRpeComponent({ ...input, version: '../2.3.2' })).rejects.toThrow();
+  await expect(prepareRpeComponent({ ...input, version: '../' + version })).rejects.toThrow();
   expect(existsSync(directory)).toBe(false);
 });
 
@@ -198,7 +256,7 @@ for line in (wheels / 'requirements.txt').read_text().splitlines():
   it('rejects a version mismatch even when the original package is importable', async () => {
     const directory = join(root, 'mismatch');
     await expect(
-      prepareRpeComponent({ basePython, directory, wheel, version: '2.3.3', sha256 })
+      prepareRpeComponent({ basePython, directory, wheel, version: fixtureVersion, sha256 })
     ).rejects.toThrow();
     expect(existsSync(directory)).toBe(false);
   });
@@ -220,6 +278,14 @@ for line in (wheels / 'requirements.txt').read_text().splitlines():
     const dbPath = join(root, 'pending.sqlite');
     const backupPath = join(root, 'pending-backup.sqlite');
     const snapshot = () => snapshotRpeDatabase({ basePython, dbPath, backupPath });
+    const isolated: string[] = [];
+    const upgrade = () =>
+      snapshotRpeDatabase({
+        basePython,
+        dbPath,
+        backupPath,
+        onPending: (ids) => isolated.push(...ids),
+      });
     const helper = String.raw`
 import pathlib,sqlite3,sys
 from rpe_harness.host_api import HostAPI,TrustedHostAction
@@ -262,6 +328,8 @@ db.commit()
       [dbPath]
     );
     expect(await snapshot()).toBe('busy');
+    expect(await upgrade()).toBe('busy');
+    expect(isolated).toEqual([]);
     python(
       helper +
         String.raw`
@@ -274,6 +342,8 @@ db.commit()
       [dbPath]
     );
     expect(await snapshot()).toBe('busy');
+    expect(await upgrade()).toBe('busy');
+    expect(isolated).toEqual([]);
     expect(existsSync(backupPath)).toBe(false);
   });
 
@@ -361,11 +431,178 @@ with sqlite3.connect(sys.argv[1]) as db:
     ).toBe('interrupted');
     await expect(snapshot()).rejects.toThrow();
   });
+  // A real previous Oria wheel is needed here. Its same-number upstream tag predates
+  // Oria's approval digest changes. Exercise only JSON on the affected Windows build.
+  const previousPython = process.env.ORIA_RPE_PREVIOUS_PYTHON;
+  if (previousPython) {
+    const host = String.raw`
+import json, pathlib, sqlite3, sys
+from rpe_harness.host_api import HostAPI, TrustedHostAction
+p = pathlib.Path(sys.argv[1])
+api = HostAPI(p)
+owner = 'oria-component-probe'
+`;
+    const seedTask = (db: string, label: string) =>
+      python(
+        host +
+          String.raw`
+from importlib.metadata import version
+assert version('rpe-harness') == sys.argv[3]
+label = sys.argv[2]
+src, dst = label + '.json', label + '-out.json'
+(p.parent / src).write_text('{"one":1}')
+task = 'Normalize JSON'
+draft = {'capability':'json.normalize','constraints':[],'unresolved':[],
+    'execution':{'input_path':src,'output_path':dst,'style':'pretty'},
+    'requirements':[{'text':task,'quote':task,'fields':['/capability','/constraints',
+        '/execution/input_path','/execution/output_path','/execution/style']}]}
+op = api.start_task({'task':task,'draft':draft}, {'owner':owner,'session_id':'probe','workspace':str(p.parent)})
+oid, digest = op['operation_id'], op['digest']
+assert op['status'] == 'awaiting_confirmation'
+if label == 'bot':
+    child = api.handoff_task(oid, owner, {'owner':'desktop','session_id':'target','workspace':str(p.parent)})
+    assert child['status'] == 'awaiting_confirmation'
+    owner, oid, digest = 'desktop', child['operation_id'], child['digest']
+if label not in ('pending', 'fresh'):
+    result = api.confirm_task(oid, digest, TrustedHostAction(owner, oid, 1, digest))
+    assert result['status'] == 'confirmed'
+    if label != 'confirmed':
+        receipt = api.execute_task(oid, owner, confirmation_id=result['confirmation_id'])
+        assert receipt['status'] == 'succeeded' and receipt['artifact']['published']
+        assert json.loads((p.parent / dst).read_text()) == {'one':1}
+print(op['operation_id'])
+`,
+        [db, label, label === 'fresh' ? version : '2.3.2'],
+        label === 'fresh' ? basePython : previousPython
+      )
+        .toString()
+        .trim();
+
+    it('preserves Host receipts across the previous Oria bundle, current bundle and rollback', async () => {
+      const home = await mkdtemp(join(root, 'previous-'));
+      const db = join(home, 'host.sqlite');
+      const read = (executable: string) =>
+        JSON.parse(
+          python(
+            host +
+              String.raw`
+with sqlite3.connect(p) as conn:
+    schema = conn.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name").fetchall()
+    rows = conn.execute('SELECT operation_id,proposal_id,confirmation_id,run_id FROM rpe_operations ORDER BY operation_id').fetchall()
+for oid, digest, approval, run in rows:
+    state = api.show_task(oid, owner)
+    assert state['status'] == 'succeeded' and state['digest'] == digest
+    assert state['confirmation_id'] == approval and state['run_id'] == run
+print(json.dumps([schema,rows]))
+`,
+            [db],
+            executable
+          ).toString()
+        ) as [unknown, string[][]];
+      seedTask(db, 'before');
+      const [schema, first] = read(previousPython);
+      expect(first).toHaveLength(1);
+      expect(read(basePython)).toEqual([schema, first]);
+      const folder = join(home, 'current');
+      await mkdir(folder);
+      await verifyProbeDelivery(basePython, folder, version, db);
+      const [updated, second] = read(basePython);
+      expect(updated).toEqual(schema);
+      expect(second).toHaveLength(3);
+      expect(second).toEqual(expect.arrayContaining(first));
+      expect(read(previousPython)).toEqual([schema, second]);
+      seedTask(db, 'after');
+      const [restored, third] = read(basePython);
+      expect(restored).toEqual(schema);
+      expect(third).toHaveLength(4);
+      expect(third).toEqual(expect.arrayContaining(second));
+      expect(
+        await snapshotRpeDatabase({
+          basePython,
+          dbPath: db,
+          backupPath: join(home, 'backup.sqlite'),
+        })
+      ).toBe('ready');
+    }, 120_000);
+
+    it('isolates old approvals and Bot sources without blocking new work after restart', async () => {
+      const home = await mkdtemp(join(root, 'approvals-'));
+      const dbPath = join(home, 'host.sqlite');
+      const ids = ['pending', 'confirmed', 'bot'].map((label) => seedTask(dbPath, label));
+      const start = () =>
+        new RpeComponentManager({
+          basePython,
+          dbPath,
+          development: false,
+          activate: () => {},
+          changed: () => {},
+          confirm: async () => false,
+          chooseFile: async () => null,
+        });
+      let manager = start();
+      const fresh = await manager.use(async () => seedTask(dbPath, 'fresh'), 'start');
+      manager = start();
+      for (const id of ids) {
+        for (const command of ['confirm', 'execute', 'handoff'])
+          await expect(manager.use(async () => 'unexpected', command, id)).rejects.toThrow(
+            'review-required'
+          );
+        await expect(manager.use(async () => 'visible', 'show', id)).resolves.toBe('visible');
+      }
+      await expect(manager.use(async () => 'mcp')).resolves.toBe('mcp');
+      expect(
+        await snapshotRpeDatabase({ basePython, dbPath, backupPath: join(home, 'switch.sqlite') })
+      ).toBe('busy');
+      const cancel = async (id: string) =>
+        manager.use(
+          async () =>
+            python(
+              host +
+                String.raw`
+oid = sys.argv[2]
+generation = api.show_task(oid, owner)['generation']
+assert api.cancel_task(oid, generation, owner=owner)['status'] == 'cancelled'
+`,
+              [dbPath, id]
+            ),
+          'cancel',
+          id
+        );
+      for (const [i, id] of ids.entries()) {
+        await cancel(id);
+        const prefs = JSON.parse(await readFile(join(home, 'components', 'settings.json'), 'utf8'));
+        expect((prefs.legacyOperations ?? []).sort()).toEqual(ids.slice(i + 1).sort());
+        await expect(manager.use(async () => 'allowed', 'confirm', fresh)).resolves.toBe('allowed');
+      }
+      await manager.use(
+        async () =>
+          python(
+            host +
+              String.raw`
+oid = sys.argv[2]
+op = api.show_task(oid, owner)
+action = TrustedHostAction(owner, oid, op['generation'], op['digest'])
+assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
+`,
+            [dbPath, fresh]
+          ),
+        'confirm',
+        fresh
+      );
+      await cancel(fresh);
+      await expect(manager.use(async () => 'ready', 'start')).resolves.toBe('ready');
+      expect(
+        await snapshotRpeDatabase({ basePython, dbPath, backupPath: join(home, 'settled.sqlite') })
+      ).toBe('ready');
+      for (const name of ['pending', 'confirmed'])
+        expect(existsSync(join(home, name + '-out.json'))).toBe(false);
+    }, 60_000);
+  }
   it('switches from bundled to candidate and back on one disposable ledger', async () => {
     // A local fixture only changes its version. CI supplies the actual upstream artifact instead.
     const supplied = process.env.ORIA_RPE_CANDIDATE;
     const bytes = supplied ? await readFile(supplied) : variant('fixture');
-    const nextVersion = supplied ? process.env.ORIA_RPE_VERSION! : '2.3.3';
+    const nextVersion = supplied ? process.env.ORIA_RPE_VERSION! : fixtureVersion;
     const sha256 = digest(bytes);
     const keys = generateKeyPairSync('ed25519');
     const home = await mkdtemp(join(root, 'switch-'));

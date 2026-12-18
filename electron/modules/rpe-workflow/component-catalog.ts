@@ -4,9 +4,9 @@ import type { RpeBuild, RpeChannel, RpeComponentState } from '../../shared/rpe-w
 import { COMPONENT_KEY } from './component-key';
 
 export const BUNDLED: RpeBuild = {
-  version: '2.3.2',
-  revision: 'e8dd019fb16c43fe750ee9ac23054a6cf5650bdc',
-  sha256: '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f332a52',
+  version: '2.4.2',
+  revision: '6c3683f08e698a6912b37dfc10c46f779bb9e788',
+  sha256: '6a91f201303220759fdac9509c5cd600b0148a13466a482c4dec29a3e9f799cb',
   track: 'bundled',
   notes: '',
 };

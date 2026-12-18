@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
@@ -20,11 +20,12 @@ import {
 } from '../../electron/modules/rpe-workflow/component-catalog';
 import { retainRpeRuntime } from '../../electron/modules/rpe-workflow/component-activity';
 
+const previousBundle = '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f332a52';
 const keys = generateKeyPairSync('ed25519');
 const publicKey = keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
 const wheel = Buffer.from('signed fixture wheel');
 const candidate: Release = {
-  version: '2.4.0',
+  version: '2.4.3',
   size: wheel.length,
   sha256: hash(wheel),
   revision: 'a'.repeat(40),
@@ -67,7 +68,7 @@ beforeEach(() => {
   download.mockImplementation(
     async (url: string, limit: number, progress?: (n: number) => void) => {
       if (url === CHANNEL_URL) return Buffer.from(JSON.stringify(index));
-      if (url === RELEASE_URL) return Buffer.from('{"tag_name":"v2.4.0"}');
+      if (url === RELEASE_URL) return Buffer.from('{"tag_name":"v2.4.3"}');
       expect(url).toBe(releaseURL(candidate));
       expect(limit).toBe(wheel.length);
       progress?.(76);
@@ -92,26 +93,35 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe('RPE component identity and update transaction', () => {
   it('pins the shipped wheel and validates the actual channel key', () => {
-    const artifact = readFileSync(
-      `runtime/rpe-wheels/rpe_harness-${BUNDLED.version}-py3-none-any.whl`
-    );
-    expect(hash(artifact)).toBe(BUNDLED.sha256);
+    const file = 'rpe_harness-' + BUNDLED.version + '-py3-none-any.whl';
+    expect(
+      readdirSync('runtime/rpe-wheels').filter((name) => name.startsWith('rpe_harness-'))
+    ).toEqual([file]);
+    expect(hash(readFileSync(join('runtime/rpe-wheels', file)))).toBe(BUNDLED.sha256);
+    expect(
+      readFileSync('runtime/rpe-wheels/requirements.txt', 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('rpe-harness=='))
+    ).toEqual(['rpe-harness==' + BUNDLED.version + ' --hash=sha256:' + BUNDLED.sha256]);
     const official = JSON.parse(readFileSync('runtime/rpe-wheels/channel.json', 'utf8'));
     expect(readCatalog(official).schema).toBe(1);
     expect(() => readCatalog(signed())).toThrow();
   });
-  it('never equates a release number with a build or trusts an unsigned discovery', async () => {
-    index = signed([{ ...candidate, version: '2.3.2' }]);
-    expect(await check()).toMatchObject({
-      upstream: '2.4.0',
-      current: BUNDLED,
-      available: [],
-      notice: false,
-    });
-    expect((await install()).problem).toBe('incompatible');
-    expect(download).toHaveBeenCalledTimes(2);
-    expect(activate).not.toHaveBeenCalled();
-  });
+  it.each([BUNDLED.version, '2.3.2'])(
+    'rejects a same or older build %s and ignores unsigned discovery',
+    async (version) => {
+      index = signed([{ ...candidate, version }]);
+      expect(await check()).toMatchObject({
+        upstream: '2.4.3',
+        current: BUNDLED,
+        available: [],
+        notice: false,
+      });
+      expect((await install()).problem).toBe('incompatible');
+      expect(download).toHaveBeenCalledTimes(2);
+      expect(activate).not.toHaveBeenCalled();
+    }
+  );
   it('sorts numerically, isolates experimental channels and rejects mismatched base builds', async () => {
     const variant = (version: string, track: Release['track'], base = BUNDLED.sha256) => ({
       ...candidate,
@@ -127,7 +137,7 @@ describe('RPE component identity and update transaction', () => {
       variant('2.11.0', 'upstream'),
       variant('9.1.0', 'verified', '0'.repeat(64)),
     ]);
-    expect((await check()).available.map((x) => x.version)).toEqual(['2.10.0', '2.4.0']);
+    expect((await check()).available.map((x) => x.version)).toEqual(['2.10.0', '2.4.3']);
     expect(
       (await manager.dispatch({ type: 'channel', channel: 'upstream' })).available[0].version
     ).toBe('2.11.0');
@@ -174,7 +184,7 @@ describe('RPE component identity and update transaction', () => {
     await check();
     download.mockRejectedValue(new ComponentFailure('offline'));
     expect(await check()).toMatchObject({
-      available: [{ version: '2.4.0' }],
+      available: [{ version: '2.4.3' }],
       current: BUNDLED,
       problem: 'offline',
     });
@@ -184,7 +194,7 @@ describe('RPE component identity and update transaction', () => {
     await check();
     const result = await install();
     expect(result).toMatchObject({
-      current: { version: '2.4.0' },
+      current: { version: '2.4.3' },
       previous: BUNDLED,
       notice: false,
       phase: 'idle',
@@ -200,7 +210,7 @@ describe('RPE component identity and update transaction', () => {
     await manager.dispatch({ type: 'restore' });
     expect((await state()).current).toEqual(BUNDLED);
     expect(activate).toHaveBeenLastCalledWith('/bundled/python');
-    expect((await manager.dispatch({ type: 'rollback' })).current.version).toBe('2.4.0');
+    expect((await manager.dispatch({ type: 'rollback' })).current.version).toBe('2.4.3');
     expect(prepare).toHaveBeenCalledTimes(3);
     expect(download).toHaveBeenCalledTimes(3);
   });
@@ -251,7 +261,7 @@ describe('RPE component identity and update transaction', () => {
     writeFileSync(file, JSON.stringify({ ...portable(), url: 'bad' }));
     expect((await manager.dispatch({ type: 'import' })).problem).toBe('untrusted');
     writeFileSync(file, JSON.stringify(portable()));
-    expect((await manager.dispatch({ type: 'import' })).current.version).toBe('2.4.0');
+    expect((await manager.dispatch({ type: 'import' })).current.version).toBe('2.4.3');
     expect(download).not.toHaveBeenCalled();
   });
   it('cannot overlap installation and another window changing settings', async () => {
@@ -285,6 +295,59 @@ describe('RPE component identity and update transaction', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('records the bundled build before first use so same-build restarts keep approvals', async () => {
+    await state();
+    writeFileSync(opts.dbPath, 'pending fixture');
+    manager = new RpeComponentManager(opts);
+    snapshot.mockResolvedValue('busy');
+    await expect(manager.use(async () => 'ok', 'confirm')).resolves.toBe('ok');
+    expect(snapshot).not.toHaveBeenCalled();
+    const prefs = JSON.parse(readFileSync(join(root, 'components', 'settings.json'), 'utf8'));
+    expect(prefs.active).toBe(BUNDLED.sha256);
+  });
+  it.each(['missing', '2.3.2'])(
+    'guards existing approvals when upgrading from %s settings',
+    async (source) => {
+      await manager.dispatch({ type: 'pin', value: true });
+      await manager.dispatch({ type: 'autoCheck', value: false });
+      await manager.dispatch({ type: 'channel', channel: 'preview' });
+      const file = join(root, 'components', 'settings.json');
+      const prefs = JSON.parse(readFileSync(file, 'utf8'));
+      if (source === 'missing') rmSync(file);
+      else writeFileSync(file, JSON.stringify({ ...prefs, active: previousBundle }));
+      writeFileSync(opts.dbPath, 'pending fixture');
+      snapshot.mockResolvedValue('busy');
+      manager = new RpeComponentManager(opts);
+      expect(await state()).toMatchObject({
+        current: BUNDLED,
+        problem: 'review-required',
+        previous: null,
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      const run = vi.fn().mockResolvedValue('ok');
+      for (const command of ['start', 'confirm', 'execute', 'handoff', 'mcp'])
+        await expect(manager.use(run, command)).rejects.toThrow('review-required');
+      expect(run).not.toHaveBeenCalled();
+      manager = new RpeComponentManager(opts);
+      await expect(manager.use(run, 'execute')).rejects.toThrow('review-required');
+      await expect(manager.use(run, 'show')).resolves.toBe('ok');
+      snapshot.mockResolvedValue('ready');
+      await expect(manager.use(run, 'cancel')).resolves.toBe('ok');
+      await expect(manager.use(run, 'start')).resolves.toBe('ok');
+      expect((await state()).problem).toBeNull();
+      if (source !== 'missing')
+        expect(await state()).toMatchObject({ pinned: true, autoCheck: false, channel: 'preview' });
+    }
+  );
+  it('recognizes a replaced built-in wheel without reporting corrupt cache', async () => {
+    await manager.dispatch({ type: 'pin', value: true });
+    const file = join(root, 'components', 'settings.json');
+    const prefs = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...prefs, active: previousBundle }));
+    manager = new RpeComponentManager(opts);
+    expect(await state()).toMatchObject({ current: BUNDLED, problem: null, pinned: true });
   });
 
   it('keeps old approvals blocked across fallback and restart until the ledger settles', async () => {

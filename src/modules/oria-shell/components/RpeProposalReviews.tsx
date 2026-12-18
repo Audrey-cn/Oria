@@ -146,6 +146,8 @@ function Review({
   const canDecide =
     review.state === 'awaiting_confirmation' && Boolean(review.digest && review.generation);
   const readyToRun = review.state === 'confirmed';
+  const canCancel =
+    readyToRun && !review.runId && Boolean(review.generation && review.digest && api?.cancelTask);
   const approvalLabel =
     canDecide || readyToRun
       ? zh
@@ -156,6 +158,10 @@ function Review({
         : 'Confirmed';
 
   function describeErrors(errors: string[]) {
+    if (errors.includes('review-required'))
+      return zh
+        ? '引擎已更新，旧提案不能继续执行。请取消旧任务并重新提交。'
+        : 'The engine changed. Cancel the old workflow and submit a fresh proposal.';
     if (errors.includes('capability_catalog_changed'))
       return zh
         ? '工作流依赖的能力已变化，原确认已失效。请检查适配器后重新提交方案。'
@@ -267,7 +273,7 @@ function Review({
         onReviewDecision={decide}
       />
       <div className="flex flex-wrap items-center gap-2 px-2 text-xs text-text-400">
-        {canDecide && (
+        {(canDecide || canCancel) && (
           <Button
             size="sm"
             variant="danger"
@@ -278,7 +284,13 @@ function Review({
               });
             }}
           >
-            {zh ? '拒绝提案' : 'Reject proposal'}
+            {canCancel
+              ? zh
+                ? '取消工作流'
+                : 'Cancel workflow'
+              : zh
+                ? '拒绝提案'
+                : 'Reject proposal'}
           </Button>
         )}
         {readyToRun && api?.executeOperation ? (

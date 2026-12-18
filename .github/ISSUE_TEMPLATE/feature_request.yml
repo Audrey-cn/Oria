@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest a change that would make a workflow in Oria easier.
+title: '[Feature]: '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the work you are trying to do, not only the feature you have in mind. That helps us find the smallest change that solves it.
+
+        Leave out API keys, account identifiers, private prompts and workspace contents. For a security concern, follow the [security policy](https://github.com/Audrey-cn/Oria/blob/master/SECURITY.md#reporting-a-vulnerability) instead of opening an issue.
+
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Current workflow
+      description: What are you doing today, and where in Oria (Workbench, Bots, Companion, settings, plugins)?
+      placeholder: I review changes from two bots in Workbench, then ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: obstacle
+    attributes:
+      label: Obstacle
+      description: What gets in the way, takes too long, or is not possible?
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: What would you like to be able to do? Describe the result rather than a specific design if you are unsure.
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround (optional)
+      description: Anything you do now to get around it.
+    validations:
+      required: false

@@ -366,12 +366,12 @@ describe('Hermes profiles watcher', () => {
       await writeFile(soul, 'first');
       await waitForCount(2);
       const original = current(profiles);
-      original.change('writer/SOUL.md');
+      original.change(path.join('writer', 'SOUL.md'));
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(listener).toHaveBeenCalledTimes(2);
 
       await writeFile(soul, 'second');
-      original.change('writer/SOUL.md');
+      original.change(path.join('writer', 'SOUL.md'));
       await waitForCount(3);
       await rename(profiles, path.join(root, 'old'));
       await mkdir(profiles);

@@ -116,6 +116,28 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
 
+  windows-profile-regression:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Profile file events and asynchronous UI regressions
+        run: >-
+          npx --no-install vitest run
+          tests/unit/oria-core-profiles-watcher.test.ts
+          tests/unit/oria-core-profile-handoff-archive-continuation.test.tsx
+          tests/unit/workbench-html-workspace.test.tsx
+          tests/unit/rpe-rule-sharing-ui.test.tsx
+
   visual-regression:
     # Baselines are macOS-owned; job has been timing out at 15m on CI. Soft-fail for PR3;
     # Refresh these baselines on macOS. The required gate remains ubuntu-oria-core.

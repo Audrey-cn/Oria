@@ -1,4 +1,5 @@
-import { lstatSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { lstatSync, readdirSync, statSync, watch, type BigIntStats, type FSWatcher } from 'node:fs';
+import { lstat, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { OriaCoreProfilesChangedEvent } from './service-types';
 
@@ -42,29 +43,59 @@ function isNoisyProfilePath(filename: string | Buffer | null): boolean {
   );
 }
 
-// On macOS fs.watch can return before its FSEvents stream is listening. Capture
-// only profile names and settings metadata, never contents or runtime subtrees.
-function profileSettingsStamp(profiles: string): string | undefined {
-  try {
-    const entries = readdirSync(profiles, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map(({ name }) => {
-        const files = ['config.yaml', 'profile.yaml', 'SOUL.md', '.env'].map((file) => {
-          const stat = lstatSync(path.join(profiles, name, file), {
-            bigint: true,
-            throwIfNoEntry: false,
-          });
-          return stat && `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-        });
-        return JSON.stringify([name, ...files]);
-      });
-    return entries.sort().join('\n');
-  } catch {
-    return undefined;
-  }
+const settings = ['config.yaml', 'profile.yaml', 'SOUL.md', '.env'];
+
+function stamp(stat: BigIntStats | undefined) {
+  return stat && `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
 
-/** One recursive profiles watch and one creation/replacement guard, without polling. */
+type Snapshot = Map<string, string | undefined>;
+
+// Take the initial baseline before returning to the caller. Subsequent checks
+// only read metadata, in bounded batches off the main thread.
+function initialSnapshot(profiles: string): Snapshot {
+  const result: Snapshot = new Map();
+  try {
+    for (const entry of readdirSync(profiles, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      result.set(entry.name, entry.name);
+      for (const file of settings) {
+        const key = path.join(entry.name, file);
+        result.set(
+          key,
+          stamp(lstatSync(path.join(profiles, key), { bigint: true, throwIfNoEntry: false }))
+        );
+      }
+    }
+  } catch {
+    // A missing or inaccessible directory can become available later.
+  }
+  return result;
+}
+
+async function readSnapshot(profiles: string, signal: AbortSignal): Promise<Snapshot> {
+  const result: Snapshot = new Map();
+  const entries = await readdir(profiles, { withFileTypes: true });
+  for (const entry of entries) {
+    if (signal.aborted) break;
+    if (!entry.isDirectory()) continue;
+    result.set(entry.name, entry.name);
+    await Promise.all(
+      settings.map(async (file) => {
+        const key = path.join(entry.name, file);
+        try {
+          result.set(key, stamp(await lstat(path.join(profiles, key), { bigint: true })));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          result.set(key, undefined);
+        }
+      })
+    );
+  }
+  return result;
+}
+
+/** One recursive profiles watch and one creation/replacement guard. */
 export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCoreProfilesWatcher {
   const home = path.resolve(oriaCoreHome);
   const profiles = path.join(home, 'profiles');
@@ -112,9 +143,25 @@ export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCorePro
             return;
           }
         }
+        const key = filename?.toString();
+        if (recursive && key && recovered.has(key)) {
+          try {
+            const latest = lstatSync(path.join(profiles, key), {
+              bigint: true,
+              throwIfNoEntry: false,
+            });
+            if (stamp(latest) === baseline.get(key)) return;
+          } catch {
+            // Forward ambiguous native events.
+          }
+          recovered.delete(key);
+        }
         failedDirectories.clear();
         if (!recursive || event === 'rename') refresh();
         scheduleChange();
+        // Fold the new baseline into this native event's debounce window.
+        if (timer !== undefined) queueCheck(100);
+        else if (monitor) checkAgain = true;
       });
       entry = { directory, identity, handle };
       handle.on('error', () => {
@@ -173,28 +220,72 @@ export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCorePro
       close(profilesWatch);
       profilesWatch = undefined;
     }
-    if (!profilesWatch) {
-      const verifyAttachment = process.platform === 'darwin' && debounceTimer === undefined;
-      const before =
-        verifyAttachment && profilesIdentity ? profileSettingsStamp(profiles) : undefined;
-      if (profilesIdentity) profilesWatch = open(profiles, profilesIdentity, true);
-      if (verifyAttachment && (profilesWatch || ancestorWatch)) {
-        // Check once after attachment. A real notification replaces this timer
-        // with the normal trailing debounce, so it can never emit a duplicate.
-        debounceTimer = setTimeout(() => {
-          debounceTimer = undefined;
-          if (disposed) return;
-          if (
-            directoryIdentity(profiles) !== profilesIdentity ||
-            (before !== undefined && profileSettingsStamp(profiles) !== before)
-          ) {
-            refresh();
-            scheduleChange();
-          }
-        }, 400);
-        debounceTimer.unref?.();
+    if (!profilesWatch && profilesIdentity) profilesWatch = open(profiles, profilesIdentity, true);
+  };
+
+  // FSEvents may batch writes for seconds even after successful attachment.
+  // A single loop per subscribed watcher reconciles missing events and inode changes.
+  let monitor: AbortController | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let baseline: Snapshot = new Map();
+  let identity: string | undefined;
+  let checkAgain = false;
+  const recovered = new Set<string>();
+
+  const reconcile = async (signal: AbortSignal) => {
+    timer = undefined;
+    checkAgain = false;
+    try {
+      const directory = await stat(profiles).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+        return undefined;
+      });
+      if (signal.aborted) return;
+      const nextIdentity = directory?.isDirectory()
+        ? `${directory.dev}:${directory.ino}`
+        : undefined;
+      const next = nextIdentity ? await readSnapshot(profiles, signal) : new Map<string, string>();
+      if (signal.aborted) return;
+      const replaced = nextIdentity !== identity;
+      if (replaced) {
+        failedDirectories.clear();
+        refresh();
+        recovered.clear();
       }
+      for (const key of recovered) {
+        if (!next.has(key)) recovered.delete(key);
+      }
+      let changed = replaced || baseline.size !== next.size;
+      for (const key of new Set([...baseline.keys(), ...next.keys()])) {
+        if (baseline.get(key) === next.get(key)) continue;
+        changed = true;
+        if (key.includes(path.sep) && next.has(key)) recovered.add(key);
+      }
+      baseline = next;
+      identity = nextIdentity;
+      if (changed && debounceTimer === undefined) scheduleChange();
+    } catch {
+      // Keep the last complete snapshot across transient read failures.
+    } finally {
+      if (!signal.aborted) queueCheck(checkAgain ? 100 : 1000);
     }
+  };
+
+  const queueCheck = (delay: number) => {
+    if (!monitor) return;
+    const { signal } = monitor;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => void reconcile(signal), delay);
+    timer.unref?.();
+  };
+
+  const stopMonitor = () => {
+    monitor?.abort();
+    monitor = undefined;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    baseline.clear();
+    recovered.clear();
   };
 
   refresh();
@@ -202,7 +293,16 @@ export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCorePro
     onChange(listener) {
       if (disposed) return () => undefined;
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      if (process.platform === 'darwin' && !monitor) {
+        monitor = new AbortController();
+        identity = directoryIdentity(profiles);
+        baseline = identity ? initialSnapshot(profiles) : new Map();
+        queueCheck(400);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) stopMonitor();
+      };
     },
     notifyMutation() {
       if (disposed) return;
@@ -213,6 +313,7 @@ export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCorePro
     dispose() {
       if (disposed) return;
       disposed = true;
+      stopMonitor();
       if (debounceTimer !== undefined) clearTimeout(debounceTimer);
       debounceTimer = undefined;
       close(profilesWatch);

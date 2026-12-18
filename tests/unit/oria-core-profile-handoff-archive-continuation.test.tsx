@@ -1,5 +1,5 @@
 import { act, create, type RenderedTree } from '../helpers/render-tree';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   OriaCoreRuntimeStatusView,
@@ -698,6 +698,11 @@ function preview(sourceProfile: string | null = 'main'): OriaCoreProfileHandoffP
 
 describe('Hermes semantic archive continuation foreground intent', () => {
   let renderer: RenderedTree | undefined;
+
+  beforeAll(async () => {
+    const { preloadBotShell } = await import('../../src/modules/bot-shell/hooks/useBotShellMode');
+    await preloadBotShell();
+  });
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { FSWatcher, WatchListener, WatchOptions } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi, type TestContext } from 'vitest';
@@ -343,37 +343,61 @@ describe('Hermes profiles watcher', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('recovers a dropped initial macOS edit once without polling or resetting the debounce', async () => {
+  it('recovers missing macOS notifications after startup and coalesces delayed events', async () => {
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
     try {
       const root = await home();
-      const profile = path.join(root, 'profiles', 'writer');
+      const profiles = path.join(root, 'profiles');
+      const profile = path.join(profiles, 'writer');
       await mkdir(profile);
       const config = path.join(profile, 'config.yaml');
       await writeFile(config, 'model: before');
-      vi.useFakeTimers();
       const watcher = createWatcher(root);
       const listener = vi.fn();
-      watcher.onChange(listener);
+      const unsubscribe = watcher.onChange(listener);
+      const waitForCount = (count: number) =>
+        vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(count), { timeout: 3000 });
 
-      // Simulate the first edit being lost before the native stream is ready.
+      // No native events until after both the initial and a later edit are recovered.
       await writeFile(config, 'model: after');
-      await vi.advanceTimersByTimeAsync(800);
-      expect(listener.mock.calls).toEqual([
-        [{ reason: 'fs-watch', timestamp: expect.any(Number) }],
-      ]);
-      expect(vi.getTimerCount()).toBe(0);
-
-      const profiles = current(path.join(root, 'profiles'));
-      profiles.change('writer/config.yaml');
-      await vi.advanceTimersByTimeAsync(399);
-      expect(listener).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
+      await waitForCount(1);
+      const soul = path.join(profile, 'SOUL.md');
+      await writeFile(soul, 'first');
+      await waitForCount(2);
+      const original = current(profiles);
+      original.change(path.join('writer', 'SOUL.md'));
+      await new Promise((resolve) => setTimeout(resolve, 600));
       expect(listener).toHaveBeenCalledTimes(2);
+
+      await writeFile(soul, 'second');
+      original.change(path.join('writer', 'SOUL.md'));
+      await waitForCount(3);
+      await rename(profiles, path.join(root, 'old'));
+      await mkdir(profiles);
+      await waitForCount(4);
+      expect(original.closed).toBe(true);
+      expect(current(profiles)).not.toBe(original);
+      unsubscribe();
+      watcher.dispose();
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }
+  }, 15000);
+
+  it('stops macOS reconciliation only after the last subscriber leaves', async () => {
+    const root = await home();
+    vi.useFakeTimers();
+    const watcher = createWatcher(root);
+    const first = watcher.onChange(vi.fn());
+    const second = watcher.onChange(vi.fn());
+    first();
+    expect(vi.getTimerCount()).toBe(process.platform === 'darwin' ? 1 : 0);
+    second();
+    expect(vi.getTimerCount()).toBe(0);
+    watcher.onChange(vi.fn());
+    watcher.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not emit a startup invalidation for ignored noise or duplicate a native event', async () => {

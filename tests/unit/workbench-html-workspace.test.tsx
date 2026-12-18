@@ -200,6 +200,6 @@ describe('Workbench HTML and live change count integration', () => {
       />
     );
     await waitFor(() => expect(screen.queryByLabelText('1 changed files')).toBeNull());
-    expect(countChanged).toHaveBeenLastCalledWith(0);
+    await waitFor(() => expect(countChanged).toHaveBeenLastCalledWith(0));
   });
 });

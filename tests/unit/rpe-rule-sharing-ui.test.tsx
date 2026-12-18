@@ -120,6 +120,7 @@ it('requires explicit selection and save, allows cancel, then replaces or revoke
   api.listReviews.mockResolvedValue([receipt]);
   fireEvent.click(button('管理分享'));
   await screen.findByDisplayValue('Ana');
+  await waitFor(() => expect(button('停止分享').disabled).toBe(false));
   fireEvent.click(button('停止分享'));
   await screen.findByText('已停止分享');
   expect(button('分享规则')).toBeTruthy();

@@ -1,6 +1,34 @@
+# Oria Beta 1.0 (1.0.0-beta.11)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.11) · 1.0.0-beta.11
+
+## 本次更新
+
+- **伙伴任务**。将任务交给伙伴后，可以在原对话查看结果回执并跳转到相关任务。需要审批时可收到桌面提醒。
+- **SSH 主机**。可以把已配置的主机用于伙伴任务，查看任务的执行目标。首次连接时请核对主机密钥指纹。
+- **文件处理与升级**。内置 RPE 2.4.2，修复 Windows 上 CSV 和 XLSX 去重结果可能无法保存的问题。升级后仍可查看和取消尚未执行的旧请求。若要继续，请重新发起任务并确认。
+- **配置刷新**。在 macOS 上用外部编辑器修改配置后，即使系统延迟发送文件通知，Oria 也会复核关键文件的元数据。改进了运行时启动校验和后台任务失败提示。
+
+## What's new in 1.0.0-beta.11
+
+- **Bot tasks**. Follow a handoff back to its result in the original conversation, open the related task, and get desktop reminders when approval is needed.
+- **SSH hosts**. Assign a configured host to a Bot and check where a task runs. Verify the host key fingerprint on first connection.
+- **File delivery and upgrades**. Bundled RPE 2.4.2 fixes a Windows error that could prevent saving deduplicated CSV and XLSX files. You can still inspect and cancel pending requests from the previous engine. To proceed, submit the task again and review the new request.
+- **Profile refresh**. On macOS, Oria checks key file metadata when system notifications lag behind external edits. This build also improves runtime startup checks and background task error reporting.
+
+## 安装 · Installation
+
+安装前请核对 [SHA-256 校验值](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.11/SHA256SUMS.txt)。macOS 版使用临时签名，未经 Apple 公证。Windows 安装程序未签名。请保持系统安全防护开启。
+
+Verify the [SHA-256 checksums](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.11/SHA256SUMS.txt) before installing. The macOS builds are ad hoc signed and have not been notarized by Apple. The Windows installer is unsigned. Keep system protections enabled.
+
+[完整变更 · Full changelog](https://github.com/Audrey-cn/Oria/compare/v1.0.0-beta.10...v1.0.0-beta.11)
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.10)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.10) · 1.0.0-beta.10
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.10) · 1.0.0-beta.10
 
 ## 本次更新
 

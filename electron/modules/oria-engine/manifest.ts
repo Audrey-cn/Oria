@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import type {
   OriaCorePythonArtifact,
@@ -185,17 +187,77 @@ export function validateOriaCoreRuntimeManifest(value: unknown): OriaCoreRuntime
   };
 }
 
+declare const __ORIA_ENGINE_MANIFEST_SHA256__: string;
+
+function mismatchedResource(name: string) {
+  return new OriaCoreRuntimeValidationError(
+    name,
+    'Bundled engine files do not match this Oria build. Reinstall the complete application.'
+  );
+}
+
+async function readArtifact(directory: string, name: string): Promise<Record<string, unknown>> {
+  try {
+    return record(JSON.parse(await readFile(path.join(directory, name), 'utf8')), name);
+  } catch {
+    throw mismatchedResource(name);
+  }
+}
+
+// Compare the small records sealed by afterPack. Full tree hashing stays in packaging.
+async function verifyPackagedArtifacts(
+  directory: string,
+  target: OriaCoreRuntimeTarget,
+  { oriaCore, python }: OriaCoreRuntimeManifestV2
+): Promise<void> {
+  const [source, runtime] = await Promise.all([
+    readArtifact(directory, 'source-artifact.json'),
+    readArtifact(directory, 'runtime-artifact.json'),
+  ]);
+  if (source.schemaVersion !== 2 || source.runtimeSourceSha256 !== oriaCore.runtimeSourceSha256)
+    throw mismatchedResource('source-artifact.json');
+
+  const pinned = python.artifacts[target];
+  if (
+    runtime.schemaVersion !== 2 ||
+    runtime.target !== target ||
+    runtime.oriaCoreVersion !== oriaCore.version ||
+    runtime.oriaCoreCommit !== oriaCore.commit ||
+    runtime.upstreamSourceSha256 !== oriaCore.upstreamSourceSha256 ||
+    runtime.runtimeSourceSha256 !== oriaCore.runtimeSourceSha256 ||
+    runtime.dependencyLockSha256 !== oriaCore.dependencyLockSha256 ||
+    runtime.pythonVersion !== (pinned.version ?? python.version) ||
+    runtime.distributionRelease !== (pinned.distributionRelease ?? python.distributionRelease) ||
+    runtime.sourceArchiveSha256 !== pinned.sha256
+  )
+    throw mismatchedResource('runtime-artifact.json');
+}
+
 export async function readOriaCoreRuntimeManifest(
-  manifestPath: string
+  manifestPath: string,
+  packagedTarget?: OriaCoreRuntimeTarget
 ): Promise<OriaCoreRuntimeManifestV2> {
   let value: unknown;
+  let bytes: Buffer;
   try {
-    value = JSON.parse(await readFile(manifestPath, 'utf8'));
+    bytes = await readFile(manifestPath);
+    value = JSON.parse(bytes.toString('utf8'));
   } catch (error) {
+    if (packagedTarget) throw mismatchedResource('engine-manifest.json');
     throw new OriaCoreRuntimeValidationError(
       '$',
       `cannot read JSON: ${error instanceof Error ? error.message : String(error)}`
     );
   }
-  return validateOriaCoreRuntimeManifest(value);
+  if (
+    packagedTarget &&
+    (typeof __ORIA_ENGINE_MANIFEST_SHA256__ !== 'string' ||
+      createHash('sha256').update(bytes).digest('hex') !== __ORIA_ENGINE_MANIFEST_SHA256__)
+  )
+    throw mismatchedResource('engine-manifest.json');
+
+  const manifest = validateOriaCoreRuntimeManifest(value);
+  if (packagedTarget)
+    await verifyPackagedArtifacts(path.dirname(manifestPath), packagedTarget, manifest);
+  return manifest;
 }

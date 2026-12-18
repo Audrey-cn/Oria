@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
@@ -45,6 +47,12 @@ export default defineConfig({
     // Unset or malformed IDs stay absent. Keep these definitions main-only.
     define: {
       __ORIA_DESKTOP_CLIENT_IDS__: JSON.stringify(publicDesktopClientIds(process.env)),
+      // Bind the desktop build to the same manifest bytes verified by afterPack.
+      __ORIA_ENGINE_MANIFEST_SHA256__: JSON.stringify(
+        createHash('sha256')
+          .update(readFileSync(resolve(import.meta.dirname, 'runtime/engine-manifest.json')))
+          .digest('hex')
+      ),
     },
     resolve: {
       alias: {

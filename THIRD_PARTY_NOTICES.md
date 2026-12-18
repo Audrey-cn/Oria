@@ -81,7 +81,7 @@ SOFTWARE.
 
 ## RPE-Harness and its Python dependencies
 
-[RPE-Harness](https://github.com/Audrey-cn/rpe-harness) 2.3.2 is MIT-licensed,
+[RPE-Harness](https://github.com/Audrey-cn/rpe-harness) 2.4.2 is MIT-licensed,
 copyright 2026 Audrey-cn. Oria packages its Host and MCP server with the
 bundled Python runtime. RPE owns its workflow ledger, approvals and artifacts.
 Its license is reproduced below. The accompanying cloudpickle, openpyxl and

@@ -32,6 +32,9 @@ import {
 } from './component-catalog';
 import { prepareRpeComponent, snapshotRpeDatabase } from './component-sandbox';
 
+// The previous Oria bundle was built locally and has no signed cache entry.
+const bundled232 = '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f332a52';
+
 const preferences = z.strictObject({
   channel,
   pinned: z.boolean(),
@@ -179,10 +182,22 @@ export class RpeComponentManager {
     return { python, directory };
   }
   private async initialize() {
-    if (!existsSync(this.prefsFile)) return;
     try {
+      if (!existsSync(this.prefsFile)) {
+        // Record the build before first use. A pre-existing ledger has unknown provenance.
+        this.save({ recoveryHold: existsSync(this.opts.dbPath) });
+        return;
+      }
       this.prefs = preferences.parse(readFile(this.prefsFile, 512 * 1024));
       if (this.prefs.catalog) this.loadCatalog(this.prefs.catalog);
+      if (this.prefs.active === bundled232) {
+        this.save({
+          active: BUNDLED.sha256,
+          previous: null,
+          recoveryHold: existsSync(this.opts.dbPath),
+        });
+        return;
+      }
       if (this.prefs.previous) {
         try {
           this.previous =

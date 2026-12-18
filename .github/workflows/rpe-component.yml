@@ -5,6 +5,10 @@ on:
     - cron: '27 3 * * *'
   workflow_dispatch:
     inputs:
+      bundled:
+        description: 'Test the packaged wheel and previous Oria ledger instead of an upstream candidate'
+        type: boolean
+        default: false
       version:
         description: 'Upstream release number (example 2.4.0 or 2.4.0rc1), blank for latest stable'
         required: false
@@ -31,13 +35,14 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx --no-install tsc -b tsconfig.electron.json
       - id: check
+        if: ${{ !inputs.bundled }}
         env:
           VERSION: ${{ inputs.version }}
         run: node tools/rpe-component-release.mjs discover "$VERSION"
 
   verify:
     needs: discover
-    if: needs.discover.outputs.version != ''
+    if: inputs.bundled || needs.discover.outputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +64,30 @@ jobs:
       - run: npx --no-install tsc -b tsconfig.electron.json
       - name: Install pinned base wheels into the disposable interpreter
         run: python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+      - name: Get the previous Oria bundle for ledger compatibility
+        if: inputs.bundled
+        uses: actions/checkout@v7
+        with:
+          ref: 6f283a2961ad5f6ef9d0b7c91d661fffa8b79870
+          path: dist/rpe-previous
+          sparse-checkout: runtime/rpe-wheels
+          persist-credentials: false
+      - name: Verify bundled delivery, approval protection and ledger round trip
+        if: inputs.bundled
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv dist/rpe-previous-env
+          old=dist/rpe-previous-env/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then old=dist/rpe-previous-env/Scripts/python.exe; fi
+          wheels=dist/rpe-previous/runtime/rpe-wheels
+          "$old" -m pip install --no-index --require-hashes --no-deps --find-links "$wheels" -r "$wheels/requirements.txt"
+          ORIA_RPE_PREVIOUS_PYTHON=$("$old" -I -c 'import sys; sys.stdout.write(sys.executable)')
+          ORIA_VERIFY_RPE_PYTHON=$(python -I -c 'import sys; sys.stdout.write(sys.executable)')
+          export ORIA_RPE_PREVIOUS_PYTHON ORIA_VERIFY_RPE_PYTHON
+          node node_modules/vitest/vitest.mjs run tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component-sandbox.test.ts tests/unit/rpe-delivery.test.ts tests/unit/rpe-mcp-recovery.test.ts
       - name: Verify upstream wheel against the installed base
+        if: ${{ !inputs.bundled }}
         shell: bash
         env:
           VERSION: ${{ needs.discover.outputs.version }}
@@ -67,6 +95,7 @@ jobs:
           export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; print(sys.executable)')"
           node tools/rpe-component-release.mjs verify "$VERSION"
       - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.bundled }}
         with:
           name: rpe-compatibility-${{ matrix.os }}
           path: dist/rpe-channel/rpe-*.json

@@ -278,6 +278,14 @@ for line in (wheels / 'requirements.txt').read_text().splitlines():
     const dbPath = join(root, 'pending.sqlite');
     const backupPath = join(root, 'pending-backup.sqlite');
     const snapshot = () => snapshotRpeDatabase({ basePython, dbPath, backupPath });
+    const isolated: string[] = [];
+    const upgrade = () =>
+      snapshotRpeDatabase({
+        basePython,
+        dbPath,
+        backupPath,
+        onPending: (ids) => isolated.push(...ids),
+      });
     const helper = String.raw`
 import pathlib,sqlite3,sys
 from rpe_harness.host_api import HostAPI,TrustedHostAction
@@ -320,6 +328,8 @@ db.commit()
       [dbPath]
     );
     expect(await snapshot()).toBe('busy');
+    expect(await upgrade()).toBe('busy');
+    expect(isolated).toEqual([]);
     python(
       helper +
         String.raw`
@@ -332,6 +342,8 @@ db.commit()
       [dbPath]
     );
     expect(await snapshot()).toBe('busy');
+    expect(await upgrade()).toBe('busy');
+    expect(isolated).toEqual([]);
     expect(existsSync(backupPath)).toBe(false);
   });
 
@@ -447,6 +459,10 @@ draft = {'capability':'json.normalize','constraints':[],'unresolved':[],
 op = api.start_task({'task':task,'draft':draft}, {'owner':owner,'session_id':'probe','workspace':str(p.parent)})
 oid, digest = op['operation_id'], op['digest']
 assert op['status'] == 'awaiting_confirmation'
+if label == 'bot':
+    child = api.handoff_task(oid, owner, {'owner':'desktop','session_id':'target','workspace':str(p.parent)})
+    assert child['status'] == 'awaiting_confirmation'
+    owner, oid, digest = 'desktop', child['operation_id'], child['digest']
 if label != 'pending':
     result = api.confirm_task(oid, digest, TrustedHostAction(owner, oid, 1, digest))
     assert result['status'] == 'confirmed'
@@ -506,32 +522,59 @@ print(json.dumps([schema,rows]))
       ).toBe('ready');
     }, 120_000);
 
-    it('requires review of real pending and confirmed legacy tasks until cancellation', async () => {
+    it('isolates old approvals and Bot sources without blocking new work after restart', async () => {
       const home = await mkdtemp(join(root, 'approvals-'));
       const dbPath = join(home, 'host.sqlite');
       legacyTask(dbPath, 'pending');
       legacyTask(dbPath, 'confirmed');
-      const manager = new RpeComponentManager({
-        basePython,
-        dbPath,
-        development: false,
-        activate: () => {},
-        changed: () => {},
-        confirm: async () => false,
-        chooseFile: async () => null,
-      });
-      for (const command of ['confirm', 'execute', 'mcp'])
-        await expect(manager.use(async () => 'unexpected', command)).rejects.toThrow(
-          'review-required'
-        );
+      legacyTask(dbPath, 'bot');
+      const ids = JSON.parse(
+        python(
+          host +
+            String.raw`
+with sqlite3.connect(p) as conn:
+    rows = conn.execute('SELECT operation_id FROM rpe_operations WHERE run_id IS NULL').fetchall()
+print(json.dumps([row[0] for row in rows]))
+`,
+          [dbPath]
+        ).toString()
+      ) as string[];
+      expect(ids).toHaveLength(3);
+      const start = () =>
+        new RpeComponentManager({
+          basePython,
+          dbPath,
+          development: false,
+          activate: () => {},
+          changed: () => {},
+          confirm: async () => false,
+          chooseFile: async () => null,
+        });
+      let manager = start();
+      await expect(manager.use(async () => 'new', 'start')).resolves.toBe('new');
+      manager = start();
+      for (const id of ids) {
+        for (const command of ['confirm', 'execute', 'handoff'])
+          await expect(manager.use(async () => 'unexpected', command, id)).rejects.toThrow(
+            'review-required'
+          );
+        await expect(manager.use(async () => 'visible', 'show', id)).resolves.toBe('visible');
+      }
+      await expect(manager.use(async () => 'mcp')).resolves.toBe('mcp');
+      await expect(manager.use(async () => 'fresh', 'confirm', 'f'.repeat(32))).resolves.toBe(
+        'fresh'
+      );
+      expect(
+        await snapshotRpeDatabase({ basePython, dbPath, backupPath: join(home, 'switch.sqlite') })
+      ).toBe('busy');
       await manager.use(
         async () =>
           python(
             host +
               String.raw`
 with sqlite3.connect(p) as conn:
-    rows = conn.execute('SELECT operation_id,generation FROM rpe_operations').fetchall()
-assert len(rows) == 2
+    rows = conn.execute('SELECT operation_id,generation FROM rpe_operations WHERE run_id IS NULL').fetchall()
+assert len(rows) == 3
 for oid, generation in rows:
     assert api.cancel_task(oid, generation, owner=owner)['status'] == 'cancelled'
 `,
@@ -540,6 +583,9 @@ for oid, generation in rows:
         'cancel'
       );
       await expect(manager.use(async () => 'ready', 'start')).resolves.toBe('ready');
+      expect(
+        await snapshotRpeDatabase({ basePython, dbPath, backupPath: join(home, 'settled.sqlite') })
+      ).toBe('ready');
       for (const name of ['pending', 'confirmed'])
         expect(existsSync(join(home, name + '-out.json'))).toBe(false);
     }, 60_000);

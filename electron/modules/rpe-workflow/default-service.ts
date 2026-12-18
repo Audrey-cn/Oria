@@ -99,7 +99,7 @@ export function getRpeWorkflowService(): RpeWorkflowService {
     service = createRpeWorkflowService({
       runner: {
         runHostCommand: (args, options) =>
-          manager.use(() => runner.runHostCommand(args, options), args[0]),
+          manager.use(() => runner.runHostCommand(args, options), args[0], args[1]),
       },
       bundledOriaCoreVersion: bundledVersion(),
       dbPath,

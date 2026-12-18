@@ -457,7 +457,7 @@ def receipt(raw, identity, schema):
         raise ValueError()
     return doc
 
-def idle(db):
+def inspect_ledger(db, pending):
     if db.execute('PRAGMA user_version').fetchone()[0] != 0:
         return False
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
@@ -482,25 +482,34 @@ def idle(db):
             return False
     rows = db.execute("""
         SELECT o.cancelled,o.proposal_id,p.document,o.confirmation_id,c.confirmation_id,
-               c.document,x.event_id,x.result,o.run_id,r.status
+               c.document,x.event_id,x.result,o.run_id,r.status,o.operation_id,x.confirmation_id
         FROM rpe_operations o
         LEFT JOIN rpe_proposals p ON p.proposal_id=o.proposal_id
         LEFT JOIN rpe_confirmations c ON c.proposal_id=o.proposal_id
         LEFT JOIN rpe_proposal_executions x ON x.confirmation_id=c.confirmation_id
         LEFT JOIN runs r ON r.run_id=o.run_id
     """)
-    for cancelled,pid,doc,link,cid,approval,event,result,run,status in rows:
+    for cancelled,pid,doc,link,cid,approval,event,result,run,status,oid,admitted in rows:
         proposal = receipt(doc,pid,'rpe.proposal/v1')
         if cancelled not in (0,1) or cid != link:
             return False
         if cid is None:
-            if not cancelled or run is not None or proposal['status'] not in (
+            if run is not None or proposal['status'] not in (
                 'awaiting_confirmation','needs_context','unsupported'):
                 return False
+            if not cancelled:
+                pending.append(oid)
             continue
         confirmed = receipt(approval,cid,'rpe.confirmation/v1')
         if (proposal['status'] != 'awaiting_confirmation' or confirmed['status'] != 'confirmed'
-                or confirmed['proposal_id'] != pid or event != 'review-'+cid or not result):
+                or confirmed['proposal_id'] != pid):
+            return False
+        # Only a confirmation with no admission can be isolated. A NULL worker
+        # receipt after admission still blocks the entire runtime.
+        if not cancelled and admitted is None and run is None:
+            pending.append(oid)
+            continue
+        if event != 'review-'+cid or not result:
             return False
         outcome = json.loads(result)
         if (outcome['status'] not in terminal or outcome['confirmation_id'] != cid
@@ -514,17 +523,23 @@ def idle(db):
             return False
     return True
 
-source, target = map(pathlib.Path, sys.argv[1:])
+source, target = map(pathlib.Path, sys.argv[1:3])
+pending = []
 with closing(sqlite3.connect(source.as_uri()+'?mode=ro', uri=True, timeout=2)) as db:
     db.execute('PRAGMA query_only=ON')
     db.execute('PRAGMA trusted_schema=OFF')
     db.execute('BEGIN')
     try:
-        ready = idle(db)
+        ready = inspect_ledger(db, pending)
     except (sqlite3.Error, KeyError, TypeError, ValueError, RecursionError):
         ready = False
-    if not ready:
+    if not ready or (pending and sys.argv[3] != 'upgrade'):
         print('busy')
+        sys.exit(0)
+    if pending:
+        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
+            raise ValueError()
+        print(json.dumps(pending))
         sys.exit(0)
     target.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(target)) as output:
@@ -539,6 +554,8 @@ export async function snapshotRpeDatabase(input: {
   basePython: string;
   dbPath: string;
   backupPath: string;
+  // A normal switch always stays busy. Only an app upgrade records idle, unrun proposals.
+  onPending?: (ids: string[]) => void;
 }): Promise<'empty' | 'ready' | 'busy'> {
   const { basePython, dbPath, backupPath } = input;
   checkPaths(basePython, dbPath, backupPath);
@@ -548,7 +565,16 @@ export async function snapshotRpeDatabase(input: {
   const staging = await mkdtemp(path.join(path.dirname(backupPath), '.snapshot-'));
   try {
     const file = path.join(staging, 'snapshot.sqlite');
-    const status = await run(basePython, staging, ['-c', snapshot, dbPath, file], 'snapshot');
+    const mode = input.onPending ? 'upgrade' : 'switch';
+    const status = await run(basePython, staging, ['-c', snapshot, dbPath, file, mode], 'snapshot');
+    if (input.onPending && status.startsWith('[')) {
+      const ids = z
+        .array(z.string().regex(/^[0-9a-f]{32}$/))
+        .min(1)
+        .parse(JSON.parse(status));
+      input.onPending(ids);
+      return 'busy';
+    }
     if (status === 'busy') return 'busy';
     check(status === 'ready', 'snapshot');
     // Publish a finished file exclusively, never replace an existing backup.

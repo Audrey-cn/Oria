@@ -1,15 +1,8 @@
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createRpeHostCliRunner } from '../../electron/modules/rpe-workflow/runner';
-import {
-  existsSync,
-  writeFileSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  mkdirSync,
-} from 'node:fs';
+import { existsSync, writeFileSync, mkdtempSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -105,7 +98,8 @@ function insert(id: string, changes: Record<string, unknown> = {}, confirmed = f
 beforeEach(async () => {
   vi.clearAllMocks();
   live = true;
-  root = workspace = realpathSync(mkdtempSync(join(tmpdir(), 'oria-mcp-recovery-')));
+  // Match the Bot adapter and Host. Windows temp paths can contain short aliases.
+  root = workspace = await realpath(mkdtempSync(join(tmpdir(), 'oria-mcp-recovery-')));
   statePath = join(root, 'state.json');
   dbPath = join(root, 'host.sqlite');
   profile = 'alpha';

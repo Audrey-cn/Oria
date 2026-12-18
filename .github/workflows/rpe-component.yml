@@ -85,7 +85,10 @@ jobs:
           ORIA_RPE_PREVIOUS_PYTHON=$("$old" -I -c 'import sys; sys.stdout.write(sys.executable)')
           ORIA_VERIFY_RPE_PYTHON=$(python -I -c 'import sys; sys.stdout.write(sys.executable)')
           export ORIA_RPE_PREVIOUS_PYTHON ORIA_VERIFY_RPE_PYTHON
-          node node_modules/vitest/vitest.mjs run tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component-sandbox.test.ts tests/unit/rpe-delivery.test.ts tests/unit/rpe-mcp-recovery.test.ts
+          node node_modules/vitest/vitest.mjs run \
+            tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component-sandbox.test.ts \
+            tests/unit/rpe-delivery.test.ts tests/unit/rpe-mcp-recovery.test.ts \
+            tests/unit/rpe-reuse-review-ui.test.tsx
       - name: Verify upstream wheel against the installed base
         if: ${{ !inputs.bundled }}
         shell: bash

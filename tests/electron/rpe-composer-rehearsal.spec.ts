@@ -20,7 +20,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
   const input = path.join(workspace, 'order.json');
   const source = 'Local RPE rehearsal ready';
   const tool = 'mcp__oria_rpe_harness__rpe_start_task';
-  const requestPattern = /Format order\.json as (approved|denied)\.json, keep the original\./u;
+  const requestPattern = /Format order\.json as (workspace-probe|approved|denied)\.json, keep the original\./u;
   const offered: string[] = [];
   const replies: Array<{ operation: boolean; pending: boolean; malformed: boolean; denied: boolean; markers: string[] }> = [];
   const observed: Array<{ phase: string; scopeOffered: boolean; toolReply: boolean; streaming: boolean }> = [];
@@ -126,6 +126,28 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     const status = await page.evaluate(() => window.electronAPI.rpeWorkflow!.setEnabled({ enabled: true }));
     expect(status).toMatchObject({ available: true, rpeHostVersion: '2.4.3rc2', capabilities: { scopedJson: true } });
 
+    // The packaged bootstrap owns its projectless workspace. Find it through
+    // a genuine negative composer turn before putting any test data there.
+    await composer.fill('Format order.json as workspace-probe.json, keep the original.');
+    await composer.press('Enter');
+    const tasks = () => page.evaluate(() => window.electronAPI.rpeWorkflow!.listTasks());
+    await expect.poll(async () => (await tasks()).map((task) => task.status), { timeout: 30_000 }).toEqual(['missing']);
+    await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);
+    const [probe] = await tasks();
+    expect(probe.sessionId).toBe(sessionId);
+    expect(probe.runId).toBeNull();
+    const activeWorkspace = await realpath(probe.workspace);
+    const relativeWorkspace = path.relative(await realpath(root), activeWorkspace);
+    expect(relativeWorkspace).not.toBe('');
+    expect(relativeWorkspace).not.toBe('..');
+    expect(relativeWorkspace.startsWith('..' + path.sep)).toBe(false);
+    expect(path.isAbsolute(relativeWorkspace)).toBe(false);
+    const activeInput = path.join(activeWorkspace, 'order.json');
+    expect(existsSync(activeInput)).toBe(false);
+    expect(existsSync(path.join(activeWorkspace, 'workspace-probe.json'))).toBe(false);
+    await writeFile(activeInput, original, { flag: 'wx' });
+    console.log('COMPOSER_WORKSPACE_FIXTURE_OK missing input confirmed; fixture added only to owned temp workspace');
+
     const reviews = () => page.evaluate((id) => window.electronAPI.rpeWorkflow!.listReviews!({ sessionId: id }), sessionId!);
     const makeDraft = async (name: string) => {
       await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);
@@ -165,7 +187,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
             sameSession: document.querySelector('[data-oria-core-chat-shell]')?.getAttribute('data-oria-core-active-session-id') === initial,
             tasks,
           };
-        }, { initial: sessionId, expectedWorkspace: workspace, testRoot: root });
+        }, { initial: sessionId, expectedWorkspace: activeWorkspace, testRoot: root });
         console.log('COMPOSER_ADOPTION', JSON.stringify({ observed, replies, projection, markers: has(await page.locator('body').innerText()) }));
         throw cause;
       }
@@ -175,7 +197,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     };
     const show = (id: string) => page.evaluate((operationId) => window.electronAPI.rpeWorkflow!.showTask({ operationId }), id);
     const panel = page.getByRole('region', { name: /RPE 工作流提案|RPE workflow proposals/u });
-    const target = path.join(workspace, 'approved.json');
+    const target = path.join(activeWorkspace, 'approved.json');
     const pending = await makeDraft('approved');
     expect(pending).toMatchObject({ state: 'awaiting_confirmation', operationId: expect.any(String) });
     await expect(panel).toBeVisible();
@@ -192,14 +214,16 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     await expect.poll(() => show(pending.operationId!)).toMatchObject({ status: 'succeeded', runId: expect.any(String) });
     expect(JSON.parse(await readFile(target, 'utf8'))).toEqual(JSON.parse(original));
 
-    const deniedPath = path.join(workspace, 'denied.json');
+    const deniedPath = path.join(activeWorkspace, 'denied.json');
     const denied = await makeDraft('denied');
     expect(denied.state).toBe('awaiting_confirmation');
     await panel.getByRole('button', { name: /^(Reject proposal|拒绝提案)$/u }).click();
     await expect.poll(() => show(denied.operationId!)).toMatchObject({ status: 'cancelled', runId: null });
     expect(existsSync(deniedPath)).toBe(false);
     expect(await readFile(input, 'utf8')).toBe(original);
-    expect(offered).toEqual(['approved', 'denied']);
+    expect(await readFile(activeInput, 'utf8')).toBe(original);
+    expect(existsSync(path.join(activeWorkspace, 'workspace-probe.json'))).toBe(false);
+    expect(offered).toEqual(['workspace-probe', 'approved', 'denied']);
     console.log('PACKAGED_RPE_COMPOSER_GUI_OK natural language via real composer; real scoped Host; separate confirmation/execution; rejection no write');
   } catch (cause) {
     testFailed = true;

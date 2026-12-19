@@ -14,7 +14,7 @@ test('packaged RPE review keeps confirmation, execution and rejection separate',
   const executable = resolvePackagedExecutable();
   expect(existsSync(executable), 'the unpacked candidate must be present').toBe(true);
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'oria-rpe-review-'));
-  const home = path.join(root, 'core');
+  const home = path.join(root, 'oria-core');
   const workspace = path.join(root, 'workspace');
   const original = '{"order":17,"items":["apples","pears"]}\n';
   const input = path.join(workspace, 'order.json');
@@ -44,6 +44,7 @@ test('packaged RPE review keeps confirmation, execution and rejection separate',
     }
   });
   let launched: Awaited<ReturnType<typeof launchPackagedRenderer>> | undefined;
+  let testFailed = false;
   try {
     await new Promise<void>((resolve, reject) => {
       peer.once('error', reject);
@@ -125,10 +126,16 @@ test('packaged RPE review keeps confirmation, execution and rejection separate',
     expect(existsSync(deniedPath)).toBe(false);
     expect(await readFile(input, 'utf8')).toBe(original);
     console.log('PACKAGED_RPE_REVIEW_GUI_OK real renderer/preload/Host; confirmation distinct from execution; rejection no write');
+  } catch (cause) {
+    testFailed = true;
+    throw cause;
   } finally {
     try {
       if (launched) await launched.cleanup();
       if (launched) await stopIsolatedStandardGateway(home, executable);
+    } catch (cause) {
+      if (!testFailed) throw cause;
+      console.error('Additional runner cleanup failure:', cause);
     } finally {
       peer.closeAllConnections();
       if (peer.listening) await new Promise<void>((resolve) => peer.close(() => resolve()));

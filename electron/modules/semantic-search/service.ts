@@ -66,7 +66,7 @@ export async function buildOrUpdateIndex(
   const pending: Array<{
     relPath: string;
     hash: string;
-    allChunks: CodeChunk[];
+    total: number;
     chunks: CodeChunk[];
     embedded: EmbeddedChunk[];
   }> = [];
@@ -74,19 +74,30 @@ export async function buildOrUpdateIndex(
   for (const file of current) {
     const hash = contentHash(file.content);
     const existing = store.files[file.relPath];
-    if (existing?.hash === hash && !existing.pending) continue; // unchanged
-    const chunks = existing?.pending?.hash === hash
-      ? existing.pending.chunks
-      : chunkFile(file.relPath, file.content, file.symbols);
+    if (existing?.hash === hash) {
+      // A change being indexed may have been reverted.
+      delete existing.pending;
+      continue;
+    }
+    const chunks = chunkFile(file.relPath, file.content, file.symbols);
     if (chunks.length === 0) {
       store.files[file.relPath] = { hash, chunks: [] };
       continue;
     }
     if (chunkBudget <= 0) break;
-    const embedded = existing?.pending?.hash === hash ? existing.pending.embedded : [];
+    const prefix = existing?.pending;
+    const embedded =
+      prefix?.hash === hash &&
+      prefix.embedded.length < chunks.length &&
+      prefix.embedded.every(
+        (c, i) =>
+          c.id === chunks[i].id && c.endLine === chunks[i].endLine && c.text === chunks[i].text
+      )
+        ? prefix.embedded
+        : [];
     const capped = chunks.slice(embedded.length, embedded.length + chunkBudget);
     chunkBudget -= capped.length;
-    pending.push({ relPath: file.relPath, hash, allChunks: chunks, chunks: capped, embedded });
+    pending.push({ relPath: file.relPath, hash, total: chunks.length, chunks: capped, embedded });
   }
 
   // Embed all pending chunks in batches.
@@ -116,18 +127,18 @@ export async function buildOrUpdateIndex(
   });
   pending.forEach((entry, fileIdx) => {
     const embedded = embeddedByFile.get(fileIdx);
-    const combined = embedded ? [...entry.embedded, ...embedded] : entry.embedded;
-    const complete = combined.length === entry.allChunks.length;
-    if (complete) {
+    // A failed batch can leave a gap. Never use a sparse result as a resume offset.
+    if (!embedded || embedded.length !== entry.chunks.length) return;
+    const combined = [...entry.embedded, ...embedded];
+    if (combined.length === entry.total) {
       store.files[entry.relPath] = { hash: entry.hash, chunks: combined };
     } else {
       const previous = store.files[entry.relPath];
       store.files[entry.relPath] = {
-        hash: previous?.hash ?? entry.hash,
+        hash: previous?.hash ?? '',
         chunks: previous?.chunks ?? [],
         pending: {
           hash: entry.hash,
-          chunks: entry.allChunks,
           embedded: combined,
         },
       };

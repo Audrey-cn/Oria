@@ -8,14 +8,12 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
 import { createHash } from 'crypto';
 import type { EmbeddedChunk } from './types';
-import type { CodeChunk } from './types';
 
 export interface FileIndexEntry {
   hash: string;
   chunks: EmbeddedChunk[];
   pending?: {
     hash: string;
-    chunks: CodeChunk[];
     embedded: EmbeddedChunk[];
   };
 }
@@ -26,7 +24,8 @@ export interface SemanticStore {
   files: Record<string, FileIndexEntry>;
 }
 
-export const STORE_VERSION = 1;
+// Version 1 could mark a budget-limited prefix as a complete file.
+export const STORE_VERSION = 2;
 
 export function contentHash(content: string): string {
   return createHash('sha1').update(content).digest('hex');

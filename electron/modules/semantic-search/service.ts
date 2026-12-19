@@ -60,21 +60,33 @@ export async function buildOrUpdateIndex(
     if (!currentPaths.has(relPath)) delete store.files[relPath];
   }
 
-  // Queue changed/new files' chunks within the chunk budget.
-  const pending: Array<{ relPath: string; hash: string; chunks: CodeChunk[] }> = [];
+  // Queue changed/new files' chunks within the chunk budget. Keep a persisted
+  // pending prefix so files split by the budget resume instead of being marked
+  // complete after only their first slice.
+  const pending: Array<{
+    relPath: string;
+    hash: string;
+    allChunks: CodeChunk[];
+    chunks: CodeChunk[];
+    embedded: EmbeddedChunk[];
+  }> = [];
   let chunkBudget = MAX_NEW_CHUNKS;
   for (const file of current) {
     const hash = contentHash(file.content);
-    if (store.files[file.relPath]?.hash === hash) continue; // unchanged
-    const chunks = chunkFile(file.relPath, file.content, file.symbols);
+    const existing = store.files[file.relPath];
+    if (existing?.hash === hash && !existing.pending) continue; // unchanged
+    const chunks = existing?.pending?.hash === hash
+      ? existing.pending.chunks
+      : chunkFile(file.relPath, file.content, file.symbols);
     if (chunks.length === 0) {
       store.files[file.relPath] = { hash, chunks: [] };
       continue;
     }
     if (chunkBudget <= 0) break;
-    const capped = chunks.slice(0, chunkBudget);
+    const embedded = existing?.pending?.hash === hash ? existing.pending.embedded : [];
+    const capped = chunks.slice(embedded.length, embedded.length + chunkBudget);
     chunkBudget -= capped.length;
-    pending.push({ relPath: file.relPath, hash, chunks: capped });
+    pending.push({ relPath: file.relPath, hash, allChunks: chunks, chunks: capped, embedded });
   }
 
   // Embed all pending chunks in batches.
@@ -104,8 +116,21 @@ export async function buildOrUpdateIndex(
   });
   pending.forEach((entry, fileIdx) => {
     const embedded = embeddedByFile.get(fileIdx);
-    if (embedded && embedded.length === entry.chunks.length) {
-      store.files[entry.relPath] = { hash: entry.hash, chunks: embedded };
+    const combined = embedded ? [...entry.embedded, ...embedded] : entry.embedded;
+    const complete = combined.length === entry.allChunks.length;
+    if (complete) {
+      store.files[entry.relPath] = { hash: entry.hash, chunks: combined };
+    } else {
+      const previous = store.files[entry.relPath];
+      store.files[entry.relPath] = {
+        hash: previous?.hash ?? entry.hash,
+        chunks: previous?.chunks ?? [],
+        pending: {
+          hash: entry.hash,
+          chunks: entry.allChunks,
+          embedded: combined,
+        },
+      };
     }
   });
 

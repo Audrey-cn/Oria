@@ -201,8 +201,9 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     const pending = await makeDraft('approved');
     expect(pending).toMatchObject({ state: 'awaiting_confirmation', operationId: expect.any(String) });
     await expect(panel).toBeVisible();
-    const approve = panel.getByRole('button', { name: /^(Confirm plan|确认方案)$/u });
+    const approve = panel.getByRole('button', { name: /^(Confirm plan|确认方案)$/u }).and(panel.locator('button:enabled'));
     const run = panel.getByRole('button', { name: /^(Run workflow|运行工作流)$/u });
+    await expect(approve).toHaveCount(1);
     await expect(approve).toBeVisible();
     await expect(run).toHaveCount(0);
     expect(existsSync(target)).toBe(false);
@@ -217,10 +218,13 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     const deniedPath = path.join(activeWorkspace, 'denied.json');
     const denied = await makeDraft('denied');
     expect(denied.state).toBe('awaiting_confirmation');
-    await panel.getByRole('button', { name: /^(Reject proposal|拒绝提案)$/u }).click();
+    const reject = panel.getByRole('button', { name: /^(Reject proposal|拒绝提案)$/u }).and(panel.locator('button:enabled'));
+    await expect(reject).toHaveCount(1);
+    await reject.click();
     await expect.poll(() => show(denied.operationId!)).toMatchObject({ status: 'cancelled', runId: null });
     expect(existsSync(deniedPath)).toBe(false);
     expect(await readFile(input, 'utf8')).toBe(original);
+    await expect.poll(() => show(probe.operationId)).toMatchObject({ status: 'missing', confirmationId: null, runId: null });
     expect(await readFile(activeInput, 'utf8')).toBe(original);
     expect(existsSync(path.join(activeWorkspace, 'workspace-probe.json'))).toBe(false);
     expect(offered).toEqual(['workspace-probe', 'approved', 'denied']);

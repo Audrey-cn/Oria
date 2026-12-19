@@ -22,6 +22,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
   const tool = 'mcp__oria_rpe_harness__rpe_start_task';
   const requestPattern = /Format order\.json as (approved|denied)\.json, keep the original\./u;
   const offered: string[] = [];
+  const replies: Array<{ operation: boolean; pending: boolean; malformed: boolean; denied: boolean; markers: string[] }> = [];
   const observed: Array<{ phase: string; scopeOffered: boolean; toolReply: boolean; streaming: boolean }> = [];
   const has = (text: string) => [
     [/请先选择项目文件夹|choose a project folder|select a project folder/iu, 'workspace required'],
@@ -47,6 +48,13 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
       : String(content ?? '');
     const match = requestPattern.exec(prompt);
     const afterTool = body.messages.slice(userIndex + 1).some((m: { role: string }) => m.role === 'tool');
+    if (match && afterTool) {
+      for (const entry of body.messages.slice(userIndex + 1).filter((m: { role: string }) => m.role === 'tool')) {
+        const reply = typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content);
+        const markers = ['invalid_params', 'invalid_input', 'operation_id', 'awaiting_confirmation', 'scope_mismatch', 'input_missing', 'not_found', 'workspace', 'isError', 'arguments', 'validation', 'not a valid tool', 'not available', 'no operation', 'json', 'timeout'].filter((key) => reply.toLowerCase().includes(key.toLowerCase()));
+        replies.push({ operation: /"operation_id"\s*:\s*"[^"]+"/u.test(reply), pending: reply.includes('awaiting_confirmation'), malformed: /malformed|validation|invalid/i.test(reply), denied: /denied|forbidden|unauthorized/i.test(reply), markers });
+      }
+    }
     const enabled = body.tools?.some((t: { function?: { name: string } }) => t.function?.name === tool);
     observed.push({ phase: match?.[1] ?? 'other', scopeOffered: Boolean(enabled), toolReply: afterTool, streaming: Boolean(body.stream) });
     const call = match && !afterTool && enabled ? {
@@ -136,7 +144,11 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
           { state: 'awaiting_confirmation', status: 'pending' },
         ]);
       } catch (cause) {
-        console.log('COMPOSER_ADOPTION', JSON.stringify({ observed, markers: has(await page.locator('body').innerText()) }));
+        const projection = await page.evaluate(async (initial) => ({
+          sameSession: document.querySelector('[data-oria-core-chat-shell]')?.getAttribute('data-oria-core-active-session-id') === initial,
+          tasks: (await window.electronAPI.rpeWorkflow!.listTasks()).map((item) => item.status),
+        }), sessionId);
+        console.log('COMPOSER_ADOPTION', JSON.stringify({ observed, replies, projection, markers: has(await page.locator('body').innerText()) }));
         throw cause;
       }
       await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);

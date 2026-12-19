@@ -1,0 +1,83 @@
+name: Oria RPE component upgrade and rollback rehearsal
+on:
+  push:
+    branches: [dot/oria-rpe-component-roundtrip]
+permissions:
+  contents: read
+env:
+  RPE_CANDIDATE_VERSION: 2.4.3rc2
+  RPE_CANDIDATE_WHEEL_SHA256: 034b95d99fb7ed327178b7b3949be58f7b2c00f258cabe7e7413a6280981efff
+  SOURCE_DATE_EPOCH: '1797558936'
+jobs:
+  roundtrip:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Retain byte-identical sources on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Audrey-cn/rpe-harness
+          ref: 1b041951779624205328efc4e44307246d317a8b
+          path: .rpe-preflight-source
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.15'
+          enable-cache: true
+      - run: uv python install 3.12.16
+      - name: Build exact candidate and verify the anchored digest without changing the bundled lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv build --no-config --python 3.12.16 --wheel --build-constraints tools/rpe-preflight/build-constraints.txt --out-dir .rpe-preflight-wheel .rpe-preflight-source
+          mkdir -p .rpe-stage-tmp/runtime/rpe-wheels
+          cp runtime/rpe-wheels/requirements.txt .rpe-stage-tmp/runtime/rpe-wheels/requirements.txt
+          uv run --no-config --no-project --python 3.12.16 python -I -B tools/rpe-preflight/stage-candidate.py .rpe-stage-tmp ".rpe-preflight-wheel/rpe_harness-$RPE_CANDIDATE_VERSION-py3-none-any.whl" "$RPE_CANDIDATE_VERSION" "$RPE_CANDIDATE_WHEEL_SHA256"
+          git diff --exit-code -- runtime/rpe-wheels
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install tsc -b tsconfig.electron.json
+      - name: Install actual pinned stable runtime
+        run: python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+      - name: Exercise the component manager with the exact candidate and verify the roundtrip was not skipped
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; sys.stdout.write(sys.executable)')"
+          export ORIA_RPE_CANDIDATE="$(node -p 'require("node:path").resolve(process.argv[1])' ".rpe-preflight-wheel/rpe_harness-$RPE_CANDIDATE_VERSION-py3-none-any.whl")"
+          export ORIA_RPE_VERSION="$RPE_CANDIDATE_VERSION"
+          node node_modules/vitest/vitest.mjs run tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component-sandbox.test.ts --reporter=default --reporter=json --outputFile=.rpe-roundtrip.json
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const bytes = readFileSync(process.env.ORIA_RPE_CANDIDATE);
+          const sha256 = createHash('sha256').update(bytes).digest('hex');
+          assert.equal(sha256, process.env.RPE_CANDIDATE_WHEEL_SHA256);
+          const result = JSON.parse(readFileSync('.rpe-roundtrip.json', 'utf8'));
+          const assertions = result.testResults.flatMap((suite) => suite.assertionResults);
+          for (const name of [
+            'switches from bundled to candidate and back on one disposable ledger',
+            'blocks pending approval, unconsumed confirmation, admission and uncertain worker cleanup',
+          ]) {
+            const matches = assertions.filter((test) => test.title === name);
+            assert.equal(matches.length, 1, name);
+            assert.equal(matches[0].status, 'passed', name);
+          }
+          console.log('RPE_COMPONENT_ROUNDTRIP_OK', JSON.stringify({ version: process.env.ORIA_RPE_VERSION, sha256, passed: result.numPassedTests, pending: result.numPendingTests }));
+          JS

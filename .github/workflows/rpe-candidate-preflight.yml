@@ -1,0 +1,109 @@
+name: Oria RPE natural-language composer rehearsal
+
+on:
+  push:
+    branches: [dot/oria-rpe-composer-rehearsal]
+
+permissions:
+  contents: read
+
+env:
+  RPE_CANDIDATE_VERSION: 2.4.3rc2
+  RPE_CANDIDATE_WHEEL_SHA256: 034b95d99fb7ed327178b7b3949be58f7b2c00f258cabe7e7413a6280981efff
+  SOURCE_DATE_EPOCH: '1797558936'
+
+jobs:
+  native-preflight:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+    name: Native package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Retain byte-identical sources on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Audrey-cn/rpe-harness
+          ref: 1b041951779624205328efc4e44307246d317a8b
+          path: .rpe-preflight-source
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.15'
+          enable-cache: true
+      - name: Install pinned standalone build interpreter
+        run: uv python install 3.12.16
+      - name: Build one pinned wheel and require exact digest before use
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv build --no-config --python 3.12.16 --wheel --build-constraints tools/rpe-preflight/build-constraints.txt --out-dir .rpe-preflight-wheel .rpe-preflight-source
+          uv venv --python 3.12.16 .rpe-preflight-old
+          old=.rpe-preflight-old/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then old=.rpe-preflight-old/Scripts/python.exe; fi
+          uv pip install --python "$old" --offline --no-index --require-hashes --find-links runtime/rpe-wheels --requirements runtime/rpe-wheels/requirements.txt
+          uv run --no-config --no-project --python 3.12.16 python -I -B tools/rpe-preflight/test-wheel-stage.py
+          uv run --no-config --no-project --python 3.12.16 python -I -B tools/rpe-preflight/stage-candidate.py . ".rpe-preflight-wheel/rpe_harness-$RPE_CANDIDATE_VERSION-py3-none-any.whl" "$RPE_CANDIDATE_VERSION" "$RPE_CANDIDATE_WHEEL_SHA256"
+      - run: node tools/install-locked.mjs
+      - run: npm run ensure:electron
+      - run: npm run oria-core:source:verify
+      - run: npm run oria-core:python:prepare:${{ matrix.target }}
+      - run: npm run build
+      - name: Build unpacked candidate, no publish or artifact upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) npx --no-install electron-builder --linux --x64 --dir --publish never ;;
+            macOS) npx --no-install electron-builder --mac --arm64 --dir --publish never ;;
+            Windows) npx --no-install electron-builder --win --x64 --dir --config.npmRebuild=false --publish never ;;
+            *) exit 1 ;;
+          esac
+      - name: Verify app resources and actual installed wheel plus scoped Host
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) app=release/linux-unpacked; executable="$app/oria"; resources="$app/resources"; py=bin/oria-engine ;;
+            macOS) app=release/mac-arm64/Oria.app/Contents; executable="$app/MacOS/Oria"; resources="$app/Resources"; py=bin/oria-engine ;;
+            Windows) app=release/win-unpacked; executable="$app/Oria.exe"; resources="$app/resources"; py=oria-engine.exe ;;
+            *) exit 1 ;;
+          esac
+          node tools/verify-package-runtime.mjs --executable "$executable" --resources "$resources"
+          installed_py="$resources/oria-engine/python/$py"
+          "./$installed_py" -I -B tools/rpe-preflight/verify-wheel-origin.py ".rpe-preflight-wheel/rpe_harness-$RPE_CANDIDATE_VERSION-py3-none-any.whl" "$RPE_CANDIDATE_WHEEL_SHA256" "$RPE_CANDIDATE_VERSION"
+          old=.rpe-preflight-old/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then old=.rpe-preflight-old/Scripts/python.exe; fi
+          abspath() { node -e 'console.log(require("node:path").resolve(process.argv[1]))' "$1"; }
+          node tools/rpe-preflight/check.mjs "$(abspath .rpe-preflight-evidence)" "$(abspath .)" "$(abspath "$installed_py")" "$(abspath "$old")" "$(git rev-parse HEAD)" 1b041951779624205328efc4e44307246d317a8b 6a91f201303220759fdac9509c5cd600b0148a13466a482c4dec29a3e9f799cb
+
+      - name: Exercise the real packaged RPE composer and approval UI (synthetic localhost)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          NEW_CC_SKIP_PACKAGED_E2E: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+          # Configure the stock, locked Electron sandbox on this disposable runner.
+          # Never launch unsandboxed merely to make this check green.
+          helper="$PWD/release/linux-unpacked/chrome-sandbox"
+          test -f "$helper" && test ! -L "$helper"
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+          test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:4755'
+          xvfb-run -a npx --no-install playwright test tests/electron/rpe-composer-rehearsal.spec.ts --config playwright.electron.config.ts --workers=1 --reporter=line

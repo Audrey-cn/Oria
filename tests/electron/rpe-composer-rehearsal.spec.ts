@@ -144,10 +144,28 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
           { state: 'awaiting_confirmation', status: 'pending' },
         ]);
       } catch (cause) {
-        const projection = await page.evaluate(async (initial) => ({
-          sameSession: document.querySelector('[data-oria-core-chat-shell]')?.getAttribute('data-oria-core-active-session-id') === initial,
-          tasks: (await window.electronAPI.rpeWorkflow!.listTasks()).map((item) => item.status),
-        }), sessionId);
+        const projection = await page.evaluate(async ({ initial, expectedWorkspace, testRoot }) => {
+          const api = window.electronAPI.rpeWorkflow!;
+          const categories = ['input', 'file', 'source', 'workspace', 'path', 'missing', 'not found', 'scope', 'adapter', 'permission'];
+          const tasks = await Promise.all((await api.listTasks()).map(async (item) => {
+            const detail = await api.showTask({ operationId: item.operationId });
+            const facts = [...detail.missing, ...detail.errors].join(' ').toLowerCase();
+            return {
+              status: item.status, readback: detail.status,
+              sameWorkspace: item.workspace === expectedWorkspace,
+              isTestRoot: item.workspace === testRoot,
+              underTestRoot: item.workspace.startsWith(testRoot + '/'),
+              counts: [detail.missing.length, detail.errors.length],
+              categories: categories.filter((word) => facts.includes(word)),
+              inputNamed: detail.draft?.execution != null &&
+                (detail.draft.execution as Record<string, unknown>).input_path === 'order.json',
+            };
+          }));
+          return {
+            sameSession: document.querySelector('[data-oria-core-chat-shell]')?.getAttribute('data-oria-core-active-session-id') === initial,
+            tasks,
+          };
+        }, { initial: sessionId, expectedWorkspace: workspace, testRoot: root });
         console.log('COMPOSER_ADOPTION', JSON.stringify({ observed, replies, projection, markers: has(await page.locator('body').innerText()) }));
         throw cause;
       }

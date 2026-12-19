@@ -20,8 +20,17 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
   const input = path.join(workspace, 'order.json');
   const source = 'Local RPE rehearsal ready';
   const tool = 'mcp__oria_rpe_harness__rpe_start_task';
-  const requestPattern = /^Format order\.json as (approved|denied)\.json, keep the original\.$/u;
+  const requestPattern = /Format order\.json as (approved|denied)\.json, keep the original\./u;
   const offered: string[] = [];
+  const observed: Array<{ phase: string; scopeOffered: boolean; toolReply: boolean; streaming: boolean }> = [];
+  const has = (text: string) => [
+    [/请先选择项目文件夹|choose a project folder|select a project folder/iu, 'workspace required'],
+    [/没有提交任务|当前组件不支持|支持受限 JSON/iu, 'scoped request refused before dispatch'],
+    [/模型未发起受限工具调用/iu, 'runtime received no tool call'],
+    [/已停止额外或不完整的操作/iu, 'runtime stopped incomplete call'],
+    [/RPE workflow proposals|RPE 工作流提案/iu, 'review panel rendered'],
+    [/Local review prepared/u, 'provider consumed tool reply'],
+  ].filter(([pattern]) => (pattern as RegExp).test(text)).map(([, label]) => label);
   const peer = createServer(async (req, res) => {
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
       res.setHeader('Content-Type', 'application/json');
@@ -32,9 +41,14 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const userIndex = body.messages.findLastIndex((m: { role: string }) => m.role === 'user');
-    const match = requestPattern.exec(String(body.messages[userIndex]?.content ?? ''));
+    const content = body.messages[userIndex]?.content;
+    const prompt = Array.isArray(content)
+      ? content.map((block: { text?: string }) => block.text ?? '').join('\n')
+      : String(content ?? '');
+    const match = requestPattern.exec(prompt);
     const afterTool = body.messages.slice(userIndex + 1).some((m: { role: string }) => m.role === 'tool');
     const enabled = body.tools?.some((t: { function?: { name: string } }) => t.function?.name === tool);
+    observed.push({ phase: match?.[1] ?? 'other', scopeOffered: Boolean(enabled), toolReply: afterTool, streaming: Boolean(body.stream) });
     const call = match && !afterTool && enabled ? {
       id: 'call_' + match[1],
       type: 'function',
@@ -110,10 +124,21 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
       const before = new Set((await reviews()).map((review) => review.operationId));
       await composer.fill('Format order.json as ' + name + '.json, keep the original.');
       await composer.press('Enter');
+      try {
+        await expect.poll(() => offered.filter((phase) => phase === name), { timeout: 20_000 }).toEqual([name]);
+      } catch (cause) {
+        console.log('COMPOSER_ADMISSION', JSON.stringify({ observed, markers: has(await page.locator('body').innerText()) }));
+        throw cause;
+      }
       const added = async () => (await reviews()).filter((review) => !before.has(review.operationId));
-      await expect.poll(added, { timeout: 45_000 }).toMatchObject([
-        { state: 'awaiting_confirmation', status: 'pending' },
-      ]);
+      try {
+        await expect.poll(added, { timeout: 30_000 }).toMatchObject([
+          { state: 'awaiting_confirmation', status: 'pending' },
+        ]);
+      } catch (cause) {
+        console.log('COMPOSER_ADOPTION', JSON.stringify({ observed, markers: has(await page.locator('body').innerText()) }));
+        throw cause;
+      }
       await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);
       const [review] = await added();
       return review;

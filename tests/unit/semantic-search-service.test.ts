@@ -80,6 +80,30 @@ describe('buildOrUpdateIndex', () => {
     });
     expect(store.files['a.ts']).toBeUndefined(); // not committed on failure
   });
+
+  it('resumes files split by the per-pass chunk budget', async () => {
+    const files = Array.from({ length: 100 }, (_, fileIndex) =>
+      file(
+        `f${fileIndex}.ts`,
+        Array.from(
+          { length: 21 },
+          (_, fnIndex) => `export function f${fileIndex}_${fnIndex}() { return ${fnIndex}; }`
+        ).join('\n')
+      )
+    );
+
+    const first = await buildOrUpdateIndex(files, { storePath, transport });
+    const firstCount = Object.values(first.files).reduce((sum, entry) => sum + entry.chunks.length, 0);
+    expect(firstCount).toBeLessThan(2100);
+
+    const second = await buildOrUpdateIndex(files, { storePath, transport });
+    const secondCount = Object.values(second.files).reduce((sum, entry) => sum + entry.chunks.length, 0);
+    expect(secondCount).toBe(2100);
+
+    embedCalls = [];
+    await buildOrUpdateIndex(files, { storePath, transport });
+    expect(embedCalls.flat()).toHaveLength(0);
+  });
 });
 
 describe('searchIndex', () => {

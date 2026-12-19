@@ -93,3 +93,14 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then old=.rpe-preflight-old/Scripts/python.exe; fi
           abspath() { node -e 'console.log(require("node:path").resolve(process.argv[1]))' "$1"; }
           node tools/rpe-preflight/check.mjs "$(abspath .rpe-preflight-evidence)" "$(abspath .)" "$(abspath "$installed_py")" "$(abspath "$old")" "$(git rev-parse HEAD)" 1b041951779624205328efc4e44307246d317a8b 6a91f201303220759fdac9509c5cd600b0148a13466a482c4dec29a3e9f799cb
+
+      - name: Exercise the real packaged RPE approval UI (synthetic localhost)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          NEW_CC_SKIP_PACKAGED_E2E: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+          xvfb-run -a npx --no-install playwright test tests/electron/rpe-approval-rehearsal.spec.ts --config playwright.electron.config.ts --workers=1 --reporter=line

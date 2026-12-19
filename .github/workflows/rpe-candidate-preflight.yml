@@ -59,6 +59,7 @@ jobs:
           old=.rpe-preflight-old/bin/python
           if [[ "$RUNNER_OS" == Windows ]]; then old=.rpe-preflight-old/Scripts/python.exe; fi
           uv pip install --python "$old" --offline --no-index --require-hashes --find-links runtime/rpe-wheels --requirements runtime/rpe-wheels/requirements.txt
+          uv run --no-config --no-project --python 3.12.16 python -I -B tools/rpe-preflight/test-wheel-stage.py
           uv run --no-config --no-project --python 3.12.16 python -I -B tools/rpe-preflight/stage-candidate.py . ".rpe-preflight-wheel/rpe_harness-$RPE_CANDIDATE_VERSION-py3-none-any.whl" "$RPE_CANDIDATE_VERSION" "$RPE_CANDIDATE_WHEEL_SHA256"
       - run: node tools/install-locked.mjs
       - run: npm run ensure:electron

@@ -8,10 +8,16 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
 import { createHash } from 'crypto';
 import type { EmbeddedChunk } from './types';
+import type { CodeChunk } from './types';
 
 export interface FileIndexEntry {
   hash: string;
   chunks: EmbeddedChunk[];
+  pending?: {
+    hash: string;
+    chunks: CodeChunk[];
+    embedded: EmbeddedChunk[];
+  };
 }
 
 export interface SemanticStore {

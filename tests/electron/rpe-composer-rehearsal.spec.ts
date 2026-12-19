@@ -110,7 +110,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     await expect(composer).toBeVisible();
     await composer.fill('Prepare the local review fixture');
     await composer.press('Enter');
-    await expect(page.getByText(source, { exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole('paragraph').filter({ hasText: /^Local RPE rehearsal ready$/u })).toBeVisible({ timeout: 45_000 });
     await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);
     const sessionId = await page.locator('[data-oria-core-chat-shell]')
       .getAttribute('data-oria-core-active-session-id');

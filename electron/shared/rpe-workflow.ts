@@ -14,6 +14,7 @@ export interface RpeHostCapabilities {
   catalogSha256?: string;
   sandboxBackend?: string | null;
   mcpStdio?: boolean;
+  scopedJson?: boolean;
 }
 
 export interface RpeWorkflowStatus {

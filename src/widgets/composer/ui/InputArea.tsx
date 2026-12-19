@@ -1,3 +1,10 @@
+import {
+  clarificationHint,
+  hasExplicitRpeScope,
+  isScopedRpeTurn,
+  naturalIntent,
+  previewDraft,
+} from '../../../../electron/shared/rpe-natural-intent';
 import { FileText, FileUp, Lightbulb, X } from 'lucide-react';
 import {
   FormEvent,
@@ -899,6 +906,23 @@ export function InputArea({
       showTurnControlNotice(labels.otherTaskRunning);
       return;
     }
+    const request = contentOverride ?? trimmedInput;
+    const fileIntent = naturalIntent(request);
+    if (fileIntent?.kind === 'clarify') {
+      textareaRef.current?.focus();
+      return;
+    }
+    if (
+      (fileIntent || hasExplicitRpeScope(request)) &&
+      (isResponding || attachmentPaths.length || goalArmed)
+    ) {
+      showTurnControlNotice(
+        language === 'zh'
+          ? '请等当前任务结束后单独发送，写明项目内的文件名和操作。'
+          : 'Send separately when idle. Specify the workspace file and action.'
+      );
+      return;
+    }
     if (isLocalComposerCommand) {
       const accepted = await onSend(undefined, attachmentPaths);
       if (accepted && attachmentImportRef.current.generation === generation) setAttachmentPaths([]);
@@ -942,6 +966,14 @@ export function InputArea({
     if (!trimmedInput || !isResponding || isOtherSessionResponding) return;
     if (capabilities.runningSubmit === 'hidden') return;
     const generation = attachmentImportRef.current.generation;
+    if (isScopedRpeTurn(trimmedInput)) {
+      showTurnControlNotice(
+        language === 'zh'
+          ? '请在本轮结束后单独发送文件请求。'
+          : 'Send this file request separately after the current turn.'
+      );
+      return;
+    }
     const steered = await onSteer(trimmedInput);
     if (attachmentImportRef.current.generation !== generation) return;
     if (!steered) {
@@ -1714,6 +1746,8 @@ export function InputArea({
     : selectedProjectName
       ? labels.projectPlaceholder
       : labels.placeholder;
+  const intent = naturalIntent(input);
+  const suggestedFile = intent?.kind === 'clarify' ? previewDraft(input) : null;
   const effectiveSendLabel = goalArmed ? labels.setGoal : labels.send;
   const queuePanel =
     capabilities.runningSubmit === 'queue'
@@ -1951,6 +1985,42 @@ export function InputArea({
                 language={language}
                 enabled={composerTabRewriteEnabled}
               />
+              {intent && (
+                <div
+                  role="status"
+                  data-rpe-intent={intent.kind}
+                  className="mx-3 mb-1 break-words text-xs text-text-400"
+                >
+                  {intent.kind === 'read'
+                    ? language === 'zh'
+                      ? `只读预览 · ${intent.source} 内容将发给当前模型，不写入文件`
+                      : `Read only · Send ${intent.source} to the current model. No writes.`
+                    : intent.kind === 'copy'
+                      ? language === 'zh'
+                        ? `${intent.style === 'pretty' ? '格式化' : '压缩'}副本 · 需审批 · ${intent.source} → ${intent.target} · 保留原件`
+                        : `${intent.style === 'pretty' ? 'Format' : 'Minify'} · Approval required · ${intent.source} → ${intent.target} · Keep original`
+                      : clarificationHint(input, language === 'zh')}
+                  {suggestedFile && !attachmentPaths.length && !goalArmed && !isResponding && (
+                    <button
+                      type="button"
+                      data-rpe-clarify-preview
+                      className="ml-2 underline"
+                      onClick={() => {
+                        const draft =
+                          language === 'zh' ? '预览 ' + suggestedFile : 'preview ' + suggestedFile;
+                        nextTurn.dismiss();
+                        onInputChange(draft);
+                        setCaretPos(draft.length);
+                        textareaRef.current?.focus();
+                      }}
+                    >
+                      {language === 'zh'
+                        ? '填入只读预览 · ' + suggestedFile
+                        : 'Draft read-only preview · ' + suggestedFile}
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="obsidian-composer-textarea-row relative">
                 {nextTurn.suggestion ? (
                   <div

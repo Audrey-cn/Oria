@@ -1,3 +1,8 @@
+import {
+  hasExplicitRpeScope,
+  isScopedRpeTurn,
+  naturalIntent,
+} from '../../shared/rpe-natural-intent';
 import { randomUUID } from 'node:crypto';
 import { readOriaEnv } from '../../shared/oria-env';
 import { pathsReferToSameLocation } from '../../shared/path-identity';
@@ -640,6 +645,13 @@ export function createOriaCoreRuntimeService(
         : undefined;
     const workbenchContext =
       typeof preparedContext === 'string' ? preparedContext : preparedContext?.text;
+    const request = input.text ?? '';
+    const intent = ownerId > 0 ? naturalIntent(request) : null;
+    const needsScope = ownerId > 0 && (intent !== null || hasExplicitRpeScope(request));
+    if (intent?.kind === 'clarify')
+      throw new Error(
+        '请明确文件名和操作，例如「预览 input.json」或「把 input.json 格式化另存为 output.json」。'
+      );
     const rpeServer =
       getRpeWorkflow && workspace
         ? await Promise.resolve()
@@ -654,6 +666,12 @@ export function createOriaCoreRuntimeService(
               return null;
             })
         : null;
+    if (needsScope && !rpeServer?.args.includes('--proposal-scope'))
+      throw new Error(
+        workspace
+          ? '没有提交任务。请启用支持受限 JSON 的 RPE 组件；如果当前组件不支持，请先升级。'
+          : '请先选择项目文件夹。没有提交受限 JSON 任务。'
+      );
     session.assertCurrent();
     const surface = {
       ...(input.engineeringStrictMode
@@ -666,6 +684,19 @@ export function createOriaCoreRuntimeService(
           command: rpeServer.command,
           args: rpeServer.args,
           env: rpeServer.env,
+          ...(intent
+            ? {
+                recovery:
+                  intent.kind === 'read'
+                    ? { input_path: intent.source }
+                    : {
+                        task: (input.text ?? '').trim(),
+                        input_path: intent.source,
+                        output_path: intent.target,
+                        style: intent.style,
+                      },
+              }
+            : {}),
           ...(rpeServer.clarify ? { clarify: rpeServer.clarify } : {}),
           ...(rpeServer.workflowHints?.length ? { suggestions: rpeServer.workflowHints } : {}),
           ...(rpeServer.workflowRules?.length ? { rules: rpeServer.workflowRules } : {}),
@@ -1196,6 +1227,7 @@ export function createOriaCoreRuntimeService(
                         : undefined;
                     // A detached older owner refuses unknown fields before admitting the prompt.
                     if (
+                      stdio.args.includes('--proposal-scope') ||
                       !Array.isArray(fields) ||
                       fields.length !== 1 ||
                       fields[0] !== 'oria_rpe_stdio'
@@ -1317,6 +1349,8 @@ export function createOriaCoreRuntimeService(
     },
     async steer(ownerId, input) {
       requireOwner(ownerId, input.sessionId);
+      if (ownerId > 0 && isScopedRpeTurn(input.text))
+        throw new Error('Send a scoped JSON request as a separate turn.');
       const response = object(
         await supervisor.request('session.steer', {
           session_id: liveSessionId(input.sessionId),

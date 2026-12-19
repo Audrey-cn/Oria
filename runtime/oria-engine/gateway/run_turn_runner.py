@@ -1224,10 +1224,14 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                     raise
             else:
                 scope.enter_context(api_policy_scope())
-                from gateway.session_oria_rpe import rpe_turn_toolset
+                from gateway.session_oria_rpe import natural_rpe_mode, rpe_turn_toolset
                 from gateway.session_surface import surface_rpe_stdio
                 rpe_toolset = scope.enter_context(rpe_turn_toolset(surface_rpe_stdio(), policy))
-                if rpe_toolset is not None:
+                if natural_rpe_mode(surface_rpe_stdio()):
+                    if rpe_toolset is None:
+                        raise RuntimeError('Scoped RPE unavailable. No fallback tools are authorized.')
+                    self._ctx.enabled_toolsets = [rpe_toolset]
+                elif rpe_toolset is not None:
                     self._ctx.enabled_toolsets = [*self._ctx.enabled_toolsets, rpe_toolset]
                 bind_turn_workspace(policy, self._ctx.session_id)
                 result = self._run_sync_scoped()

@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRpeWorkflowService } from '../../electron/modules/rpe-workflow/service';
 import type { RpeTaskDraft } from '../../electron/modules/rpe-workflow/types';
+import type { RpeMcpServerOptions } from '../../electron/modules/rpe-workflow/mcp-connector';
 
 const capabilities = {
   schema_version: 'rpe.host/v1',
@@ -1114,6 +1115,68 @@ describe('RPE workflow service', () => {
   );
 });
 
+const scopeRequests = [
+  'preview input.json',
+  'format input.json as output.json',
+  '[RPE] pretty input.json output.json',
+  '[RPE] preview input.json',
+];
+
+it.each(scopeRequests)(
+  'does not construct an MCP configuration without scoped support: %s',
+  async (text) => {
+    const runHostCommand = vi.fn().mockResolvedValue({ ...capabilities, version: '2.4.2' });
+    const buildMcpConfig = vi.fn(
+      async ({ dbPath, owner, sessionId, workspaceRoot }: RpeMcpServerOptions) => ({
+        command: 'python3',
+        key: { sourceKind: 'connector' as const, sourceId: 'oria-rpe-harness' },
+        displayName: 'RPE',
+        trustedBuiltin: true as const,
+        env: {},
+        args: [
+          '-I',
+          '-B',
+          '-X',
+          'utf8',
+          '-m',
+          'rpe_harness',
+          'mcp',
+          '--db',
+          dbPath,
+          '--owner',
+          owner,
+          '--session-id',
+          sessionId,
+          '--workspace',
+          workspaceRoot,
+        ],
+      })
+    );
+    const service = createRpeWorkflowService({
+      runner: { runHostCommand },
+      dbPath: '/managed/rpe.sqlite',
+      bundledOriaCoreVersion: 'test',
+      buildMcpConfig,
+    });
+    const workspace = realpathSync(tmpdir());
+    try {
+      await expect(
+        service.getMcpServerConfig(1, 's', workspace, { profile: 'default', text })
+      ).resolves.toBeNull();
+      expect(buildMcpConfig).not.toHaveBeenCalled();
+      const ordinary = await service.getMcpServerConfig(1, 's', workspace, {
+        profile: 'default',
+        text: 'hello',
+      });
+      expect(ordinary?.args).toBeDefined();
+      expect(ordinary?.args).not.toContain('--proposal-scope');
+      expect(buildMcpConfig).toHaveBeenCalledTimes(1);
+    } finally {
+      service.dispose();
+    }
+  }
+);
+
 it('lets a prompt proceed while a cold capability probe finishes for the next turn', async () => {
   vi.useFakeTimers();
   const probe = Promise.withResolvers<typeof capabilities>();
@@ -1399,32 +1462,36 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
     const request = { raw: 'Normalize JSON', sessionId: 'lifecycle-test', workspace, draft };
     const source = await service.startTask(7, request);
     expect(source.status, JSON.stringify(source)).toBe('awaiting_confirmation');
-    const operationId = source.operationId!;
-    const handedOff = await service.handoffOperation(7, operationId, 8);
+    const sourceId = source.operationId!;
+    const handedOff = await service.handoffOperation(7, sourceId, 8);
     expect(handedOff.status, JSON.stringify(handedOff)).toBe('awaiting_confirmation');
-    expect(handedOff.operationId).not.toBe(operationId);
-    expect(await service.showTask(8, { operationId: handedOff.operationId! })).toMatchObject({
+    expect(handedOff.operationId).not.toBe(sourceId);
+    const received = await service.showTask(8, { operationId: handedOff.operationId! });
+    expect(received).toMatchObject({
       status: 'awaiting_confirmation',
       confirmationId: null,
     });
-    const confirmed = await service.confirmTask(7, {
+    // A handoff can revoke the original operation. Only the receiving window
+    // should approve and run the new proposal, including on earlier Hosts.
+    const operationId = handedOff.operationId!;
+    const confirmed = await service.confirmTask(8, {
       operationId,
-      digest: source.digest!,
-      generation: source.generation!,
+      digest: received.digest!,
+      generation: received.generation!,
     });
     expect(confirmed.status, JSON.stringify(confirmed)).toBe('confirmed');
-    const unverified = await service.startTask(7, { ...request, fromOperationId: operationId });
+    const unverified = await service.startTask(8, { ...request, fromOperationId: operationId });
     expect(unverified).toMatchObject({
       status: 'missing',
       missing: ['verified_upstream_artifact'],
     });
-    const denied = await service.startTask(8, { ...request, fromOperationId: operationId });
+    const denied = await service.startTask(7, { ...request, fromOperationId: operationId });
     expect(denied).toMatchObject({ status: 'forbidden', operationId: null });
-    const executed = await service.executeOperation(7, operationId);
+    const executed = await service.executeOperation(8, operationId);
     expect(executed.status, JSON.stringify(executed)).toBe('succeeded');
     expect(executed.artifact).toMatchObject({ path: outputPath, published: true });
     expect(JSON.parse(readFileSync(outputPath, 'utf8'))).toEqual({ hello: 'world' });
-    const next = await service.startTask(7, {
+    const next = await service.startTask(8, {
       ...request,
       fromOperationId: operationId,
       draft: {

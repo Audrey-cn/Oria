@@ -258,3 +258,58 @@ panel requires users to explicitly narrow their goal to the displayed mode,
 sheet and output controls; it does not claim to interpret arbitrary prose.
 The browser mock defaults on and advertises sample capability metadata, but
 still reports Host unavailable and produces no execution receipts.
+
+## Experimental scoped JSON turns
+
+A desktop turn can opt in by placing one of these commands in the user message.
+Supply the record separately for preview. A preview does not grant file-reading rights.
+
+```text
+[RPE] preview input.json
+[RPE] pretty input.json output.json
+[RPE] minify input.json result.json
+```
+
+Only the two exact copy forms allow a proposal. Use different workspace-root JSON
+basenames without spaces. Other messages starting with the marker, including
+incomplete requests, restrict this RPE connection to capabilities. Ordinary chat
+and Bot turns retain their existing behavior. This policy does not cover shell
+tools or unrelated MCP servers.
+
+The desktop passes a digest of the trimmed copy command or the literal preview
+mode to a fresh RPE stdio server. The gateway preserves this launch restriction
+across queue restore. The server checks the quoted command, capability, style,
+paths and constraints before creating a proposal. Confirmation and execution
+remain separate Host actions. The digest commits to the command but does not
+authenticate a caller. Trust depends on the desktop controlling process launch.
+
+Requires a development RPE with the proposal-scope option and an isolated
+database. The existing 2.4.2 wheel does not implement scoped turns. Do not
+reuse a production ledger or retry a failed scoped launch without its scope.
+
+### Scoped JSON turns
+
+A supported standalone sentence such as `帮我看看 order.json，先别改` or
+`format order.json as pretty.json` selects one action before inference.
+Preview sends up to 8192 bytes of named JSON to the selected model.
+Copy binds the original sentence, source, target and style. It can only
+produce a review. Confirming and running remain separate desktop actions.
+An ambiguous recognized request stays in the composer. Unsupported prose
+may follow ordinary chat rules. Do not rely on this grammar for other tasks.
+The development Host must advertise `scoped_json_v1`. Never downgrade a
+scoped request to an unscoped turn if the gateway or Host rejects it.
+
+### Mismatched model calls and missing authorization
+
+For a named natural-language operation, the desktop additionally supplies
+the exact admitted arguments on the private turn surface. The gateway checks
+their digest before activation. One mismatched structured JSON call can be
+discarded and replaced with the original preview or review request before
+dispatch. RPE then checks the arguments again. No execution or approval is
+inferred. No calls are synthesized from prose. Extra calls, batches and
+unrelated tools are stopped. This is a per-turn guard, not a retry of an
+already dispatched operation or a cross-process exactly-once guarantee.
+
+Recognized questions can fill an editable preview draft. A separate send is
+required. Incomplete copy requests ask for a new name without guessing one.
+Other prose outside the supported grammar can still follow ordinary chat.

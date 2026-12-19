@@ -469,6 +469,73 @@ it.each([true, false])(
   }
 );
 
+it.each(['preview input.json', '[RPE] pretty input.json output.json', '[RPE] preview input.json'])(
+  'keeps unsupported scoped requests out of the prompt, queue and steer transports: %s',
+  async (text) => {
+    const { port, request, directory } = await fixture();
+    const workspace = path.dirname(directory);
+    request.mockImplementation(async (method, params) => {
+      if (method === 'session.create')
+        return {
+          session_id: 'durable',
+          stored_session_id: 'durable',
+          workspace_kind: 'project',
+          project_id: 'project-test',
+          cwd: workspace,
+          info: { cwd: workspace },
+        };
+      return { ...receipt, input_id: params.input_id };
+    });
+    const getMcpServerConfig = vi.fn(async () => null);
+    const service = createOriaCoreRuntimeService(
+      port,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => ({ getMcpServerConfig, adoptMcpTask: vi.fn() })
+    );
+    try {
+      const { sessionId } = await service.createSession(1, {
+        workspaceKind: 'project',
+        projectId: 'project-test',
+        cwd: workspace,
+      });
+      await expect(
+        service.submitPrompt(1, { sessionId, text, submissionId: randomUUID() })
+      ).rejects.toThrow(/没有提交任务.*支持受限 JSON.*RPE.*升级/);
+      expect(getMcpServerConfig).toHaveBeenCalledWith(1, sessionId, workspace, {
+        profile: 'default',
+        text,
+      });
+      await expect(
+        service.enqueueTurn(1, { sessionId, text, idempotencyKey: 'one', expectedRevision: 0 })
+      ).rejects.toThrow(/separate turn/);
+      await expect(
+        service.editQueuedTurn(1, { sessionId, queueItemId: 'one', text, expectedRevision: 0 })
+      ).rejects.toThrow(/separate turn/);
+      await expect(service.steer(1, { sessionId, text })).rejects.toThrow(/separate turn/);
+      expect(
+        request.mock.calls.some(([method]) =>
+          [
+            'prompt.submit',
+            'session.queue.enqueue',
+            'session.queue.edit',
+            'session.steer',
+          ].includes(method)
+        )
+      ).toBe(false);
+      await expect(
+        service.submitPrompt(1, { sessionId, text: 'hello', submissionId: randomUUID() })
+      ).resolves.toMatchObject({ accepted: true, admissionId: receipt.admission_id });
+    } finally {
+      await service.shutdown();
+    }
+  }
+);
+
 it('does not dispatch if durable storage is unavailable', async () => {
   const { port, directory } = await fixture();
   const box = createPromptOutbox(port);

@@ -56,6 +56,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Verify RPE runtime lock contracts
+        run: npm run verify:rpe-runtime-lock
+
       - name: Unit tests with coverage (hard-fail artifact gate)
         run: npm run test:coverage && npm run test:core
         env:

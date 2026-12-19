@@ -1,5 +1,7 @@
 import {
   clarificationHint,
+  hasExplicitRpeScope,
+  isScopedRpeTurn,
   naturalIntent,
   previewDraft,
 } from '../../../../electron/shared/rpe-natural-intent';
@@ -904,12 +906,16 @@ export function InputArea({
       showTurnControlNotice(labels.otherTaskRunning);
       return;
     }
-    const fileIntent = naturalIntent(contentOverride ?? trimmedInput);
+    const request = contentOverride ?? trimmedInput;
+    const fileIntent = naturalIntent(request);
     if (fileIntent?.kind === 'clarify') {
       textareaRef.current?.focus();
       return;
     }
-    if (fileIntent && (isResponding || attachmentPaths.length || goalArmed)) {
+    if (
+      (fileIntent || hasExplicitRpeScope(request)) &&
+      (isResponding || attachmentPaths.length || goalArmed)
+    ) {
       showTurnControlNotice(
         language === 'zh'
           ? '请等当前任务结束后单独发送，写明项目内的文件名和操作。'
@@ -960,7 +966,7 @@ export function InputArea({
     if (!trimmedInput || !isResponding || isOtherSessionResponding) return;
     if (capabilities.runningSubmit === 'hidden') return;
     const generation = attachmentImportRef.current.generation;
-    if (naturalIntent(trimmedInput)) {
+    if (isScopedRpeTurn(trimmedInput)) {
       showTurnControlNotice(
         language === 'zh'
           ? '请在本轮结束后单独发送文件请求。'

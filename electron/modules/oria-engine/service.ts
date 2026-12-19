@@ -1,4 +1,8 @@
-import { naturalIntent } from '../../shared/rpe-natural-intent';
+import {
+  hasExplicitRpeScope,
+  isScopedRpeTurn,
+  naturalIntent,
+} from '../../shared/rpe-natural-intent';
 import { randomUUID } from 'node:crypto';
 import { readOriaEnv } from '../../shared/oria-env';
 import { pathsReferToSameLocation } from '../../shared/path-identity';
@@ -641,7 +645,9 @@ export function createOriaCoreRuntimeService(
         : undefined;
     const workbenchContext =
       typeof preparedContext === 'string' ? preparedContext : preparedContext?.text;
-    const intent = ownerId > 0 ? naturalIntent(input.text ?? '') : null;
+    const request = input.text ?? '';
+    const intent = ownerId > 0 ? naturalIntent(request) : null;
+    const needsScope = ownerId > 0 && (intent !== null || hasExplicitRpeScope(request));
     if (intent?.kind === 'clarify')
       throw new Error(
         '请明确文件名和操作，例如「预览 input.json」或「把 input.json 格式化另存为 output.json」。'
@@ -660,8 +666,12 @@ export function createOriaCoreRuntimeService(
               return null;
             })
         : null;
-    if (intent && !rpeServer?.args.includes('--proposal-scope'))
-      throw new Error('请先选择项目文件夹，并启用支持此范围的 RPE。没有提交任务。');
+    if (needsScope && !rpeServer?.args.includes('--proposal-scope'))
+      throw new Error(
+        workspace
+          ? '没有提交任务。请启用支持受限 JSON 的 RPE 组件；如果当前组件不支持，请先升级。'
+          : '请先选择项目文件夹。没有提交受限 JSON 任务。'
+      );
     session.assertCurrent();
     const surface = {
       ...(input.engineeringStrictMode
@@ -1339,7 +1349,7 @@ export function createOriaCoreRuntimeService(
     },
     async steer(ownerId, input) {
       requireOwner(ownerId, input.sessionId);
-      if (ownerId > 0 && naturalIntent(input.text))
+      if (ownerId > 0 && isScopedRpeTurn(input.text))
         throw new Error('Send a scoped JSON request as a separate turn.');
       const response = object(
         await supervisor.request('session.steer', {

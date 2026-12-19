@@ -551,11 +551,15 @@ export function createRpeWorkflowService(options: ServiceOptions) {
     if (!options.buildMcpConfig || !enabledOwners.has(ownerId) || !isRpeHostIdentifier(sessionId)) {
       return null;
     }
+    const scope = ownerId > 0 ? proposalScope(context?.text ?? '') : null;
     // The optional connector must not hold a chat turn for the full cold-start scan.
     // Keep the shared probe alive so subsequent turns can use its verified result.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const status = await Promise.race([
-      getStatus(ownerId, !/\bRPE\b|\.(?:csv|xlsx|json)\b|工作簿|去重/iu.test(context?.text ?? '')),
+      getStatus(
+        ownerId,
+        scope === null && !/\bRPE\b|\.(?:csv|xlsx|json)\b|工作簿|去重/iu.test(context?.text ?? '')
+      ),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), CAPABILITY_TIMEOUT_MS);
       }),
@@ -563,6 +567,7 @@ export function createRpeWorkflowService(options: ServiceOptions) {
     if (
       !status?.available ||
       status.capabilities?.mcpStdio === false ||
+      (scope !== null && status.capabilities?.scopedJson !== true) ||
       !enabledOwners.has(ownerId)
     ) {
       return null;
@@ -589,13 +594,7 @@ export function createRpeWorkflowService(options: ServiceOptions) {
       sessionId: hostSessionId,
       workspaceRoot: root,
     });
-    const scope = ownerId > 0 ? proposalScope(context?.text ?? '') : null;
     if (scope !== null) {
-      if (
-        (scope.startsWith('read-') || scope.startsWith('copy-')) &&
-        !status.capabilities?.scopedJson
-      )
-        return null;
       // Keep the workspace last for the gateway's canonical workspace check.
       // Older Hosts reject the new flag. Never retry without the selected scope.
       config.args.splice(-8, 0, '--proposal-scope', scope);

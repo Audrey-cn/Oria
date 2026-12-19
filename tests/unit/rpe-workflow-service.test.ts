@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRpeWorkflowService } from '../../electron/modules/rpe-workflow/service';
 import type { RpeTaskDraft } from '../../electron/modules/rpe-workflow/types';
+import type { RpeMcpServerOptions } from '../../electron/modules/rpe-workflow/mcp-connector';
 
 const capabilities = {
   schema_version: 'rpe.host/v1',
@@ -1113,6 +1114,68 @@ describe('RPE workflow service', () => {
     }
   );
 });
+
+const scopeRequests = [
+  'preview input.json',
+  'format input.json as output.json',
+  '[RPE] pretty input.json output.json',
+  '[RPE] preview input.json',
+];
+
+it.each(scopeRequests)(
+  'does not construct an MCP configuration without scoped support: %s',
+  async (text) => {
+    const runHostCommand = vi.fn().mockResolvedValue({ ...capabilities, version: '2.4.2' });
+    const buildMcpConfig = vi.fn(
+      async ({ dbPath, owner, sessionId, workspaceRoot }: RpeMcpServerOptions) => ({
+        command: 'python3',
+        key: { sourceKind: 'connector' as const, sourceId: 'oria-rpe-harness' },
+        displayName: 'RPE',
+        trustedBuiltin: true as const,
+        env: {},
+        args: [
+          '-I',
+          '-B',
+          '-X',
+          'utf8',
+          '-m',
+          'rpe_harness',
+          'mcp',
+          '--db',
+          dbPath,
+          '--owner',
+          owner,
+          '--session-id',
+          sessionId,
+          '--workspace',
+          workspaceRoot,
+        ],
+      })
+    );
+    const service = createRpeWorkflowService({
+      runner: { runHostCommand },
+      dbPath: '/managed/rpe.sqlite',
+      bundledOriaCoreVersion: 'test',
+      buildMcpConfig,
+    });
+    const workspace = realpathSync(tmpdir());
+    try {
+      await expect(
+        service.getMcpServerConfig(1, 's', workspace, { profile: 'default', text })
+      ).resolves.toBeNull();
+      expect(buildMcpConfig).not.toHaveBeenCalled();
+      const ordinary = await service.getMcpServerConfig(1, 's', workspace, {
+        profile: 'default',
+        text: 'hello',
+      });
+      expect(ordinary?.args).toBeDefined();
+      expect(ordinary?.args).not.toContain('--proposal-scope');
+      expect(buildMcpConfig).toHaveBeenCalledTimes(1);
+    } finally {
+      service.dispose();
+    }
+  }
+);
 
 it('lets a prompt proceed while a cold capability probe finishes for the next turn', async () => {
   vi.useFakeTimers();

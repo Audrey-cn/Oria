@@ -9,8 +9,31 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wheels = path.join(root, 'runtime/rpe-wheels');
 const lock = path.join(wheels, 'requirements.txt');
 
+const runtimePackages = ['cloudpickle', 'et-xmlfile', 'openpyxl', 'rpe-harness'];
+const exactPin = /^([a-z-]+)==([^\s]+) --hash=sha256:[a-f0-9]{64}$/;
+const stableVersion = /^(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})$/;
+// Match the canonical RPE version grammar accepted by the component catalog.
+const rpeVersion = /^(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})(?:rc[1-9]\d{0,5})?$/;
+
+function readRuntimePins() {
+  const pins = new Map();
+  for (const line of readFileSync(lock, 'utf8').trim().split(/\r?\n/)) {
+    const pin = exactPin.exec(line);
+    if (!pin) throw new Error('Invalid RPE runtime lock');
+    const [, name, version] = pin;
+    const versionPattern = name === 'rpe-harness' ? rpeVersion : stableVersion;
+    if (!runtimePackages.includes(name) || pins.has(name) || !versionPattern.test(version)) {
+      throw new Error('Invalid RPE runtime lock');
+    }
+    pins.set(name, version);
+  }
+  if (pins.size !== runtimePackages.length) throw new Error('Invalid RPE runtime lock');
+  return Object.fromEntries(pins);
+}
+
 // Only called on the private staging interpreter, before runtime tree sealing.
 export function installRpeRuntime(python, env) {
+  readRuntimePins();
   const result = spawnSync(
     'uv',
     [
@@ -38,16 +61,7 @@ export function installRpeRuntime(python, env) {
 }
 
 export function verifyRpeRuntime(python, env) {
-  const pins = Object.fromEntries(
-    readFileSync(lock, 'utf8')
-      .trim()
-      .split(/\r?\n/)
-      .map((line) => {
-        const pin = /^([a-z-]+)==([0-9.]+) --hash=sha256:[a-f0-9]{64}$/.exec(line);
-        if (!pin) throw new Error('Invalid RPE runtime lock');
-        return [pin[1], pin[2]];
-      })
-  );
+  const pins = readRuntimePins();
   runPythonVerification(
     python,
     [

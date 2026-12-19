@@ -17,7 +17,7 @@ from tests.gateway.test_local_source_labels import _authority, _create
                                            (False, 'preview'), (False, 'a'*64),
                                            (False, 'read-'+'b'*64), (False, 'copy-'+'c'*64)])
 def test_rpe_restore_preserves_admission_and_launches_utf8(tmp_path, monkeypatch, legacy, scope):
-    from gateway.session_oria_rpe import SERVER, rpe_turn_toolset
+    from gateway.session_oria_rpe import SERVER, TOOLSET, rpe_turn_toolset
 
     flags = [] if legacy else ['-X', 'utf8']
     tail = ['-m', 'rpe_harness', 'mcp', '--db', str(tmp_path / '任务.db'), '--owner',
@@ -31,13 +31,14 @@ def test_rpe_restore_preserves_admission_and_launches_utf8(tmp_path, monkeypatch
 
     def register(servers):
         launches.append(servers[SERVER])
-        return []
+        return ['mcp__oria_rpe_harness__' + name for name in servers[SERVER]['tools']['include']]
 
     monkeypatch.setattr('tools.mcp_tool_discovery.register_mcp_servers', register)
     monkeypatch.setattr('tools.mcp_tool_lifecycle.shutdown_mcp_servers', lambda **kwargs: None)
+    monkeypatch.setattr('tools.registry.registry.get_toolset_for_tool', lambda _: TOOLSET)
     with rpe_turn_toolset(restored['oria_rpe_stdio'],
-                          SimpleNamespace(source='gui', cwd=str(tmp_path), editor_mcp_json=None)):
-        pass
+                          SimpleNamespace(source='gui', cwd=str(tmp_path), editor_mcp_json=None)) as toolset:
+        assert toolset == TOOLSET
     assert restored == committed
     included = launches[0]['tools']['include']
     if scope and scope.startswith(('read-', 'copy-')):
@@ -45,6 +46,41 @@ def test_rpe_restore_preserves_admission_and_launches_utf8(tmp_path, monkeypatch
     else:
         assert ('rpe_start_task' in included) == (scope != 'preview')
     assert launches[0]['args'] == ['-I', '-B', '-X', 'utf8', *tail]
+
+
+@pytest.mark.parametrize('scope', [None, 'preview', 'a'*64, 'read-'+'b'*64, 'copy-'+'c'*64])
+@pytest.mark.parametrize('failure', ['policy', 'workspace', 'discovery'])
+def test_admitted_scope_never_falls_back_when_connector_is_unavailable(
+        tmp_path, monkeypatch, scope, failure):
+    from gateway.session_oria_rpe import rpe_turn_toolset
+
+    args = ['-I', '-B', '-X', 'utf8', '-m', 'rpe_harness', 'mcp']
+    if scope is not None:
+        args.extend(['--proposal-scope', scope])
+    args.extend(['--db', str(tmp_path / 'host.db'), '--owner', 'newcc-owner-test',
+                 '--session-id', 'chat', '--workspace', str(tmp_path)])
+    spec = {'command': 'python3', 'args': args, 'env': {}}
+    policy = SimpleNamespace(
+        source='terminal' if failure == 'policy' else 'gui',
+        cwd=str(tmp_path / 'different' if failure == 'workspace' else tmp_path),
+        editor_mcp_json=None,
+    )
+    launches = []
+    shutdowns = []
+    monkeypatch.setattr('tools.mcp_tool_discovery.register_mcp_servers',
+                        lambda servers: launches.append(servers) or [])
+    monkeypatch.setattr('tools.mcp_tool_lifecycle.shutdown_mcp_servers',
+                        lambda **kwargs: shutdowns.append(kwargs['scope']))
+
+    if scope is None:
+        with rpe_turn_toolset(spec, policy) as toolset:
+            assert toolset is None  # Unscoped chat retains optional connector behavior.
+    else:
+        with pytest.raises(RuntimeError, match='No fallback tools are authorized'):
+            with rpe_turn_toolset(spec, policy):
+                pytest.fail('An admitted scoped turn must not reach the fallback path.')
+
+    assert len(launches) == len(shutdowns) == int(failure == 'discovery')
 
 
 @pytest.mark.parametrize('prefix', [

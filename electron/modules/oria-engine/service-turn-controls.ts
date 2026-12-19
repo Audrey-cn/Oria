@@ -1,4 +1,4 @@
-import { naturalIntent } from '../../shared/rpe-natural-intent';
+import { isScopedRpeTurn } from '../../shared/rpe-natural-intent';
 import { type OriaCoreRpcMethod } from './protocol';
 import { OriaCoreJsonRpcError } from './json-rpc-client';
 import { OriaCoreTurnQueueConflictError } from './service-types';
@@ -184,7 +184,7 @@ export function createOriaCoreTurnControlService({
       return requestTurnQueue(ownerId, sessionId, 'session.queue.list');
     },
     async enqueueTurn(ownerId, input) {
-      if (ownerId > 0 && naturalIntent(input.text))
+      if (ownerId > 0 && isScopedRpeTurn(input.text))
         throw new Error('Send a scoped JSON request as a separate turn.');
       return requestTurnQueue(ownerId, input.sessionId, 'session.queue.enqueue', {
         text: input.text,
@@ -201,7 +201,7 @@ export function createOriaCoreTurnControlService({
       });
     },
     async editQueuedTurn(ownerId, input) {
-      if (ownerId > 0 && naturalIntent(input.text))
+      if (ownerId > 0 && isScopedRpeTurn(input.text))
         throw new Error('Send a scoped JSON request as a separate turn.');
       return requestTurnQueue(ownerId, input.sessionId, 'session.queue.edit', {
         queue_item_id: input.queueItemId,

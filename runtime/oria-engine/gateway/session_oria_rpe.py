@@ -175,23 +175,39 @@ def rpe_rule_note(spec, tool_names, deferred=()):
     return '\n'.join(notes)
 
 
-def natural_rpe_mode(spec):
+def _proposal_scope(spec):
     args = (spec or {}).get('args', [])
     if len(args) == 17 and args[-10] == '--proposal-scope':
+        return args[-9]
+    return None
+
+
+def natural_rpe_mode(spec):
+    scope = _proposal_scope(spec)
+    if scope:
         for mode in ('read', 'copy'):
-            if args[-9].startswith(mode + '-'):
+            if scope.startswith(mode + '-'):
                 return mode
     return None
 
 
 @contextmanager
 def rpe_turn_toolset(spec, policy):
-    if spec is None or policy is None or policy.source != 'gui' or policy.editor_mcp_json:
+    if spec is None:
         yield None
         return
     spec = validate_rpe_stdio(spec)
+    proposal_scope = _proposal_scope(spec)
+    missing_scope = 'Scoped RPE unavailable. No fallback tools are authorized.'
+    if policy is None or policy.source != 'gui' or policy.editor_mcp_json:
+        if proposal_scope is not None:
+            raise RuntimeError(missing_scope)
+        yield None
+        return
     if os.path.realpath(policy.cwd) != os.path.realpath(spec['args'][-1]):
         logger.warning('RPE MCP connector skipped because the conversation workspace changed')
+        if proposal_scope is not None:
+            raise RuntimeError(missing_scope)
         yield None
         return
     from tools.mcp_tool_discovery import register_mcp_servers
@@ -205,14 +221,14 @@ def rpe_turn_toolset(spec, policy):
     config = {'command': spec['command'], 'env': spec['env'], 'args': launch}
     # A request to ask first is scoped to this admission, including crash recovery.
     # Exclude mutation tools before schema discovery so the deferred bridge cannot start a draft.
-    preview = args[:-8] == [*_MCP_PREFIX, '--proposal-scope', 'preview']
+    preview = proposal_scope == 'preview'
     include = ['rpe_capabilities'] if preview or spec.get('clarify') else list(TOOLS)
     mode = natural_rpe_mode(spec)
     if mode:
         include = ['rpe_preview_json' if mode == 'read' else 'rpe_start_task']
     config.update({'cwd': policy.cwd, 'tools': {'include': include, 'resources': False, 'prompts': False},
                    'connect_timeout': 5, 'tool_timeout': 30, 'lazy': False})
-    plan = verified_plan(args[-9], spec.get('recovery')) if mode else None
+    plan = verified_plan(proposal_scope, spec.get('recovery')) if mode else None
     with session_tool_scope(scope), scoped_json_turn(plan):
         try:
             try:
@@ -221,6 +237,8 @@ def rpe_turn_toolset(spec, policy):
             except Exception:  # health: allow BLE001 -- optional MCP discovery must not block chat
                 logger.warning('RPE MCP discovery failed', exc_info=True)
                 available = False
+            if not available and proposal_scope is not None:
+                raise RuntimeError(missing_scope)
             yield TOOLSET if available else None
         finally:
             shutdown_mcp_servers(scope=scope)

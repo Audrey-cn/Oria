@@ -1,4 +1,4 @@
-import { naturalIntent } from '../../shared/rpe-natural-intent';
+import { hasExplicitRpeScope, naturalIntent } from '../../shared/rpe-natural-intent';
 import { createHash } from 'node:crypto';
 
 // Opt in only from the submitted desktop message, before hints or tool results.
@@ -16,7 +16,7 @@ export function proposalScope(text: string): string | null {
     const fields = [request, intent.source, intent.target, intent.style];
     return 'copy-' + createHash('sha256').update(JSON.stringify(fields)).digest('hex');
   }
-  if (!/^\[rpe\]/i.test(request)) return null;
+  if (!hasExplicitRpeScope(request)) return null;
   const parts = command.exec(request);
   if (!parts || parts[2].toLowerCase() === parts[3].toLowerCase()) return 'preview';
   return createHash('sha256').update(request, 'utf8').digest('hex');

@@ -47,9 +47,17 @@ export function clarificationHint(text: string, zh: boolean): string {
     : 'Not sent. Try “preview a.json” or “format a.json as b.json”.';
 }
 
+export function hasExplicitRpeScope(text: string): boolean {
+  return /^\[rpe\]/i.test(text.trimStart());
+}
+
+export function isScopedRpeTurn(text: string): boolean {
+  return hasExplicitRpeScope(text) || naturalIntent(text) !== null;
+}
+
 export function naturalIntent(text: string): NaturalIntent | null {
   const value = text.trim();
-  if (/^\[rpe\]/i.test(value)) return null;
+  if (hasExplicitRpeScope(value)) return null;
   const read = preview.exec(value);
   if (read && read[1].endsWith('.json')) return { kind: 'read', source: read[1] };
   const zh = copy.exec(value),

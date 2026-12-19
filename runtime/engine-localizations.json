@@ -41390,7 +41390,7 @@
     },
     {
       "path": "gateway/session_oria_rpe.py",
-      "currentSha256": "960b0ea9e778e3b696bbf46c8d9562f548df9a4c44689fcd59b09ffaa3267fc7",
+      "currentSha256": "09cad16c38d4c6e975afa86133fb9b003a1429b2d9f0ff7ced75114aec370df3",
       "executable": false,
       "reason": "oria-rpe-workflow-integration"
     },
@@ -48704,7 +48704,7 @@
     },
     {
       "path": "tests/gateway/test_desktop_queue_context.py",
-      "currentSha256": "677c41e4bd23371dac5165dbcd36d6045f5bd4a312a7c63c923408ef385ce4d0",
+      "currentSha256": "f1355bb8a09b4b1b7ea702f647bf7b7108b763c2100d84394268f0e9a81ff8f9",
       "executable": false,
       "reason": "newcc-turn-queue"
     },

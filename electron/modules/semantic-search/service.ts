@@ -41,12 +41,44 @@ export interface IndexOptions {
   transport?: EmbedTransport;
 }
 
+const updates = new Map<string, Promise<SemanticStore>>();
+
+function matchesPrefix(saved: CodeChunk[], current: CodeChunk[]): boolean {
+  return (
+    saved.length <= current.length &&
+    saved.every(
+      (chunk, i) =>
+        chunk.id === current[i].id &&
+        chunk.startLine === current[i].startLine &&
+        chunk.endLine === current[i].endLine &&
+        chunk.text === current[i].text
+    )
+  );
+}
+
 /**
  * Build/update the index incrementally: only changed/new files (by content hash) are
  * re-chunked + re-embedded; a file whose embedding fails keeps its previous entry and
  * is retried next time. Returns the up-to-date store.
  */
 export async function buildOrUpdateIndex(
+  files: readonly RepoMapFileInput[],
+  options: IndexOptions
+): Promise<SemanticStore> {
+  // Serialize the entire read/modify/write cycle, not just the final rename.
+  const key = path.resolve(options.storePath);
+  const previous = updates.get(key);
+  const run = () => updateIndex(files, options);
+  const update = previous ? previous.then(run, run) : run();
+  updates.set(key, update);
+  try {
+    return await update;
+  } finally {
+    if (updates.get(key) === update) updates.delete(key);
+  }
+}
+
+async function updateIndex(
   files: readonly RepoMapFileInput[],
   options: IndexOptions
 ): Promise<SemanticStore> {
@@ -74,12 +106,22 @@ export async function buildOrUpdateIndex(
   for (const file of current) {
     const hash = contentHash(file.content);
     const existing = store.files[file.relPath];
-    if (existing?.hash === hash) {
+    if (existing?.hash === hash && !existing.needsValidation) {
       // A change being indexed may have been reverted.
       delete existing.pending;
       continue;
     }
     const chunks = chunkFile(file.relPath, file.content, file.symbols);
+    if (
+      existing?.needsValidation &&
+      existing.hash === hash &&
+      existing.chunks.length === chunks.length &&
+      matchesPrefix(existing.chunks, chunks)
+    ) {
+      delete existing.needsValidation;
+      delete existing.pending;
+      continue;
+    }
     if (chunks.length === 0) {
       store.files[file.relPath] = { hash, chunks: [] };
       continue;
@@ -89,10 +131,7 @@ export async function buildOrUpdateIndex(
     const embedded =
       prefix?.hash === hash &&
       prefix.embedded.length < chunks.length &&
-      prefix.embedded.every(
-        (c, i) =>
-          c.id === chunks[i].id && c.endLine === chunks[i].endLine && c.text === chunks[i].text
-      )
+      matchesPrefix(prefix.embedded, chunks)
         ? prefix.embedded
         : [];
     const capped = chunks.slice(embedded.length, embedded.length + chunkBudget);
@@ -135,8 +174,7 @@ export async function buildOrUpdateIndex(
     } else {
       const previous = store.files[entry.relPath];
       store.files[entry.relPath] = {
-        hash: previous?.hash ?? '',
-        chunks: previous?.chunks ?? [],
+        ...(previous ?? { hash: '', chunks: [] }),
         pending: {
           hash: entry.hash,
           embedded: combined,

@@ -4,14 +4,15 @@
  * model changes (vectors aren't comparable across models).
  */
 
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'fs/promises';
 import path from 'path';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { EmbeddedChunk } from './types';
 
 export interface FileIndexEntry {
   hash: string;
   chunks: EmbeddedChunk[];
+  needsValidation?: boolean;
   pending?: {
     hash: string;
     embedded: EmbeddedChunk[];
@@ -38,7 +39,13 @@ export function emptyStore(model: string): SemanticStore {
 export async function loadStore(filePath: string): Promise<SemanticStore | null> {
   try {
     const data = JSON.parse(await readFile(filePath, 'utf8')) as SemanticStore;
-    if (data?.version !== STORE_VERSION || typeof data.files !== 'object') return null;
+    if (!data?.files || typeof data.files !== 'object' || Array.isArray(data.files)) return null;
+    if (data.version === 1) {
+      // The budget may defer some files to a later pass, so persist this per file.
+      for (const entry of Object.values(data.files)) entry.needsValidation = true;
+      data.version = STORE_VERSION;
+    }
+    if (data.version !== STORE_VERSION) return null;
     return data;
   } catch {
     return null;
@@ -46,11 +53,14 @@ export async function loadStore(filePath: string): Promise<SemanticStore | null>
 }
 
 export async function saveStore(filePath: string, store: SemanticStore): Promise<void> {
+  const temp = `${filePath}.${randomUUID()}.tmp`;
   try {
     await mkdir(path.dirname(filePath), { recursive: true });
-    await writeFile(filePath, JSON.stringify(store));
+    await writeFile(temp, JSON.stringify(store));
+    await rename(temp, filePath);
   } catch {
     /* best-effort: a cache write failure must not break search */
+    await rm(temp, { force: true }).catch(() => undefined);
   }
 }
 

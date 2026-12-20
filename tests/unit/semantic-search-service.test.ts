@@ -159,6 +159,97 @@ describe('buildOrUpdateIndex', () => {
     const repaired = await buildOrUpdateIndex(files, { storePath, transport });
     expect(repaired.files['a.ts'].chunks).toHaveLength(21);
   });
+
+  it('keeps legacy results offline and revalidates each file before trusting its hash', async () => {
+    const files = [functions('a.ts', 4), functions('b.ts', 21)];
+    const legacy = await buildOrUpdateIndex(files, { storePath, transport });
+    legacy.version = 1;
+    legacy.files['b.ts'].chunks.length = 5;
+    await saveStore(storePath, legacy);
+
+    const offline = await buildOrUpdateIndex(files, {
+      storePath,
+      transport: async () => {
+        throw new Error('offline');
+      },
+    });
+    expect(offline.files['a.ts']?.chunks).toEqual(legacy.files['a.ts'].chunks);
+    expect(offline.files['b.ts']?.chunks).toEqual(legacy.files['b.ts'].chunks);
+    expect(await loadStore(storePath)).toEqual(offline);
+
+    embedCalls = [];
+    const recovered = await buildOrUpdateIndex(files, { storePath, transport });
+    expect(recovered.files['b.ts'].chunks).toHaveLength(21);
+    expect(embedCalls.flat().length).toBeGreaterThan(0);
+    expect(embedCalls.flat().every((text) => text.startsWith('b.ts'))).toBe(true);
+  });
+
+  it('checks legacy boundaries even when the number of chunks matches', async () => {
+    const files = [functions('a.ts', 4)];
+    const legacy = await buildOrUpdateIndex(files, { storePath, transport });
+    legacy.version = 1;
+    legacy.files['a.ts'].chunks[2].endLine = 4;
+    await saveStore(storePath, legacy);
+    const repaired = await buildOrUpdateIndex(files, { storePath, transport });
+    expect(repaired.files['a.ts'].chunks[2].endLine).toBe(3);
+  });
+
+  it('never serves legacy vectors from another model during an outage', async () => {
+    const files = [functions('a.ts', 4)];
+    const legacy = await buildOrUpdateIndex(files, { storePath, transport });
+    legacy.version = 1;
+    await saveStore(storePath, legacy);
+    const updated = await buildOrUpdateIndex(files, {
+      storePath,
+      config: { model: 'another-model' },
+      transport: async () => {
+        throw new Error('offline');
+      },
+    });
+    expect(updated.files).toEqual({});
+  });
+
+  it('serializes overlapping passes for one store without blocking other stores', async () => {
+    const files = [functions('large.ts', 4001)];
+    await buildOrUpdateIndex(files, { storePath, transport });
+    embedCalls = [];
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const delayed = buildOrUpdateIndex(files, {
+      storePath,
+      transport: async (url, body) => {
+        started.resolve();
+        await release.promise;
+        return transport(url, body);
+      },
+    });
+    await started.promise;
+    const next = buildOrUpdateIndex(files, { storePath, transport });
+    const last = buildOrUpdateIndex(files, { storePath, transport });
+    try {
+      const other = await buildOrUpdateIndex([functions('other.ts', 1)], {
+        storePath: path.join(dir, 'other.json'),
+        transport,
+      });
+      expect(other.files['other.ts'].chunks).toHaveLength(1);
+    } finally {
+      release.resolve();
+      await Promise.all([delayed, next, last]);
+    }
+    const entry = (await loadStore(storePath))?.files['large.ts'];
+    expect(entry?.chunks).toHaveLength(4001);
+    expect(entry?.pending).toBeUndefined();
+    expect(embedCalls.flat().filter((text) => text.startsWith('large.ts'))).toHaveLength(2001);
+  });
+
+  it('publishes a new file instead of overwriting the previous snapshot in place', async () => {
+    const original = await buildOrUpdateIndex([functions('a.ts', 1)], { storePath, transport });
+    const snapshot = path.join(dir, 'snapshot.json');
+    fs.linkSync(storePath, snapshot);
+    const updated = await buildOrUpdateIndex([functions('a.ts', 2)], { storePath, transport });
+    expect(await loadStore(snapshot)).toEqual(original);
+    expect(await loadStore(storePath)).toEqual(updated);
+  });
 });
 
 describe('searchIndex', () => {

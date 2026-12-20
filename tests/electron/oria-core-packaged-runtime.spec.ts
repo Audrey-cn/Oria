@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -29,7 +29,11 @@ test('boots the real packaged Oria Core Gateway and renderer shell', async () =>
   );
   const verifyRestart = process.platform === 'win32' || process.arch === 'x64';
   if (verifyRestart) test.setTimeout(150_000);
-  const userDataDir = await mkdtemp(join(tmpdir(), 'oria-core-packaged-'));
+  // Match the absolute profile identity used by Python even when Windows
+  // exposes TEMP through an 8.3 alias.
+  const temporary = await realpath(tmpdir());
+  if (installed) console.log('Canonicalized temporary root:', temporary !== tmpdir());
+  const userDataDir = await mkdtemp(join(temporary, 'oria-core-packaged-'));
   const launch = () =>
     launchPackagedRenderer(executablePath, userDataDir, { NEW_CC_ORIA_CORE_REQUIRE_REAL: '1' });
   const verify = async (page: Awaited<ReturnType<typeof launch>>['page']) => {

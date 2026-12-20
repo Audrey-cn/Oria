@@ -13,12 +13,19 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { packagedSkipReason, resolvePackagedExecutable } from './packaged-test-gate';
 
 test('boots the real packaged Oria Core Gateway and renderer shell', async () => {
-  const executablePath = resolvePackagedExecutable();
+  const installed = process.env.ORIA_INSTALLED_EXE;
+  const executablePath = installed ?? resolvePackagedExecutable();
   const skipReason = packagedSkipReason({ executablePath });
+  if (installed !== undefined) {
+    expect(process.platform).toBe('win32');
+    expect(process.arch).toBe('x64');
+    expect(skipReason).toBeUndefined();
+  }
   test.skip(Boolean(skipReason), skipReason ?? 'Packaged Electron E2E is enabled.');
   test.skip(
-    process.platform !== 'darwin' && !(process.platform === 'win32' && process.arch === 'arm64'),
-    'Packaged Oria Core desktop smoke covers macOS and Windows ARM64.'
+    process.platform !== 'darwin' &&
+      !(process.platform === 'win32' && (process.arch === 'arm64' || installed !== undefined)),
+    'Packaged Oria Core desktop smoke covers macOS, Windows ARM64 and installed Windows x64.'
   );
   const verifyRestart = process.platform === 'win32' || process.arch === 'x64';
   if (verifyRestart) test.setTimeout(150_000);

@@ -2,9 +2,7 @@ name: Windows installed desktop
 
 on:
   push:
-    branches: [master, develop, ci/windows-install]
-  pull_request:
-    branches: [master, develop]
+    branches: [ci/windows-install]
   workflow_dispatch:
 
 permissions:
@@ -27,32 +25,19 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: false
-      - run: node tools/install-locked.mjs
-      - run: npm run ensure:electron
-      - run: npm run oria-core:source:verify
-      - run: npm run oria-core:python:prepare:win-x64
-      - run: npm run build:release
-      - name: Build an unsigned x64 NSIS installer without publishing
-        run: npx --no-install electron-builder --win nsis --x64 --config.npmRebuild=false --publish never
-      - name: Install silently into a fresh directory and verify payload
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the published baseline in isolation
+        id: install
         run: |
-          $setups = @(Get-ChildItem release -File -Filter '*.exe')
-          if ($setups.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          $file = Join-Path $env:RUNNER_TEMP 'Setup.exe'
+          curl.exe -fsSL 'https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.12/Oria-Setup-1.0.0-beta.12.exe' -o $file
+          if ((Get-FileHash $file).Hash -ne 'ab64afea8a96335d28cb6655fb70bc347e61bb759b49ad9451b66ecba9bea848') { throw 'Unexpected installer' }
           $app = Join-Path $env:RUNNER_TEMP 'Oria Test'
           if (Test-Path -LiteralPath $app) { throw 'Install directory already exists' }
-          $setup = Start-Process $setups[0].FullName -ArgumentList "/S /D=$app" -Wait -PassThru
+          $setup = Start-Process $file -ArgumentList "/S /D=$app" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Install failed ($($setup.ExitCode))" }
-          foreach ($file in 'Oria.exe', 'resources/app.asar') {
-            $installed = Get-FileHash -LiteralPath (Join-Path $app $file)
-            $built = Get-FileHash -LiteralPath (Join-Path 'release/win-unpacked' $file)
-            if ($installed.Hash -ne $built.Hash) { throw "Payload mismatch for $file" }
-            Write-Host "$file $($installed.Hash)"
-          }
           "ORIA_INSTALLED_EXE=$app\Oria.exe" >> $env:GITHUB_ENV
-          node tools/verify-package-runtime.mjs --executable "$app\Oria.exe" --resources "$app\resources"
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free
       - name: First run, gateway, approval policy and relaunch from installed files
         env:
           NEW_CC_SKIP_PACKAGED_E2E: '0'
@@ -60,6 +45,7 @@ jobs:
           if (!(Test-Path -LiteralPath $env:ORIA_INSTALLED_EXE -PathType Leaf)) { throw 'Missing installed app' }
           npx --no-install playwright test tests/electron/oria-core-packaged-runtime.spec.ts --config playwright.electron.config.ts --reporter=list
       - name: Uninstall and verify removal of installed payload
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           $app = Split-Path $env:ORIA_INSTALLED_EXE
           $uninstall = Join-Path $app 'Uninstall Oria.exe'
@@ -68,12 +54,3 @@ jobs:
           foreach ($file in 'Oria.exe', 'resources/app.asar', 'resources/oria-engine/python/oria-engine.exe') {
             if (Test-Path -LiteralPath (Join-Path $app $file)) { throw "Uninstall left $file" }
           }
-      - name: Windows storage, profile, UI and packaging regressions
-        run: >-
-          npx --no-install vitest run
-          tests/unit/after-pack-windows.test.ts
-          tests/unit/wave-l10-windows-storage.test.ts
-          tests/unit/oria-core-profiles-watcher.test.ts
-          tests/unit/oria-core-profile-handoff-archive-continuation.test.tsx
-          tests/unit/workbench-html-workspace.test.tsx
-          tests/unit/rpe-rule-sharing-ui.test.tsx

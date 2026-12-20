@@ -91,6 +91,13 @@ export async function completeOriaCoreFirstRun(
         () =>
           page.evaluate(async () => {
             const status = await window.electronAPI.oriaCore.getStatus();
+            if (status.state === 'invalid' && status.failure) {
+              const { code, message } = status.failure;
+              const reason = message.match(
+                /\b(?:EACCES|ENOENT|EPERM|EINVAL|ETIMEDOUT|EADDRINUSE|ECONNREFUSED|EPIPE|ENOSPC|WinError \d+|[a-zA-Z]+Error)\b/u
+              );
+              return [status.state, code, reason?.[0]].filter(Boolean).join(' ');
+            }
             return status.state;
           }),
         { timeout: timeoutMs, message: `Oria Core gateway 未在 ${timeoutMs}ms 内就绪` }

@@ -257,6 +257,8 @@ describe('RFB WebSocket bridge', () => {
     );
     const sizes = [1, 125, 126, 65535, 65536, 128 * 1024 + 1];
     const payloads = sizes.map((size) => randomBytes(size));
+    // A lone 'R' is a partial RFB banner. Keep this framing test in raw mode.
+    payloads[0][0] = 0x00;
     for (const payload of payloads) {
       const data = masked(2, payload);
       for (let pos = 0; pos < data.length; pos += 8191) {
@@ -517,6 +519,9 @@ describe('RFB WebSocket bridge', () => {
     expect(filter33(sec33)).toBe(sec33);
 
     // Non-RFB arbitrary binary stream passes through immediately
+    const partial = createRfbServerHandshakeFilter();
+    expect(partial(Buffer.from('R'))).toBeNull();
+    expect(partial(Buffer.from([0, 1]))).toEqual(Buffer.from([0x52, 0, 1]));
     const filterRaw = createRfbServerHandshakeFilter();
     const raw = Buffer.from([0x01, 0x02]);
     expect(filterRaw(raw)).toEqual(raw);

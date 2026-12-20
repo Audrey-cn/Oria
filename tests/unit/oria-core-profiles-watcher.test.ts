@@ -400,6 +400,36 @@ describe('Hermes profiles watcher', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('keeps a late snapshot from replaying a native edit without hiding a later missed edit', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+    try {
+      const root = await home();
+      const profiles = path.join(root, 'profiles');
+      const profile = path.join(profiles, 'writer');
+      await mkdir(profile);
+      const soul = path.join(profile, 'SOUL.md');
+      vi.useFakeTimers();
+      const listener = vi.fn();
+      createWatcher(root).onChange(listener);
+      await writeFile(soul, 'one');
+      current(profiles).change(path.join('writer', 'SOUL.md'));
+      // Synchronous advancement leaves the metadata read in flight at delivery.
+      vi.advanceTimersByTime(400);
+      expect(listener).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+      vi.advanceTimersByTime(400);
+      expect(listener).toHaveBeenCalledTimes(1);
+      await writeFile(soul, 'second edit without an event');
+      await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2), {
+        timeout: 3000,
+        interval: 100,
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
   it('does not emit a startup invalidation for ignored noise or duplicate a native event', async () => {
     const root = await home();
     const profile = path.join(root, 'profiles', 'writer');

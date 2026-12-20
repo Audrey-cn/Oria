@@ -144,13 +144,17 @@ export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCorePro
           }
         }
         const key = filename?.toString();
-        if (recursive && key && recovered.has(key)) {
+        // Remember the version covered by this notification, even when the
+        // asynchronous scan completes after the debounce window.
+        if (recursive && key?.includes(path.sep) && baseline.has(key)) {
           try {
             const latest = lstatSync(path.join(profiles, key), {
               bigint: true,
               throwIfNoEntry: false,
             });
-            if (stamp(latest) === baseline.get(key)) return;
+            const version = stamp(latest);
+            if (recovered.has(key) && version === baseline.get(key)) return;
+            baseline.set(key, version);
           } catch {
             // Forward ambiguous native events.
           }
@@ -245,7 +249,9 @@ export function createOriaCoreProfilesWatcher(oriaCoreHome: string): OriaCorePro
         ? `${directory.dev}:${directory.ino}`
         : undefined;
       const next = nextIdentity ? await readSnapshot(profiles, signal) : new Map<string, string>();
-      if (signal.aborted) return;
+      // A native notification during this scan may have advanced the baseline.
+      // The queued follow-up must compare against that version, not a stale read.
+      if (signal.aborted || checkAgain) return;
       const replaced = nextIdentity !== identity;
       if (replaced) {
         failedDirectories.clear();

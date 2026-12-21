@@ -186,8 +186,8 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     expect(relativeWorkspace.startsWith('..' + path.sep)).toBe(false);
     expect(path.isAbsolute(relativeWorkspace)).toBe(false);
     const activeInput = path.join(activeWorkspace, 'order.json');
-    expect(existsSync(activeInput)).toBe(false);
     expect(existsSync(path.join(activeWorkspace, 'workspace-probe.json'))).toBe(false);
+    // Exclusive creation is also the absence assertion. Never overwrite a pre-existing input.
     await writeFile(activeInput, original, { flag: 'wx' });
 
     const reviews = () =>

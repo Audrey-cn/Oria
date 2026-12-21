@@ -72,6 +72,7 @@ export const ELECTRON_TEST_SUITES = {
     'unified-permission-engine.spec.ts',
   ],
   packaged: [
+    { file: 'rpe-composer-rehearsal.spec.ts', profile: 'rpe-candidate' },
     { file: 'backend-driven-packaged-lifecycle.spec.ts', profile: 'default' },
     { file: 'connector-broker-packaged.spec.ts', profile: 'default' },
     { file: 'oria-core-mcp-packaged.spec.ts', profile: 'default' },

@@ -46,3 +46,11 @@ npx vitest run tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component
 手动运行兼容性工作流时勾选 `bundled`，可在三端检查当前内置包，跳过候选版发现和签发报告。该模式从升级前的 Oria 提交提取原始 2.3.2 包（源自 `e8dd019fb`，与上游同号标签不同），用隔离的解释器创建旧任务，验证升级、审批保护与回退。旧版在 Windows 上仅写入 JSON，新版仍须通过 JSON 和 CSV 交付。要在本地复现，请同时设置 `ORIA_RPE_PREVIOUS_PYTHON` 和 `ORIA_VERIFY_RPE_PYTHON`，分别指向这两个环境。
 
 更新基础包时同步更新 [构建标识](../../electron/modules/rpe-workflow/component-catalog.ts)、锁文件、来源说明和回归样本。清单中的每个构建都绑定基础包 SHA-256。签发下一个序号前确认远端清单未发生变化。
+
+## 未发布候选版验收
+
+在 **RPE component compatibility** 手动选择 \`rehearsal\`。该模式独立于定时发现、正式签发和 \`bundled\`，优先于其他输入。维护者通过代码审查一起更新工作流中的 RPE 提交、版本、构建时间戳、预期 wheel SHA-256 和必要的构建约束。固定样本用不支持受限 JSON 的内置 Host 作旧版对照，升级内置包前须重新审查对照条件。
+
+三个平台分别重建并核对同一个 wheel，使用独立解释器验证安装文件和新旧 Host 的受限操作，再用同一份临时数据库验证安装、交付及回退。组件验收会检查 Vitest 结果，关键用例缺失、重复或跳过均失败。开发机使用带完整锁定依赖的独立 Python 前缀，嵌套虚拟环境可能无法继承上层依赖。
+
+Linux 另在一次性工作区中用候选锁构建解包版，运行 \`node tools/run-electron-tests.mjs --category packaged --profile rpe-candidate\`。该组要求设置 \`ORIA_RPE_VERSION\` 及 \`NEW_CC_SKIP_PACKAGED_E2E=0\`，只使用本地模拟模型和隔离文件。候选桌面验证输入、审批和交付，沿用正式版的组件目录标识，不用于验证发行身份。工作流不上传应用、不签发兼容凭据，正式包仍走原有流程。

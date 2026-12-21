@@ -1,6 +1,6 @@
 // Run npm run typecheck first. The verifier is the same module packaged in the desktop app.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { runAcceptance } from './rpe-preflight/acceptance.mjs';
 import { createPrivateKey, sign } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -70,19 +70,11 @@ if (metadata) {
       const file = path.join(destination, artifactName(metadata.version));
       writeFileSync(file, bytes);
       // CI never has access to the signing key. The candidate runs only on disposable hosts.
-      execFileSync(
-        process.execPath,
-        [
-          'node_modules/vitest/vitest.mjs',
-          'run',
-          'tests/unit/rpe-component-sandbox.test.ts',
-          'tests/unit/rpe-component-manager.test.ts',
-        ],
-        {
-          stdio: 'inherit',
-          env: { ...process.env, ORIA_RPE_CANDIDATE: file, ORIA_RPE_VERSION: metadata.version },
-        }
-      );
+      runAcceptance('candidate', {
+        ...process.env,
+        ORIA_RPE_CANDIDATE: file,
+        ORIA_RPE_VERSION: metadata.version,
+      });
       output(proofName(process.platform), {
         ...metadata,
         platform: process.platform,

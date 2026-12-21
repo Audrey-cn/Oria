@@ -91,6 +91,24 @@ export function verifyRpeRuntime(python, env) {
 // installed tree, never a development checkout or a Python from PATH.
 export function verifyRpeDelivery(python, env) {
   verifyRpeRuntime(python, env);
+  const version = readRuntimePins()['rpe-harness'];
+  const pin = readFileSync(lock, 'utf8')
+    .split(/\r?\n/)
+    .find((line) => line.startsWith('rpe-harness=='));
+  runPythonVerification(
+    python,
+    [
+      '-I',
+      '-B',
+      '-X',
+      'utf8',
+      path.join(root, 'tools/rpe-preflight/verify-wheel-origin.py'),
+      path.join(wheels, 'rpe_harness-' + version + '-py3-none-any.whl'),
+      pin.split(' --hash=sha256:')[1],
+      version,
+    ],
+    { env, label: 'Installed RPE wheel verification', timeout: 60_000 }
+  );
   const result = spawnSync(
     process.execPath,
     [

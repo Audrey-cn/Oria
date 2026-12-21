@@ -168,6 +168,16 @@ describe('Electron suite manifest', () => {
     ).toThrow('selection is empty');
   });
 
+  it('keeps scoped RPE rehearsal out of the stable desktop profile', () => {
+    const spec = 'tests/electron/rpe-composer-rehearsal.spec.ts';
+    expect(
+      selectElectronSpecs({ categories: ['packaged'], packagedProfile: 'rpe-candidate' })
+    ).toEqual([spec]);
+    expect(
+      selectElectronSpecs({ categories: ['packaged'], packagedProfile: 'default' })
+    ).not.toContain(spec);
+  });
+
   it('selects packaged files by profile', () => {
     expect(selectElectronSpecs({ categories: ['packaged'], packagedProfile: 'default' })).toContain(
       'tests/electron/oria-core-ponytail-packaged.spec.ts'

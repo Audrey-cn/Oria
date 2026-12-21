@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { checkReport } from './rpe-preflight/acceptance.mjs';
 
 const names = ['cloudpickle', 'et-xmlfile', 'openpyxl', 'rpe-harness'];
 const hash = 'a'.repeat(64);
@@ -69,4 +70,28 @@ test('dependencies remain stable-only, and each required exact hash pin appears 
   ]) {
     assert.throws(() => verify(lines), /^Error: Invalid RPE runtime lock$/, lines.join('\n'));
   }
+});
+
+test('release proof requires unique passing roundtrip and approval tests', () => {
+  const roundtrip = {
+    title: 'switches from bundled to candidate and back on one disposable ledger',
+    status: 'passed',
+  };
+  const approval = {
+    title:
+      'blocks pending approval, unconsumed confirmation, admission and uncertain worker cleanup',
+    status: 'passed',
+  };
+  const report = (...assertionResults) => ({ testResults: [{ assertionResults }] });
+  assert.equal(checkReport(report(roundtrip, approval), 'candidate'), 2);
+  for (const invalid of [
+    report(),
+    report(roundtrip),
+    report(roundtrip, approval, approval),
+    report({ ...roundtrip, status: 'skipped' }, approval),
+    report(roundtrip, { ...approval, status: 'pending' }),
+    report(roundtrip, approval, { title: 'Host', status: 'failed' }),
+  ])
+    assert.throws(() => checkReport(invalid, 'candidate'));
+  assert.throws(() => checkReport(report(roundtrip, approval), 'bundled'), /previous Oria bundle/);
 });

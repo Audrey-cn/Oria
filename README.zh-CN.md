@@ -20,6 +20,8 @@ Oria 是开源的多智能体开发工作台。用 [Oria Core](#oria-core)、`Co
 
 macOS · Windows · Linux
 
+[参与 Oria · 中文上手、键盘操作、设备共测](CONTRIBUTING.md#join-in)
+
 </div>
 
 <picture>

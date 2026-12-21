@@ -5,6 +5,18 @@ Keep each pull request focused on one reviewable outcome. Discuss changes to
 runtime ownership, platform support, or product scope before a large implementation.
 Report vulnerabilities through [SECURITY.md](SECURITY.md).
 
+## Join in
+
+已有相同场景时，直接在对应讨论补充结果。English and Chinese are welcome. Check for an active PR first. Leave out private paths, tokens, prompts and raw logs.
+
+| What you can try | Where | What helps |
+| --- | --- | --- |
+| Write docs · 中文文档 | [#19](https://github.com/Audrey-cn/Oria/issues/19) | Follow setup on one platform and note the first missing step. 标出系统和第一处卡点。 |
+| Test with a keyboard · 键盘操作 | [#21](https://github.com/Audrey-cn/Oria/issues/21) | Describe the focus order and the first control you cannot reach while creating a Bot. 记录焦点停在哪。 |
+| Use Windows · 连接器 | [#20](https://github.com/Audrey-cn/Oria/issues/20) | Report which lifecycle checks ran, failed or stayed skipped. 区分失败与跳过。 |
+| Try Companion · 手机连接 | [#22](https://github.com/Audrey-cn/Oria/issues/22) | Include Android and Oria versions and the last successful step. 隐去配对码和地址。 |
+| Improve GitHub forms · 反馈表单 | [#18](https://github.com/Audrey-cn/Oria/issues/18) | Check the requested fields and root template location before starting. 先确认是否有人在做。 |
+
 ## Scope and architecture
 
 - Oria Core is the shared local daemon for Workbench and Companion. It owns

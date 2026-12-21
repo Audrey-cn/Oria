@@ -58,14 +58,20 @@ jobs:
         run: |
           $app = Split-Path $env:ORIA_INSTALLED_EXE
           node tools/verify-package-runtime.mjs --executable "$app\Oria.exe" --resources "$app\resources"
+      - name: Verify marker and backup identity with installed Python
+        run: |
+          $app = Split-Path $env:ORIA_INSTALLED_EXE
+          & "$app\resources\oria-engine\python\oria-engine.exe" -I -X utf8 -B tests/python/test_oria_core_file_version.py -v
       - name: First run, gateway, approval policy and relaunch from installed files
         env:
           NEW_CC_SKIP_PACKAGED_E2E: '0'
         run: |
           if (!(Test-Path -LiteralPath $env:ORIA_INSTALLED_EXE -PathType Leaf)) { throw 'Missing installed app' }
-          # Keep the disposable profile and the worker's temp paths under the
-          # same job-owned root as the installer, including for child processes.
+          # Exercise both the stock Windows temp root and the job volume.
+          npx --no-install playwright test tests/electron/oria-core-packaged-runtime.spec.ts --config playwright.electron.config.ts --reporter=list
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:TMP = $env:TEMP = $env:RUNNER_TEMP
+          $env:ORIA_TEST_ONBOARDING = '1'
           npx --no-install playwright test tests/electron/oria-core-packaged-runtime.spec.ts --config playwright.electron.config.ts --reporter=list
       - name: Uninstall and verify removal of installed payload
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron';
 import { z } from 'zod';
+import { sessionStore } from '../session-store/service';
 import { windowRegistryService } from '../window-registry';
 import type { OriaCoreInitializationApi } from '../../shared/oria-initialization';
 
@@ -64,7 +65,12 @@ export function registerOriaCoreInitializationIpc(
   };
   ipcMain.handle(INITIALIZATION_CHANNELS.status, (event, purpose: unknown) => {
     requireRegisteredWindow(event);
-    return purpose === 'launch' ? api.status('launch') : api.status();
+    if (purpose !== 'launch') return api.status();
+    return api.status('launch').then((status) => {
+      if (!status.initialized || status.busy) return status;
+      const pending = sessionStore.getSettings()?.onboardingPending;
+      return typeof pending === 'boolean' ? { ...status, onboardingPending: pending } : status;
+    });
   });
   ipcMain.handle(INITIALIZATION_CHANNELS.initialize, (event, input: unknown) => {
     requireMain(event);

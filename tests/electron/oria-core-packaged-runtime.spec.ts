@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,16 +13,28 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { packagedSkipReason, resolvePackagedExecutable } from './packaged-test-gate';
 
 test('boots the real packaged Oria Core Gateway and renderer shell', async () => {
-  const executablePath = resolvePackagedExecutable();
+  const installed = process.env.ORIA_INSTALLED_EXE;
+  const viaWizard = installed !== undefined && process.env.ORIA_TEST_ONBOARDING === '1';
+  const executablePath = installed ?? resolvePackagedExecutable();
   const skipReason = packagedSkipReason({ executablePath });
+  if (installed !== undefined) {
+    expect(process.platform).toBe('win32');
+    expect(process.arch).toBe('x64');
+    expect(skipReason).toBeUndefined();
+  }
   test.skip(Boolean(skipReason), skipReason ?? 'Packaged Electron E2E is enabled.');
   test.skip(
-    process.platform !== 'darwin' && !(process.platform === 'win32' && process.arch === 'arm64'),
-    'Packaged Oria Core desktop smoke covers macOS and Windows ARM64.'
+    process.platform !== 'darwin' &&
+      !(process.platform === 'win32' && (process.arch === 'arm64' || installed !== undefined)),
+    'Packaged Oria Core desktop smoke covers macOS, Windows ARM64 and installed Windows x64.'
   );
   const verifyRestart = process.platform === 'win32' || process.arch === 'x64';
   if (verifyRestart) test.setTimeout(150_000);
-  const userDataDir = await mkdtemp(join(tmpdir(), 'oria-core-packaged-'));
+  // Match the absolute profile identity used by Python even when Windows
+  // exposes TEMP through an 8.3 alias.
+  const temporary = await realpath(tmpdir());
+  if (installed) console.log('Canonicalized temporary root:', temporary !== tmpdir());
+  const userDataDir = await mkdtemp(join(temporary, 'oria-core-packaged-'));
   const launch = () =>
     launchPackagedRenderer(executablePath, userDataDir, { NEW_CC_ORIA_CORE_REQUIRE_REAL: '1' });
   const verify = async (page: Awaited<ReturnType<typeof launch>>['page']) => {
@@ -40,6 +52,18 @@ test('boots the real packaged Oria Core Gateway and renderer shell', async () =>
   try {
     const launched = await launch();
     try {
+      if (viaWizard) {
+        const { page } = launched;
+        await page.getByRole('button', { name: /^(Next|下一步)$/u }).click();
+        await page
+          .getByRole('button', { name: /^(Explore first, configure later|先体验界面，稍后配置)$/u })
+          .click();
+        await page.getByRole('button', { name: /^(Enter Workbench|进入工作台)$/u }).click();
+        await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible({ timeout: 60000 });
+        await expect(
+          page.evaluate(() => window.electronAPI.oriaCoreInitialization.status('launch'))
+        ).resolves.toMatchObject({ initialized: true, onboardingPending: false });
+      }
       await completeOriaCoreFirstRun(launched.page, { waitReady: true });
       await verify(launched.page);
       const instanceDirectories = (await readdir(userDataDir, { withFileTypes: true }))
@@ -91,6 +115,15 @@ test('boots the real packaged Oria Core Gateway and renderer shell', async () =>
         expect(
           await relaunched.page.evaluate(() => window.electronAPI.oriaCoreInitialization.status())
         ).toMatchObject({ initialized: true });
+        // The packaged launcher terminates its child without flushing renderer
+        // storage. Check the durable checkpoint before any initialization helper.
+        if (viaWizard) {
+          await expect(
+            relaunched.page.evaluate(() =>
+              window.electronAPI.oriaCoreInitialization.status('launch')
+            )
+          ).resolves.toMatchObject({ initialized: true, onboardingPending: false });
+        }
         await completeOriaCoreFirstRun(relaunched.page, { waitReady: true });
         await verify(relaunched.page);
       } finally {

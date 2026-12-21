@@ -120,7 +120,7 @@ describe('Workbench welcome', () => {
         spark('未核验', { qualityVersion: undefined }),
         spark('单一来源', { linkedNodeIds: ['first', 'first'] }),
         spark('K234 排期与提醒'),
-        spark('核对访谈样本'),
+        spark('核对访谈样本', { createdAt: new Date(Date.now() - 1000).toISOString() }),
       ],
     }));
     vi.stubGlobal('electronAPI', {
@@ -135,7 +135,7 @@ describe('Workbench welcome', () => {
       hasDraft: true,
     };
     const { rerender } = render(home({ ...params, sessionsReady: false }));
-    await act(async () => {});
+    await screen.findByText('K234 排期与提醒');
     expect(
       screen.queryByText(/正在读取灵感|未核验|单一来源|Review the release notes|Other/)
     ).toBeNull();
@@ -298,8 +298,8 @@ describe('Workbench welcome', () => {
       spark('旧版未审核', { qualityVersion: undefined }),
       spark('K234 排期与提醒'),
       spark('单一来源', { linkedNodeIds: ['first', 'first'] }),
-      spark('先试读目录再安排访谈'),
-      spark('另一条灵感'),
+      spark('先试读目录再安排访谈', { createdAt: new Date(Date.now() - 1000).toISOString() }),
+      spark('另一条灵感', { createdAt: new Date(Date.now() - 2000).toISOString() }),
     ]);
     vi.stubGlobal('electronAPI', {
       oriaCore: { prefetchHistoryWindow },

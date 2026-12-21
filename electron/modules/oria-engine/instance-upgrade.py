@@ -38,10 +38,11 @@ def _read_marker(directory, names, dir_fd):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0)
         stream = os.fdopen(os.open(name, flags, dir_fd=dir_fd), 'rb')
     with stream as handle:
-        if _marker_version(os.fstat(handle.fileno()), name) != version:
+        opened = _marker_version(os.fstat(handle.fileno()), name)
+        if not _matches_opened_version(version, opened):
             raise _unsafe_entry(Path(name))
         data = json.load(handle)
-        if (_marker_version(os.fstat(handle.fileno()), name) != version
+        if (_marker_version(os.fstat(handle.fileno()), name) != opened
                 or _find_marker(directory, names, dir_fd) != (name, version)):
             raise _unsafe_entry(Path(name))
     return name, version, data
@@ -120,7 +121,19 @@ def _unsafe_entry(relative):
 
 
 def _file_version(info):
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    birth = getattr(info, 'st_birthtime_ns', None) if os.name == 'nt' else None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, birth, info.st_ctime_ns
+
+
+def _matches_opened_version(named, opened):
+    # On Windows, lstat can expose creation time as ctime while fstat reports
+    # the file change time. Only compare across APIs using the common fields
+    # in that case. Recheck each API's full version independently after I/O.
+    if named == opened:
+        return True
+    birth, ctime = named[-2:]
+    return (os.name == 'nt' and birth is not None and ctime == birth
+            and named[:-1] == opened[:-1])
 
 
 def _is_ecosystem_entry(parts):
@@ -184,7 +197,9 @@ def _copy_open_file(path, parent_fd, info, destination):
                          dir_fd=parent_fd)
             held.callback(os.close, fd)
         opened = os.fstat(fd)
-        if not stat.S_ISREG(opened.st_mode) or _file_version(info) != _file_version(opened):
+        named_version = _file_version(info)
+        opened_version = _file_version(opened)
+        if not stat.S_ISREG(opened.st_mode) or not _matches_opened_version(named_version, opened_version):
             raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
         out_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         held.callback(os.close, out_fd)
@@ -208,8 +223,8 @@ def _copy_open_file(path, parent_fd, info, destination):
             check_cancelled()
             verified.update(chunk)
         if (written != info.st_size or digest.digest() != verified.digest()
-                or _file_version(os.fstat(fd)) != _file_version(info)
-                or _file_version(_child_stat(path, parent_fd)) != _file_version(info)):
+                or _file_version(os.fstat(fd)) != opened_version
+                or _file_version(_child_stat(path, parent_fd)) != named_version):
             raise HistoryImportError('SOURCE_BUSY', 'Instance changed while copying.')
         os.fsync(out_fd)
 

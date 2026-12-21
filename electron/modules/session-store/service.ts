@@ -23,6 +23,8 @@ export interface StoredSettings extends Omit<DesktopPreferences, 'theme'> {
   theme: string;
   // Older files carry a factory theme that was never the desktop's theme choice.
   desktopThemeManaged?: boolean;
+  /** Absent on profiles that still use the renderer-only onboarding flag. */
+  onboardingPending?: boolean;
   modelProvider: string;
   modelName: string;
   temperature: number;

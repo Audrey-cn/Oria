@@ -253,6 +253,13 @@ export async function launchPackagedRenderer(
   let diagnostics = '';
   child.stderr.on('data', (chunk) => {
     diagnostics = (diagnostics + String(chunk)).slice(-16_000);
+    // Surface only the upgrade worker's reason, never raw profile diagnostics.
+    if (process.env.ORIA_INSTALLED_EXE) {
+      const reason = String(chunk).match(
+        /Instance upgrade check failed:\s*\{\s*code:\s*['"]([A-Z_]{2,32})['"]/u
+      );
+      if (reason) console.warn('Installed instance upgrade failed:', reason[1]);
+    }
     const match = diagnostics.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\s]+)/);
     if (match) endpoint.resolve(match[1]);
   });

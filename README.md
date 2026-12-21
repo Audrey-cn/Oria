@@ -20,6 +20,8 @@ Review diffs, rerun tests and let [RPE](#file-verification) verify your files lo
 
 macOS · Windows · Linux
 
+[Help with setup, keyboard access or device testing](CONTRIBUTING.md#join-in)
+
 </div>
 
 <picture>

@@ -226,15 +226,37 @@ it('saves the preset brand and confirms the selected model during onboarding', a
 
 it('lets users enter the workspace after a failed model save and clears the pending flag', async () => {
   const { onClose } = selectVolcanoArk({ saveError: new Error('save failed') });
+  const completion = Promise.withResolvers<void>();
+  const saveSettings = vi.fn(async ({ onboardingPending }) => {
+    if (!onboardingPending) await completion.promise;
+  });
+  Object.assign(window.electronAPI, { store: { saveSettings } });
   connectVolcanoArk();
   fireEvent.click(await screen.findByRole('button', { name: 'Enter Workbench' }));
   await screen.findByText('Save this API key?');
   fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
   const enter = await screen.findByRole('button', { name: 'Enter workspace anyway' });
   expect(localStorage.getItem(onboardingCompletionPendingKey)).toBe('1');
+  expect(saveSettings).toHaveBeenCalledWith({ onboardingPending: true });
   fireEvent.click(enter);
+  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ onboardingPending: false }));
+  expect(onClose).not.toHaveBeenCalled();
+  completion.resolve();
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(localStorage.getItem(onboardingCompletionPendingKey)).toBeNull();
+});
+
+it('keeps the wizard open if committing completion fails', async () => {
+  const { onClose } = selectVolcanoArk();
+  const saveSettings = vi.fn(async ({ onboardingPending }) => {
+    if (!onboardingPending) throw new Error('write failed');
+  });
+  Object.assign(window.electronAPI, { store: { saveSettings } });
+  fireEvent.click(screen.getByRole('button', { name: 'Explore first, configure later' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Enter Workbench' }));
+  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ onboardingPending: false }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(localStorage.getItem(onboardingCompletionPendingKey)).toBe('1');
 });
 
 it('guides the user to check their API key after a provider authentication failure', async () => {

@@ -13,10 +13,15 @@ import { en } from '../../src/shared/i18n/locales/en';
 import { zh } from '../../src/shared/i18n/locales/zh';
 afterEach(cleanup);
 beforeEach(() => resetOriaCoreImportResultForTests());
-function bridge(initialized = false) {
+function bridge(initialized = false, onboardingPending?: boolean) {
   const listeners = new Set<(progress: unknown) => void>();
   const api = {
-    status: vi.fn(async () => ({ initialized, sourceAvailable: true, busy: false })),
+    status: vi.fn(async () => ({
+      initialized,
+      sourceAvailable: true,
+      busy: false,
+      onboardingPending,
+    })),
     initialize: vi.fn(async () => ({ ok: true })),
     cancel: vi.fn(async () => ({ ok: true, cancelled: true })),
     onProgress: vi.fn((listener: (progress: unknown) => void) => {
@@ -35,6 +40,29 @@ function bridge(initialized = false) {
   });
 }
 describe('Hermes first-run selection', () => {
+  it.each([
+    [false, '1', 'workspace'],
+    [true, null, 'resume setup'],
+    [undefined, '1', 'resume setup'],
+  ] as const)(
+    'honors the saved checkpoint %s when renderer storage contains %s',
+    async (pending, legacy, expected) => {
+      const api = bridge(true, pending);
+      const key = 'oria:onboarding-completion-pending';
+      if (legacy) localStorage.setItem(key, legacy);
+      try {
+        render(
+          <OriaCoreInitializationGate renderFirstRun={() => <div>resume setup</div>}>
+            <div>workspace</div>
+          </OriaCoreInitializationGate>
+        );
+        await screen.findByText(expected);
+        expect(api.initialize).not.toHaveBeenCalled();
+      } finally {
+        localStorage.removeItem(key);
+      }
+    }
+  );
   it('holds children until fresh start succeeds and defaults credentials off', async () => {
     const api = bridge();
     render(

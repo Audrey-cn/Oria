@@ -3,6 +3,10 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   main: true,
   registered: true,
+  getSettings: vi.fn(),
+}));
+vi.mock('../../electron/modules/session-store/service', () => ({
+  sessionStore: { getSettings: mocks.getSettings },
 }));
 vi.mock('electron', () => ({
   ipcMain: {
@@ -78,6 +82,19 @@ describe('initialization IPC', () => {
     expect(() => statusHandler(event)).toThrow('Window access');
     expect(() => statusHandler(event, 'launch')).toThrow('Window access');
     expect(() => initializeHandler(event, { mode: 'fresh' })).toThrow('Main window');
+  });
+  it('only projects a boolean onboarding checkpoint on launch', async () => {
+    const status = vi.fn(async () => ({ initialized: true }));
+    registerOriaCoreInitializationIpc({ status, initialize: vi.fn() });
+    const read = mocks.handlers.get(INITIALIZATION_CHANNELS.status)!;
+    for (const pending of [false, true, 'invalid']) {
+      mocks.getSettings.mockReturnValueOnce({ onboardingPending: pending, modelName: 'unrelated' });
+      await expect(read(event, 'launch')).resolves.toEqual({
+        initialized: true,
+        ...(typeof pending === 'boolean' ? { onboardingPending: pending } : {}),
+      });
+      await expect(read(event)).resolves.toEqual({ initialized: true });
+    }
   });
   it('passes the import report with skipped entries through unchanged', async () => {
     const report = {

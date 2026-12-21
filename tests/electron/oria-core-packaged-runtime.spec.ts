@@ -14,6 +14,7 @@ import { packagedSkipReason, resolvePackagedExecutable } from './packaged-test-g
 
 test('boots the real packaged Oria Core Gateway and renderer shell', async () => {
   const installed = process.env.ORIA_INSTALLED_EXE;
+  const viaWizard = installed !== undefined && process.env.ORIA_TEST_ONBOARDING === '1';
   const executablePath = installed ?? resolvePackagedExecutable();
   const skipReason = packagedSkipReason({ executablePath });
   if (installed !== undefined) {
@@ -51,6 +52,18 @@ test('boots the real packaged Oria Core Gateway and renderer shell', async () =>
   try {
     const launched = await launch();
     try {
+      if (viaWizard) {
+        const { page } = launched;
+        await page.getByRole('button', { name: /^(Next|下一步)$/u }).click();
+        await page
+          .getByRole('button', { name: /^(Explore first, configure later|先体验界面，稍后配置)$/u })
+          .click();
+        await page.getByRole('button', { name: /^(Enter Workbench|进入工作台)$/u }).click();
+        await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible({ timeout: 60000 });
+        await expect(
+          page.evaluate(() => window.electronAPI.oriaCoreInitialization.status('launch'))
+        ).resolves.toMatchObject({ initialized: true, onboardingPending: false });
+      }
       await completeOriaCoreFirstRun(launched.page, { waitReady: true });
       await verify(launched.page);
       const instanceDirectories = (await readdir(userDataDir, { withFileTypes: true }))
@@ -102,6 +115,15 @@ test('boots the real packaged Oria Core Gateway and renderer shell', async () =>
         expect(
           await relaunched.page.evaluate(() => window.electronAPI.oriaCoreInitialization.status())
         ).toMatchObject({ initialized: true });
+        // The packaged launcher terminates its child without flushing renderer
+        // storage. Check the durable checkpoint before any initialization helper.
+        if (viaWizard) {
+          await expect(
+            relaunched.page.evaluate(() =>
+              window.electronAPI.oriaCoreInitialization.status('launch')
+            )
+          ).resolves.toMatchObject({ initialized: true, onboardingPending: false });
+        }
         await completeOriaCoreFirstRun(relaunched.page, { waitReady: true });
         await verify(relaunched.page);
       } finally {

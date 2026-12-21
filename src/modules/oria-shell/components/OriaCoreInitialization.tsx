@@ -583,7 +583,7 @@ export function OriaCoreInitializationGate({
     status &&
     !status.busy &&
     !error &&
-    (!status.initialized || onboardingPending())
+    (!status.initialized || (status.onboardingPending ?? onboardingPending()))
   ) {
     return <>{renderFirstRun(completeFirstRun)}</>;
   }

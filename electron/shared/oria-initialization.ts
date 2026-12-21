@@ -22,6 +22,7 @@ export type OriaCoreInitializationErrorCode =
 /** Metadata only: credentials and source file contents never cross this bridge. */
 export interface OriaCoreInitializationStatus {
   initialized: boolean;
+  onboardingPending?: boolean;
   busy: boolean;
   sourceAvailable: boolean;
   error?: string;

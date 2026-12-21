@@ -533,6 +533,19 @@ export function OnboardingWizard<Preset extends string>({
       window.dispatchEvent(new CustomEvent('oria:open-settings', { detail: { view: 'models' } }));
   }
 
+  async function persistOnboarding(pending: boolean) {
+    // A killed renderer can lose the last localStorage write. Await the main
+    // process's atomic settings replacement before initialization or entry.
+    const store = window.electronAPI?.store;
+    if (store?.saveSettings) await store.saveSettings({ onboardingPending: pending });
+    try {
+      if (pending) localStorage.setItem(onboardingCompletionPendingKey, '1');
+      else localStorage.removeItem(onboardingCompletionPendingKey);
+    } catch (error) {
+      if (!store?.saveSettings) throw error;
+    }
+  }
+
   async function finish(enterAnyway = false, modelConfirmed = false, approvedKey?: SaveKeyRequest) {
     if (finishBusy) return;
     if (isPreview) {
@@ -545,7 +558,7 @@ export function OnboardingWizard<Preset extends string>({
     let failure: 'initialization' | 'model' = 'initialization';
     try {
       const initialization = window.electronAPI?.oriaCoreInitialization;
-      if (initialization) localStorage.setItem(onboardingCompletionPendingKey, '1');
+      if (initialization) await persistOnboarding(true);
       if (initialization?.initialize && !initializedHere.current) {
         // The user can finish before the mount-time status request returns, or
         // resume after a failed model save. Recheck before creating a profile.
@@ -622,7 +635,7 @@ export function OnboardingWizard<Preset extends string>({
             }
           : null
       );
-      localStorage.removeItem(onboardingCompletionPendingKey);
+      if (initialization) await persistOnboarding(false);
       onClose();
     } catch {
       setFinishFailure(failure);

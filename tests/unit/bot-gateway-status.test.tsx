@@ -287,7 +287,7 @@ describe('Bot gateway availability', () => {
     vi.useFakeTimers();
     const stale = Promise.withResolvers<Status>();
     const getStatus = vi.fn(async () => snapshot('ready')).mockReturnValueOnce(stale.promise);
-    bridge(getStatus);
+    const { listeners } = bridge(getStatus);
     const { unmount } = render(sidebar());
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(getStatus).toHaveBeenCalledTimes(2);
@@ -296,7 +296,13 @@ describe('Bot gateway availability', () => {
       'ready'
     );
     unmount();
+    expect(listeners.size).toBe(0);
+    // Unmount can queue a jsdom style refresh for the next rendering frame.
+    // Neither the 6 s bridge deadline nor the 15 s poll can expire in one frame.
+    await vi.advanceTimersByTimeAsync(Math.ceil(1000 / 60));
     expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(getStatus).toHaveBeenCalledTimes(2);
   });
 
   it('still reads status when event subscription throws and tolerates a throwing cleanup', async () => {

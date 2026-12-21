@@ -255,7 +255,9 @@ describe('Wave R6 inner tabs', () => {
         </>
       );
     }
-    const { container } = render(<Review />);
+    // Initial Git status refresh replaces the first diff. Flush both mocked reads
+    // before looking up a line button so we don't click a detached node.
+    const { container } = await act(async () => render(<Review />));
     const composer = container.querySelector<HTMLTextAreaElement>('[data-composer-input]')!;
     const receive = vi.fn();
     window.addEventListener(COMPOSER_DIAGNOSTIC_EVENT, receive);

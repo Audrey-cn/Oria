@@ -10,7 +10,7 @@
       "@/*": ["./src/*"],
       "@electron/*": ["./electron/*"]
     },
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "ES2023.Array", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "types": [],
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.renderer.tsbuildinfo"
   },

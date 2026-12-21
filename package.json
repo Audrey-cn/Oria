@@ -163,6 +163,7 @@
     "@xterm/xterm": "6.0.0",
     "classic-level": "3.0.0",
     "cross-env": "10.1.0",
+    "dompurify": "3.5.1",
     "electron": "45.8.2",
     "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
@@ -216,7 +217,7 @@
     "@opentelemetry/sdk-metrics": "2.10.0",
     "@opentelemetry/sdk-trace-base": "2.10.0",
     "@ai-sdk/provider-utils": "4.0.40",
-    "dompurify": "3.5.1",
+    "dompurify": "$dompurify",
     "source-map-js": "1.2.2",
     "minimatch@3": {
       "brace-expansion": "1.1.21"

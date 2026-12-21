@@ -20,6 +20,15 @@ updates:
         versions:
           - '>=10'
     groups:
+      # Match runtime and test packages before the production/development split.
+      mcp-sdk:
+        patterns:
+          - '@modelcontextprotocol/client'
+          - '@modelcontextprotocol/server'
+      playwright:
+        patterns:
+          - 'playwright'
+          - '@playwright/test'
       production-deps:
         dependency-type: production
       development-deps:

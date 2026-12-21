@@ -5,6 +5,10 @@ on:
     - cron: '27 3 * * *'
   workflow_dispatch:
     inputs:
+      rehearsal:
+        description: 'Run the pinned source candidate on three hosts and the packaged Linux desktop (no signing evidence)'
+        type: boolean
+        default: false
       bundled:
         description: 'Test the packaged wheel and previous Oria ledger instead of an upstream candidate'
         type: boolean
@@ -20,6 +24,7 @@ permissions:
 
 jobs:
   discover:
+    if: ${{ !inputs.rehearsal }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -85,10 +90,7 @@ jobs:
           ORIA_RPE_PREVIOUS_PYTHON=$("$old" -I -c 'import sys; sys.stdout.write(sys.executable)')
           ORIA_VERIFY_RPE_PYTHON=$(python -I -c 'import sys; sys.stdout.write(sys.executable)')
           export ORIA_RPE_PREVIOUS_PYTHON ORIA_VERIFY_RPE_PYTHON
-          node node_modules/vitest/vitest.mjs run \
-            tests/unit/rpe-component-manager.test.ts tests/unit/rpe-component-sandbox.test.ts \
-            tests/unit/rpe-delivery.test.ts tests/unit/rpe-mcp-recovery.test.ts \
-            tests/unit/rpe-reuse-review-ui.test.tsx
+          node tools/rpe-preflight/acceptance.mjs bundled
       - name: Verify upstream wheel against the installed base
         if: ${{ !inputs.bundled }}
         shell: bash
@@ -103,3 +105,103 @@ jobs:
           name: rpe-compatibility-${{ matrix.os }}
           path: dist/rpe-channel/rpe-*.json
           if-no-files-found: error
+
+  rehearsal:
+    if: inputs.rehearsal
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # One reviewed source fixture for all runners. Never accept arbitrary refs or issue release proofs.
+    env:
+      RPE_REVISION: 1b041951779624205328efc4e44307246d317a8b
+      ORIA_RPE_VERSION: 2.4.3rc2
+      RPE_SHA256: 034b95d99fb7ed327178b7b3949be58f7b2c00f258cabe7e7413a6280981efff
+      SOURCE_DATE_EPOCH: '1797558936'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Preserve source bytes
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Audrey-cn/rpe-harness
+          ref: ${{ env.RPE_REVISION }}
+          path: .rpe-source
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.15'
+          enable-cache: false
+      - name: Rebuild and verify the pinned wheel
+        run: |
+          set -euo pipefail
+          test "$(git -C .rpe-source rev-parse HEAD)" = "$RPE_REVISION"
+          uv python install 3.12.16
+          uv build --no-config --python 3.12.16 --wheel --build-constraints tools/rpe-preflight/build-constraints.txt --out-dir .rpe-build .rpe-source
+          python -I -B tools/rpe-preflight/test-wheel-stage.py
+          wheel="rpe_harness-$ORIA_RPE_VERSION-py3-none-any.whl"
+          python -I -B tools/rpe-preflight/stage-candidate.py .rpe-staged ".rpe-build/$wheel" "$ORIA_RPE_VERSION" "$RPE_SHA256"
+          git diff --exit-code -- runtime/rpe-wheels
+      - name: Install independent base and candidate interpreters
+        run: |
+          set -euo pipefail
+          python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+          python -m venv .rpe-env
+          candidate=.rpe-env/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then candidate=.rpe-env/Scripts/python.exe; fi
+          "$candidate" -m pip install --no-index --require-hashes --no-deps --find-links .rpe-staged --find-links runtime/rpe-wheels -r .rpe-staged/requirements.txt
+          wheel=".rpe-staged/rpe_harness-$ORIA_RPE_VERSION-py3-none-any.whl"
+          "$candidate" -I -B tools/rpe-preflight/verify-wheel-origin.py "$wheel" "$RPE_SHA256" "$ORIA_RPE_VERSION"
+      - run: node tools/install-locked.mjs
+      - run: npx --no-install tsc -b tsconfig.electron.json
+      - name: Verify real activation, rollback, approval and Host compatibility
+        run: |
+          set -euo pipefail
+          candidate=.rpe-env/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then candidate=.rpe-env/Scripts/python.exe; fi
+          absolute() { node -e 'console.log(require("node:path").resolve(process.argv[1]))' "$1"; }
+          export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; sys.stdout.write(sys.executable)')"
+          export ORIA_RPE_CANDIDATE="$(absolute ".rpe-staged/rpe_harness-$ORIA_RPE_VERSION-py3-none-any.whl")"
+          node tools/rpe-preflight/acceptance.mjs candidate
+          node tools/rpe-preflight/check.mjs "$(absolute .rpe-evidence)" "$(absolute "$candidate")" "$ORIA_VERIFY_RPE_PYTHON" "$ORIA_RPE_VERSION"
+          git diff --exit-code -- runtime/rpe-wheels
+      - name: Build a disposable Linux candidate desktop without publishing
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          cp .rpe-staged/* runtime/rpe-wheels/
+          npm run ensure:electron
+          npm run oria-core:source:verify
+          npm run oria-core:python:prepare:linux-x64
+          npm run build
+          npx --no-install electron-builder --linux --x64 --dir --publish never
+          node tools/verify-package-runtime.mjs --executable release/linux-unpacked/oria --resources release/linux-unpacked/resources
+      - name: Verify separate confirmation, execution and rejection in packaged Oria
+        if: runner.os == 'Linux'
+        env:
+          NEW_CC_SKIP_PACKAGED_E2E: '0'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+          helper="$PWD/release/linux-unpacked/chrome-sandbox"
+          test -f "$helper" && test ! -L "$helper"
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+          test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:4755'
+          xvfb-run -a node tools/run-electron-tests.mjs --category packaged --profile rpe-candidate -- --workers=1 --reporter=line

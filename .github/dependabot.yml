@@ -8,11 +8,15 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
-    # 上游生态未就绪的两个 dev 依赖大版本：只压制目标大版本，当前主线的 minor/patch 照常提醒。
+    # 仅暂缓已知不兼容的版本，其他更新照常提醒。
     # 解除方法：上游依赖就绪后删除对应 ignore 条目。判定依据（2026-09-09 npm view 实证）：
     #   typescript >=7 — @typescript-eslint 8.x peer 仍卡 <6.1.0（PR #7 实证 npm ci ERESOLVE）
     #   eslint    >=10 — eslint-plugin-react 7.37.x peer 尚不支持 ^10
     ignore:
+      # Vitest 5.1.2 cannot read File bytes via URL.createObjectURL with jsdom 31.3.0.
+      - dependency-name: jsdom
+        versions:
+          - '31.3.0'
       - dependency-name: typescript
         versions:
           - '>=7'
@@ -20,6 +24,15 @@ updates:
         versions:
           - '>=10'
     groups:
+      # Match runtime and test packages before the production/development split.
+      mcp-sdk:
+        patterns:
+          - '@modelcontextprotocol/client'
+          - '@modelcontextprotocol/server'
+      playwright:
+        patterns:
+          - 'playwright'
+          - '@playwright/test'
       production-deps:
         dependency-type: production
       development-deps:

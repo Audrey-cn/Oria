@@ -68,17 +68,24 @@ describe('Mermaid interactive card', () => {
         expect.objectContaining({
           theme: 'dark',
           layout: 'dagre',
-          htmlLabels: false,
+          securityLevel: 'strict',
           fontFamily:
             '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif',
           flowchart: expect.objectContaining({
-            defaultRenderer: 'dagre-wrapper',
-            htmlLabels: false,
             padding: 18,
+            wrappingWidth: 280,
           }),
         })
       )
     );
+    const { default: mermaid } = await vi.importActual<typeof import('mermaid')>('mermaid');
+    mermaid.initialize(state.initialize.mock.lastCall![0]);
+    const result = await mermaid.render('themeCheck', 'flowchart TD\nA[Start] --> B[End]');
+    expect(result.warnings ?? []).toEqual([]);
+    const svg = new DOMParser().parseFromString(result.svg, 'image/svg+xml');
+    expect(svg.querySelector('foreignObject')).toBeNull();
+    expect(svg.querySelector('text')?.textContent).toContain('Start');
+
     state.render.mockRejectedValueOnce(new Error('Invalid diagram'));
     rerender(<MermaidDiagram chart="invalid diagram source" />);
     await waitFor(() =>

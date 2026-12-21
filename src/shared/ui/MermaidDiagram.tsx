@@ -31,13 +31,6 @@ function writeCachedSvg(key: string, svg: string): void {
 function ensureMermaidInit(mermaidApi: MermaidApi, isDark: boolean) {
   const theme = isDark ? 'dark' : 'default';
   if (mermaidInitialized && currentTheme === theme) return;
-  // Keep the legacy renderer hint alongside the v12 layout setting.
-  const flowchart = {
-    defaultRenderer: 'dagre-wrapper',
-    htmlLabels: false,
-    padding: 18,
-    wrappingWidth: 280,
-  };
   mermaidApi.initialize({
     startOnLoad: false,
     theme,
@@ -46,9 +39,8 @@ function ensureMermaidInit(mermaidApi: MermaidApi, isDark: boolean) {
       '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif',
     suppressErrorRendering: true,
     layout: 'dagre',
-    // Mermaid 12 gives the top-level setting precedence over the flowchart setting.
-    htmlLabels: false,
-    flowchart,
+    // Mermaid 13 uses SVG text unless the HTML labels plugin is registered.
+    flowchart: { padding: 18, wrappingWidth: 280 },
     themeVariables: { fontSize: '14px' },
   });
   mermaidInitialized = true;

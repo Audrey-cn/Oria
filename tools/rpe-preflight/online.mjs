@@ -24,9 +24,26 @@ assert.equal(entry.track, 'preview');
 assert.equal(BUNDLED.version, '2.4.2');
 const basePython = process.env.ORIA_VERIFY_RPE_PYTHON;
 assert(basePython && isAbsolute(basePython));
-// macOS temporary paths can start with /var, an alias of /private/var.
-// Pass the same canonical workspace to the MCP server and the file proposals.
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'oria-online-')));
+// Native realpath expands Windows 8.3 names and macOS /var aliases.
+// The Python host and MCP proposals must agree on the same absolute path.
+const temporary = mkdtempSync(join(tmpdir(), 'oria-online-'));
+const root = realpathSync.native(temporary);
+const resolved = execFileSync(
+  basePython,
+  [
+    '-I',
+    '-B',
+    '-c',
+    'import pathlib,sys; sys.stdout.buffer.write(str(pathlib.Path(sys.argv[1]).resolve(strict=True)).encode("utf-8"))',
+    temporary,
+  ],
+  { encoding: 'utf8' }
+);
+console.log('Workspace normalization', {
+  legacyDiffers: realpathSync(temporary) !== resolved,
+  nativeMatches: root === resolved,
+});
+assert(root === resolved, 'Native workspace does not match the Host');
 const dbPath = join(root, 'original.sqlite');
 let python = basePython;
 let ledger = dbPath;

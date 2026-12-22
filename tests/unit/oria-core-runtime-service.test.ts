@@ -697,6 +697,38 @@ it.each(['auto', 'curated'] as const)(
   }
 );
 
+it('resolves a bare document reference only against a single stored attachment', async () => {
+  const root = await useIsolatedAttachmentStore();
+  const bytes = await readFile('tests/fixtures/oria-core/text-and-jpeg2000.pdf');
+  const pdf = await storeLocalAttachmentBytes(bytes, 'receipt.pdf');
+  const json = await storeLocalAttachmentBytes(new TextEncoder().encode('{}'), 'draft.json');
+  const stub = stubSupervisor();
+  const getMcpServerConfig = vi.fn().mockResolvedValue(null);
+  const service = createOriaCoreRuntimeService(
+    stub.port,
+    undefined,
+    undefined,
+    root,
+    undefined,
+    undefined,
+    undefined,
+    () => ({ getMcpServerConfig, adoptMcpTask: async () => null })
+  );
+  formattingServices.push(service);
+  await service.createSession(7, { workspaceKind: 'projectless' });
+  const send = (attachmentIds: string[], text = '看看这个文件') =>
+    service.submitPrompt(7, { sessionId: 's1', text, attachmentIds });
+  for (const ids of [[], [json.id], [pdf.id, json.id]])
+    await expect(send(ids)).rejects.toThrow('请明确文件名');
+  await expect(send([pdf.id], '预览 draft.json')).rejects.toThrow('单独提交');
+  await expect(send([pdf.id], '把 a.json 格式化另存为 b.json')).rejects.toThrow('单独提交');
+  await send([pdf.id]);
+  const sent = stub.requests.filter(({ method }) => method === 'prompt.submit');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].params.text).toContain('Oria PDF receipt');
+  expect(getMcpServerConfig).not.toHaveBeenCalled();
+});
+
 it('extracts PDF attachment text into the submitted prompt', async () => {
   const warnings = vi.spyOn(console, 'warn');
   try {

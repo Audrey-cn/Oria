@@ -37,7 +37,7 @@ const entry = z
     notes: z.string().max(2000),
     base: sha,
     host: z.literal('rpe.host/v1'),
-    database: z.literal('bidirectional-v1'),
+    database: z.enum(['bidirectional-v1', 'isolated-v1']),
   })
   .refine((b) => !b.version.includes('rc') || b.track === 'preview');
 const catalog = z.strictObject({

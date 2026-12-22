@@ -832,7 +832,9 @@ export function createRpeWorkflowService(options: ServiceOptions) {
 
   const botClaims = createBotClaims({
     runner: options.runner,
-    dbPath: options.dbPath,
+    get dbPath() {
+      return options.dbPath;
+    },
     links: durableLinks,
     persist,
     sources: readBotSources,

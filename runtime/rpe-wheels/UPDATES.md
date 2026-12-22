@@ -16,7 +16,17 @@
 
 有未完成的工作流时，请先处理审批或取消任务，等待进行中的回合结束后再试。安装会在独立环境验证 MCP 和真实文件交付，不会用真实任务做测试。切换前在用户数据目录的 `rpe-workflow/components` 中创建一致的 SQLite 备份。支持双向读取的版本复用原数据库，回退不会用旧备份覆盖新记录。备份包含用户数据，应按原数据库的隐私等级保管。
 
-启动时会重新核签并从本机缓存重建受管环境。若失败则尝试上一版和内置版。应用升级替换内置版，或旧任务库缺少组件设置时，会核对未完成的任务。旧提案和未开始执行的旧审批只能查看、取消和核对，请重新提交需要执行的任务。这些记录不会阻止其他窗口新建任务。若发现执行已开始、清理状态不明或无法识别数据库，仍会暂停新任务并保留原库以便排查。手动切换组件仍要求所有任务已结束。
+启动时会重新核签并从本机缓存重建受管环境。共用数据库的组件若失败则尝试上一版和内置版。应用升级替换内置版，或旧任务库缺少组件设置时，会核对未完成的任务。旧提案和未开始执行的旧审批只能查看、取消和核对，请重新提交需要执行的任务。这些记录不会阻止其他窗口新建任务。若发现执行已开始、清理状态不明或无法识别数据库，仍会暂停新任务并保留原库以便排查。手动切换组件仍要求所有任务已结束。
+
+## 2.5 预览版的独立数据库
+
+本次演练固定内置版 2.4.2 和候选版 2.5.0rc1。演练不会分发更新。正式启用前，先交付支持新数据库声明的 Oria。签名清单中的 `isolated-v1` 表示新组件使用独立数据库，旧客户端无法识别该声明，不能直接给旧客户端替换内置 wheel。
+
+1. 先结束或取消未完成任务。切换时保持其他写入端关闭。Oria 从包含 WAL 已提交事务的备份生成新库，检查结构、完整性和版本，再一起记录组件摘要和库标识。旧审批不能授权新执行，请重新提交并确认。
+2. 回退会备份新版、检查并重新打开原库。新版库保留在 `rpe-workflow/components/ledger-<UUID>.sqlite`，不会合并进旧版。已经交付的文件仍然存在，重复执行前先核对。再次升级会从**当前旧库**新建副本。此版本不支持两个独立库版本直接互切。
+3. 若设置损坏、活动库缺失或验证失败，请停止操作，保留整个 `rpe-workflow` 目录、组件包和工作区。不要将新版库改名覆盖旧库。恢复时按同一时间点配对设置、组件和库，先在副本上核对记录。
+
+**English.** The 2.5 rehearsal uses a separate ledger. Finish or cancel outstanding work and stop other writers. After switching, resubmit any outstanding request for fresh review. Rollback resumes the original ledger and preserves the new one separately. Delivered files remain on disk. Recheck them before rerunning a task. If the active pair fails validation, preserve the entire workflow directory and recover a matching set on a copy. A rehearsal is not a signed channel update.
 
 ## 维护者流程
 
@@ -31,7 +41,7 @@ node tools/rpe-component-release.mjs discover
 node tools/rpe-component-release.mjs sign "$VERSION" verified "$NOTES_FILE" "$REPORT_DIR"
 ```
 
-签名脚本重新核对官方发行文件的摘要和标签提交，校验报告所对应的基础构建和平台。`upstream` 与 `preview` 至少需要发行工作站同平台的隔离运行器报告。`verified` 要求三个平台的报告。脚本不会自动推送。
+签名脚本重新核对官方发行文件的摘要和标签提交，校验报告所对应的基础构建和平台。`upstream` 与 `preview` 在 2.4 系列至少需要发行工作站同平台的隔离运行器报告。2.5 系列所有渠道都必须提供三端独立数据库验证报告，旧版共用数据库报告不能替代。`verified` 要求三个平台的报告。脚本不会自动推送。
 
 5. 复核 `dist/rpe-channel/channel.json` 后，将其替换到 `runtime/rpe-wheels/channel.json`，通过正常代码审核合入 Oria 的 `master`。已集成组件管理的客户端从该固定路径读取清单，从 RPE 的 GitHub Release 下载签名清单指定的 wheel。可按需转发同目录生成的 `.oria-rpe` 离线包。私钥轮换需通过新的 Oria 安装包分发受信公钥。
 

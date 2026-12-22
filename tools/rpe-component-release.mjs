@@ -11,7 +11,7 @@ const { BUNDLED, MAX_WHEEL, hash, newer, readCatalog, releaseURL, downloadCompon
   catalog;
 const origin = 'https://api.github.com/repos/Audrey-cn/rpe-harness';
 const destination = path.resolve('dist/rpe-channel');
-const channelFile = 'runtime/rpe-wheels/channel.json';
+const channelFile = 'runtime/rpe-wheels/channel-v2.json';
 const channel = readCatalog(JSON.parse(readFileSync(channelFile, 'utf8')));
 const [mode, requested = '', track, notesFile, proofDir] = process.argv.slice(2);
 const request = async (endpoint) =>
@@ -129,7 +129,7 @@ if (metadata) {
         signature: sign(null, payload, key).toString('base64'),
       };
       readCatalog(signed);
-      output('channel.json', signed);
+      output('channel-v2.json', signed);
       output('rpe-' + metadata.version + '.oria-rpe', {
         catalog: signed,
         sha256: metadata.sha256,

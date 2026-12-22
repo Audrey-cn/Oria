@@ -13,6 +13,7 @@ import {
   CHANNEL_URL,
   RELEASE_URL,
   hash,
+  offers,
   readCatalog,
   releaseURL,
   ComponentFailure,
@@ -104,7 +105,20 @@ describe('RPE component identity and update transaction', () => {
         .filter((line) => line.startsWith('rpe-harness=='))
     ).toEqual(['rpe-harness==' + BUNDLED.version + ' --hash=sha256:' + BUNDLED.sha256]);
     const official = JSON.parse(readFileSync('runtime/rpe-wheels/channel.json', 'utf8'));
-    expect(readCatalog(official).schema).toBe(1);
+    const legacy = readCatalog(official);
+    expect(legacy.schema).toBe(1);
+    expect(legacy.entries.every((item) => item.database === 'bidirectional-v1')).toBe(true);
+    expect(CHANNEL_URL).toMatch(/\/master\/runtime\/rpe-wheels\/channel-v2\.json$/);
+    const current = readCatalog(
+      JSON.parse(readFileSync('runtime/rpe-wheels/channel-v2.json', 'utf8'))
+    );
+    expect(current.sequence).toBeGreaterThan(legacy.sequence);
+    for (const track of ['verified', 'upstream'] as const) {
+      expect(offers(current, BUNDLED, track)).toEqual([]);
+    }
+    expect(offers(current, BUNDLED, 'preview')).toMatchObject([
+      { version: '2.5.0rc1', track: 'preview', database: 'isolated-v1', base: BUNDLED.sha256 },
+    ]);
     expect(() => readCatalog(signed())).toThrow();
   });
   it.each([BUNDLED.version, '2.3.2'])(

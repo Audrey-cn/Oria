@@ -143,7 +143,7 @@ beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'oria-rpe-isolated-')));
 });
 afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 3 });
 });
 
 it('rejects an untrusted location or changed bytes before provisioning', async () => {

@@ -98,6 +98,11 @@ export interface ComponentOptions {
   snapshot?: typeof snapshotRpeDatabase;
 }
 
+// Settle each retirement before another manager can enumerate the same tree.
+// A locked obsolete runtime is never reused. Startup can retry it later.
+async function retireRuntime(directory: string) {
+  await rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+}
 function atomicWrite(file: string, data: unknown) {
   const tmp = file + '.' + randomUUID() + '.tmp';
   try {
@@ -397,7 +402,7 @@ export class RpeComponentManager {
       const files = await readdir(this.root).catch(() => []);
       for (const name of files)
         if (/^run-[a-f0-9-]{36}$/.test(name) && path.join(this.root, name) !== this.generation)
-          void rm(path.join(this.root, name), { recursive: true, force: true }).catch(() => {});
+          await retireRuntime(path.join(this.root, name));
       if (!this.unavailable) this.refresh();
     }
   }
@@ -696,9 +701,9 @@ export class RpeComponentManager {
       this.previous = previous;
       this.active = build;
       this.refresh();
-      if (old) void rm(old, { recursive: true, force: true }).catch(() => {});
+      if (old) await retireRuntime(old);
     } finally {
-      if (staged) await rm(staged, { recursive: true, force: true }).catch(() => {});
+      if (staged) await retireRuntime(staged);
     }
   }
   async dispatch(action: RpeComponentAction): Promise<RpeComponentState> {

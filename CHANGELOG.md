@@ -1,19 +1,59 @@
-# Oria 1.0.0-beta.13 · 候选版 / Release candidate
+# Oria Beta 1.0 (1.0.0-beta.13)
 
-- 启动时，插件变更会等待连接器初始化并重新校验窗口权限。Windows 从新版直接降回 Beta.12 可能无法启动网关，请在升级前完整备份应用数据。
-- 修复 Windows 首次启动、备份检测与欢迎向导完成状态。减少重复文件通知，改善长文档语义索引的续建和重试。感谢 @mikemikimike 贡献 [#25](https://github.com/Audrey-cn/Oria/pull/25)。
-- 区分普通附件与项目 JSON 请求。只读预览会将内容发给当前模型，生成副本需要审批。知识库故障按操作和脱敏原因分类。
-- 默认内置 RPE 2.4.2。受限 JSON 工作流需选择项目并主动启用兼容的 2.5.0rc1 预览组件。新旧账本独立保留，回退不合并记录，也不会撤销已写出的文件。降级应用前请阅读[备份与回退说明](runtime/rpe-wheels/UPDATES.md)。
-- Plugin changes wait for connector startup and recheck window access. On Windows, back up all app data before upgrading. Beta.12 may fail to start its gateway against an upgraded profile.
-- Updated Electron to 45.8.2 and Mermaid to 13. Fixed Windows first run, backup detection and onboarding persistence. Large semantic indexes resume more reliably thanks to @mikemikimike in [#25](https://github.com/Audrey-cn/Oria/pull/25).
-- Ordinary document attachments are distinguished from scoped project requests. Knowledge failures carry redacted local diagnostics.
-- Bundled RPE stays at 2.4.2. Scoped JSON work requires a project and the optional 2.5.0rc1 preview. Read-only previews send content to the selected model. Copies require approval. Rollback preserves separate ledgers and does not undo file deliveries. Review the [backup and rollback guide](runtime/rpe-wheels/UPDATES.md) before downgrading Oria.
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.13) · 1.0.0-beta.13
+
+> [!WARNING]
+> **Windows 回退限制**
+> 升级前，请完全退出 Oria、停止网关，完整备份 Beta.12 的用户数据目录和工作区。直接用 Beta.12 打开升级后的数据可能导致网关无法启动，显示 `RECOVERY_REQUIRED`。如需回退，请先另存升级后的整个目录，再将升级前的备份还原到原路径。不要合并两份目录。升级后新增的记录只保留在新版目录中。没有升级前备份时，请继续使用 Beta.13。Beta.12 自身也可能遇到启动故障。
+>
+> **Windows rollback limitation**
+> Before upgrading, quit Oria, stop its gateway and back up the entire Beta.12 user data directory and workspace. Opening upgraded data with Beta.12 can prevent the gateway from starting with `RECOVERY_REQUIRED`. To roll back, set the upgraded directory aside and restore the pre-upgrade backup to its original path. Keep the two directories separate. Later records remain in the upgraded directory. If you have no pre-upgrade backup, stay on Beta.13. Beta.12 can also fail to start independently of an upgrade.
+
+## 本次更新
+
+- 启动时，插件变更会等待连接器初始化并重新校验窗口权限。
+- 修复 Windows 首次启动和备份时偶发的文件误判。完成欢迎向导后即使意外退出，重新打开也能记住完成状态。
+- 大型资料库能在达到单批索引预算后继续构建，失败的片段可以重试。感谢 [@mikemikimike](https://github.com/mikemikimike) 贡献 [#25](https://github.com/Audrey-cn/Oria/pull/25)。
+- 选中单个文档后，“看看这个文件”会按聊天附件处理。Oria Core 可读取文本、文本型 PDF 及支持的图片。Word 等办公文档请先导出为文本或文本型 PDF。
+- 改进知识库故障诊断，记录操作类型和脱敏错误类别。更新 Electron 45.8.2、Mermaid 13 和 MCP 2.6.0。
+
+### 可选的 RPE 预览
+
+内置版本和稳定渠道继续提供 RPE 2.4.2。选择项目并主动启用 2.5.0rc1 后，可以请求只读预览项目中的 JSON 文件，也可以指定新文件名生成格式化或压缩副本。预览内容会发给当前模型。确认前请检查文件是否适合分享。生成副本需要审批。
+
+预览版使用独立账本。降级应用前，请先完成或取消任务，在应用内回退至内置组件，退出后备份完整的工作流目录。回退不会合并新旧记录，也不会撤销已经交付的文件。若旧客户端重置预览设置，新版会在重新连接上次的预览账本前征求确认。
+
+## What's new
+
+- Fixed intermittent Windows first-run and backup checks. Completing onboarding now survives an unexpected exit.
+- Large libraries resume semantic indexing across batches and retry incomplete work. Thanks to [@mikemikimike](https://github.com/mikemikimike) for [#25](https://github.com/Audrey-cn/Oria/pull/25).
+- A simple request to read one attached document stays in the attachment flow. Oria Core supports text, text-based PDFs and supported images. Export Office documents to text or a text-based PDF first.
+- Plugin changes wait for connector startup and recheck window access.
+- Knowledge diagnostics record the operation and a redacted failure category. Updated Electron to 45.8.2, Mermaid to 13 and MCP to 2.6.0.
+
+### Optional RPE preview
+
+The bundled and stable runtime remains 2.4.2. With a project selected and RPE 2.5.0rc1 explicitly enabled, you can preview a JSON file or request a formatted or minified copy under a new name. Read-only previews send file contents to your selected model. Check that you can share them. Creating a copy requires approval.
+
+The preview has a separate ledger. Before downgrading Oria, finish or cancel tasks, restore the bundled component, quit and back up the full workflow directory. Rollback keeps ledger histories separate and leaves delivered files in place. If an older client resets the selection, Oria asks before reconnecting your last preview ledger.
+
+[组件和回退指南 · Component and rollback guide](https://github.com/Audrey-cn/Oria/blob/v1.0.0-beta.13/runtime/rpe-wheels/UPDATES.md) · [完整变更 · Full changelog](https://github.com/Audrey-cn/Oria/compare/v1.0.0-beta.12...v1.0.0-beta.13)
+
+## 安装 · Installation
+
+安装前请备份重要数据并退出 Oria，核对 [SHA-256](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/SHA256SUMS.txt)。macOS 使用临时签名且未经公证，Windows 安装包未签名。请保持系统安全防护开启。
+
+Back up important data and quit Oria before installing. Verify the [checksums](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/SHA256SUMS.txt). The macOS builds are ad hoc signed and not notarized. The Windows installer is unsigned. Keep system protections enabled.
+
+Linux 用户请先用普通账号执行 `unshare -Ur true`。如果失败，请暂缓运行 AppImage，以免启动器关闭 Chromium 沙箱。
+
+On Linux, run `unshare -Ur true` as a regular user first. If it fails, do not run the AppImage. The launcher may disable the Chromium sandbox in that environment.
 
 ---
 
 # Oria Beta 1.0 (1.0.0-beta.12)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.12) · 1.0.0-beta.12
+[历史版本 · Previous release](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.12) · 1.0.0-beta.12
 
 ## 本次更新
 

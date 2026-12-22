@@ -44,6 +44,7 @@ const bundled232 = '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f33
 const ledgerRef = z.strictObject({ id: z.string().uuid(), basePresent: z.boolean(), build: sha });
 // Beta.12 rewrites settings.json when it encounters fields it doesn't know.
 // Keep an independent record of the last *explicit* switch, including rollback.
+const ancestry = z.strictObject({ child: ledgerRef, parent: ledgerRef });
 const selection = z.strictObject({ ledger: ledgerRef.nullable() });
 
 const preferences = z.strictObject({
@@ -97,6 +98,11 @@ export interface ComponentOptions {
   snapshot?: typeof snapshotRpeDatabase;
 }
 
+// Settle each retirement before another manager can enumerate the same tree.
+// A locked obsolete runtime is never reused. Startup can retry it later.
+async function retireRuntime(directory: string) {
+  await rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+}
 function atomicWrite(file: string, data: unknown) {
   const tmp = file + '.' + randomUUID() + '.tmp';
   try {
@@ -248,6 +254,27 @@ export class RpeComponentManager {
   private ledgerPath(id: string) {
     return path.join(this.root, 'ledger-' + id + '.sqlite');
   }
+  // Keep the existing settings and selection formats readable by older desktops.
+  // Each new ledger has exactly one source. Never select a generation by mtime.
+  private parentOf(child: z.infer<typeof ledgerRef>, expectedBuild: string) {
+    const link = this.ledgerPath(child.id) + '.parent.json';
+    try {
+      if (!lstatSync(link).isFile()) throw new ComponentFailure('review-required');
+      const pair = ancestry.parse(readFile(link, 1024));
+      if (
+        pair.child.id === child.id &&
+        pair.child.build === child.build &&
+        pair.child.basePresent === child.basePresent &&
+        pair.parent.basePresent === child.basePresent &&
+        pair.parent.build === expectedBuild &&
+        pair.parent.id !== child.id
+      )
+        return pair.parent;
+    } catch {
+      // An interrupted or missing link requires review, never a guessed fallback.
+    }
+    throw new ComponentFailure('review-required');
+  }
   private unavailable = false;
   private adoptBundle() {
     const recoveryHold = existsSync(this.opts.dbPath);
@@ -296,10 +323,13 @@ export class RpeComponentManager {
       }
       if (this.prefs.previous) {
         try {
-          this.previous =
-            this.prefs.previous === BUNDLED.sha256
-              ? BUNDLED
-              : this.cached(this.prefs.previous).build;
+          if (this.prefs.previous === BUNDLED.sha256) this.previous = BUNDLED;
+          else {
+            const { build } = this.cached(this.prefs.previous);
+            // An older desktop may remember an isolated build after returning to
+            // the base. A fresh upgrade is available through install, not rollback.
+            if (this.prefs.ledger || build.database !== 'isolated-v1') this.previous = build;
+          }
         } catch {
           this.previous = null;
         }
@@ -372,7 +402,7 @@ export class RpeComponentManager {
       const files = await readdir(this.root).catch(() => []);
       for (const name of files)
         if (/^run-[a-f0-9-]{36}$/.test(name) && path.join(this.root, name) !== this.generation)
-          void rm(path.join(this.root, name), { recursive: true, force: true }).catch(() => {});
+          await retireRuntime(path.join(this.root, name));
       if (!this.unavailable) this.refresh();
     }
   }
@@ -556,8 +586,14 @@ export class RpeComponentManager {
     const build = target ?? BUNDLED;
     const isolated = target?.database === 'isolated-v1';
     const currentLedger = this.prefs.ledger;
-    if (currentLedger && isolated) throw new ComponentFailure('incompatible');
-    const change = isolated ? 'upgrade' : currentLedger ? 'restore' : undefined;
+    const returning = currentLedger && isolated && action.type === 'rollback';
+    const change = returning
+      ? 'restore'
+      : isolated
+        ? 'upgrade'
+        : currentLedger
+          ? 'restore'
+          : undefined;
     if (
       build.sha256 === this.active.sha256 ||
       !(await (change
@@ -602,13 +638,33 @@ export class RpeComponentManager {
         throw new ComponentFailure('busy');
       }
       let ledger: Preferences['ledger'];
-      if (isolated) {
-        ledger = { id: randomUUID(), basePresent: result === 'ready', build: build.sha256 };
+      if (returning) {
+        ledger = this.parentOf(currentLedger, build.sha256);
+        const dbPath = this.ledgerPath(ledger.id);
+        await checkGeneration(python, dbPath);
+        const parentState = await snapshotRpeDatabase({
+          basePython: this.opts.basePython,
+          isolated: true,
+          dbPath,
+          backupPath: path.join(this.root, 'rollback-' + randomUUID() + '.sqlite'),
+        });
+        if (parentState !== 'ready') throw new ComponentFailure('busy');
+      } else if (isolated) {
+        // A preview can contain work even if the original bundled database never existed.
+        ledger = {
+          id: randomUUID(),
+          basePresent: currentLedger?.basePresent ?? result === 'ready',
+          build: build.sha256,
+        };
+        const file = this.ledgerPath(ledger.id);
         await prepareLedger(
           python,
-          ledger.basePresent ? backupPath : null,
-          this.ledgerPath(ledger.id)
+          result === 'ready' ? backupPath : null,
+          file,
+          currentLedger ? 1 : 0
         );
+        if (currentLedger)
+          atomicWrite(file + '.parent.json', { child: ledger, parent: currentLedger });
       } else if (currentLedger) {
         // Resume the original path. Never restore an older snapshot over later work.
         const base = await snapshotRpeDatabase({
@@ -621,13 +677,14 @@ export class RpeComponentManager {
       }
       if (idleRpeEpoch() !== before) throw new ComponentFailure('busy');
       // No await between the idle check, durable commit and both transports changing.
+      const previous = returning ? BUNDLED : currentLedger && !isolated ? null : this.active;
       const original = this.prefs;
       this.save({
         active: build.sha256,
         ledger,
         recoveryHold: false,
         legacyOperations: undefined,
-        previous: this.active.sha256,
+        previous: previous?.sha256 ?? null,
         dismissed: null,
         ...(imported ? { catalog: signed } : {}),
       });
@@ -641,12 +698,12 @@ export class RpeComponentManager {
       const old = this.generation;
       this.generation = staged;
       staged = null;
-      this.previous = this.active;
+      this.previous = previous;
       this.active = build;
       this.refresh();
-      if (old) void rm(old, { recursive: true, force: true }).catch(() => {});
+      if (old) await retireRuntime(old);
     } finally {
-      if (staged) await rm(staged, { recursive: true, force: true }).catch(() => {});
+      if (staged) await retireRuntime(staged);
     }
   }
   async dispatch(action: RpeComponentAction): Promise<RpeComponentState> {

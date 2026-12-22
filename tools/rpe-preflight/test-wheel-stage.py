@@ -6,7 +6,16 @@ from runpy import run_path
 import unittest
 from zipfile import ZipFile, ZipInfo
 
-normalize = run_path(str(Path(__file__).with_name("stage-candidate.py")))["canonical_wheel_bytes"]
+stage = run_path(str(Path(__file__).with_name("stage-candidate.py")))
+normalize = stage["canonical_wheel_bytes"]
+
+
+class VersionTest(unittest.TestCase):
+    def test_isolated_line(self):
+        for version in ("2.5.0", "2.5.0rc1", "2.5.12rc11"):
+            self.assertTrue(stage["supported_version"](version))
+        for version in ("2.5.00", "2.5.0rc0", "2.5.0rc02", "2.5.0+test", "2.4.2", "2.6.0"):
+            self.assertFalse(stage["supported_version"](version))
 
 
 def wheel(system, payload=b"test fixture"):

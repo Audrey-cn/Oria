@@ -5,6 +5,7 @@ on:
       - '.github/workflows/rpe-online.yml'
       - 'runtime/rpe-wheels/**'
       - 'tools/rpe-preflight/online.mjs'
+      - 'tools/rpe-preflight/receipts.mjs'
       - 'electron/modules/rpe-workflow/component-*.ts'
   push:
     branches: [master]
@@ -12,6 +13,7 @@ on:
       - '.github/workflows/rpe-online.yml'
       - 'runtime/rpe-wheels/**'
       - 'tools/rpe-preflight/online.mjs'
+      - 'tools/rpe-preflight/receipts.mjs'
       - 'electron/modules/rpe-workflow/component-*.ts'
   workflow_dispatch:
 
@@ -44,7 +46,7 @@ jobs:
       - name: Discover, download, migrate, restart and roll back
         shell: bash
         env:
-          ORIA_REVIEW_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          ORIA_REVIEW_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; sys.stdout.write(sys.executable)')"

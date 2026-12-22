@@ -1,6 +1,7 @@
 // Run npm run typecheck first. The verifier is the same module packaged in the desktop app.
 import assert from 'node:assert/strict';
 import { runAcceptance } from './rpe-preflight/acceptance.mjs';
+import { execFileSync } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -11,7 +12,7 @@ const { BUNDLED, MAX_WHEEL, hash, newer, readCatalog, releaseURL, downloadCompon
   catalog;
 const origin = 'https://api.github.com/repos/Audrey-cn/rpe-harness';
 const destination = path.resolve('dist/rpe-channel');
-const channelFile = 'runtime/rpe-wheels/channel-v2.json';
+const channelFile = 'runtime/rpe-wheels/channel-v3.json';
 const channel = readCatalog(JSON.parse(readFileSync(channelFile, 'utf8')));
 const [mode, requested = '', track, notesFile, proofDir] = process.argv.slice(2);
 const request = async (endpoint) =>
@@ -71,18 +72,30 @@ if (metadata) {
       'Review the database contract for this release line first'
     );
     const database = isolated ? 'isolated-v1' : 'bidirectional-v1';
-    const test = isolated ? 'host-mcp-isolated-v1' : 'host-mcp-roundtrip-v1';
+    const continuous = isolated && newer(metadata.version, '2.5.0rc1');
+    const test = continuous
+      ? 'host-mcp-continuity-v1'
+      : isolated
+        ? 'host-mcp-isolated-v1'
+        : 'host-mcp-roundtrip-v1';
     if (mode === 'verify') {
       assert(process.env.ORIA_VERIFY_RPE_PYTHON, 'Provide an isolated, pre-provisioned Python');
       const file = path.join(destination, artifactName(metadata.version));
       writeFileSync(file, bytes);
       // CI never has access to the signing key. The candidate runs only on disposable hosts.
-      runAcceptance('candidate', {
+      const env = {
         ...process.env,
         ORIA_RPE_CANDIDATE: file,
         ORIA_RPE_VERSION: metadata.version,
         ORIA_RPE_DATABASE: database,
-      });
+        RPE_REVISION: metadata.revision,
+      };
+      runAcceptance('candidate', env);
+      if (continuous)
+        execFileSync(process.execPath, ['tools/rpe-preflight/continuity.mjs'], {
+          env,
+          stdio: 'inherit',
+        });
       output(proofName(process.platform), {
         ...metadata,
         platform: process.platform,
@@ -129,7 +142,7 @@ if (metadata) {
         signature: sign(null, payload, key).toString('base64'),
       };
       readCatalog(signed);
-      output('channel-v2.json', signed);
+      output('channel-v3.json', signed);
       output('rpe-' + metadata.version + '.oria-rpe', {
         catalog: signed,
         sha256: metadata.sha256,

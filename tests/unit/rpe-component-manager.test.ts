@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
@@ -105,6 +105,30 @@ describe('RPE component identity and update transaction', () => {
       expect(activate).not.toHaveBeenCalled();
     }
   });
+  it('settles retired runtime removal before restart or rollback returns', async () => {
+    await state();
+    const components = join(root, 'components');
+    const orphan = 'run-df3c6515-c237-45ab-b6bd-71affc630d3d';
+    function runtime(dir: string) {
+      const pkg = join(dir, 'Lib', 'site-packages', 'fixture');
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(join(pkg, '__init__.py'), '');
+    }
+    runtime(join(components, orphan));
+    runtime(join(components, 'run-unrelated'));
+    manager = new RpeComponentManager(opts);
+    await state();
+    expect(readdirSync(components)).not.toContain(orphan);
+    prepare.mockImplementationOnce(async ({ directory }) => {
+      runtime(directory);
+      return '/trusted/python';
+    });
+    await check();
+    expect((await install()).problem).toBeNull();
+    expect(readdirSync(components).filter((n) => n.startsWith('run-'))).toHaveLength(2);
+    expect((await manager.dispatch({ type: 'rollback' })).problem).toBeNull();
+    expect(readdirSync(components).filter((n) => n.startsWith('run-'))).toEqual(['run-unrelated']);
+  });
   it('pins the shipped wheel and validates the actual channel key', () => {
     const file = 'rpe_harness-' + BUNDLED.version + '-py3-none-any.whl';
     expect(
@@ -120,17 +144,24 @@ describe('RPE component identity and update transaction', () => {
     const legacy = readCatalog(official);
     expect(legacy.schema).toBe(1);
     expect(legacy.entries.every((item) => item.database === 'bidirectional-v1')).toBe(true);
-    expect(CHANNEL_URL).toMatch(/\/master\/runtime\/rpe-wheels\/channel-v2\.json$/);
-    const current = readCatalog(
+    expect(CHANNEL_URL).toMatch(/\/master\/runtime\/rpe-wheels\/channel-v3\.json$/);
+    const previous = readCatalog(
       JSON.parse(readFileSync('runtime/rpe-wheels/channel-v2.json', 'utf8'))
     );
-    expect(current.sequence).toBeGreaterThan(legacy.sequence);
+    expect(previous.sequence).toBeGreaterThan(legacy.sequence);
     for (const track of ['verified', 'upstream'] as const) {
-      expect(offers(current, BUNDLED, track)).toEqual([]);
+      expect(offers(previous, BUNDLED, track)).toEqual([]);
     }
-    expect(offers(current, BUNDLED, 'preview')).toMatchObject([
+    expect(offers(previous, BUNDLED, 'preview')).toMatchObject([
       { version: '2.5.0rc1', track: 'preview', database: 'isolated-v1', base: BUNDLED.sha256 },
     ]);
+    const current = readCatalog(
+      JSON.parse(readFileSync('runtime/rpe-wheels/channel-v3.json', 'utf8'))
+    );
+    expect(current.sequence).toBeGreaterThanOrEqual(previous.sequence);
+    if (current.sequence === previous.sequence) expect(current.signed).toEqual(previous.signed);
+    expect(current.entries).toEqual(expect.arrayContaining(previous.entries));
+    expect(offers(current, BUNDLED, 'verified').every((e) => !e.version.includes('rc'))).toBe(true);
     expect(() => readCatalog(signed())).toThrow();
   });
   it.each([BUNDLED.version, '2.3.2'])(

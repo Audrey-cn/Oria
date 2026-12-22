@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { receipts } from './receipts.mjs';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import catalog from '../../dist/electron/modules/rpe-workflow/component-catalog.js';
@@ -15,12 +16,18 @@ const ref = process.env.ORIA_REVIEW_SHA || 'master';
 assert.match(ref, /^(?:master|[a-f0-9]{40})$/);
 const url = CHANNEL_URL.replace('/master/', '/' + ref + '/');
 const expected = readCatalog(
-  JSON.parse(readFileSync('runtime/rpe-wheels/channel-v2.json', 'utf8'))
+  JSON.parse(readFileSync('runtime/rpe-wheels/channel-v3.json', 'utf8'))
 );
-const [entry] = catalog.offers(expected, BUNDLED, 'preview');
-assert.equal(entry.version, '2.5.0rc1');
+const entries = expected.entries
+  .filter((e) => e.base === BUNDLED.sha256 && catalog.newer(e.version, BUNDLED.version))
+  .sort((a, b) => (catalog.newer(a.version, b.version) ? -1 : 1));
+const ids = (items) => items.map((e) => e.sha256);
+const stableIds = ids(entries.filter((e) => e.track === 'verified'));
+const upstreamIds = ids(entries.filter((e) => e.track !== 'preview'));
+assert(entries.some((e) => e.version === '2.5.0rc1' && e.track === 'preview'));
+const [entry] = entries;
 assert.equal(entry.database, 'isolated-v1');
-assert.equal(entry.track, 'preview');
+assert(!entry.version.includes('rc') || entry.track === 'preview');
 assert.equal(BUNDLED.version, '2.4.2');
 const basePython = process.env.ORIA_VERIFY_RPE_PYTHON;
 assert(basePython && isAbsolute(basePython));
@@ -82,18 +89,6 @@ const options = {
     return wheel;
   },
 };
-function receipts(file, version) {
-  const code = `import json,sys,sqlite3,pathlib
-db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True)
-assert db.execute('PRAGMA user_version').fetchone()[0]==int(sys.argv[2])
-assert db.execute('PRAGMA integrity_check').fetchall()==[('ok',)]
-assert not db.execute('PRAGMA foreign_key_check').fetchall()
-print(json.dumps(db.execute('SELECT operation_id, proposal_id, confirmation_id, run_id FROM rpe_operations ORDER BY operation_id').fetchall()))
-db.close()`;
-  return JSON.parse(
-    execFileSync(basePython, ['-I', '-B', '-c', code, file, String(version)], { encoding: 'utf8' })
-  );
-}
 async function deliver(label, version) {
   const folder = join(root, label);
   mkdirSync(folder);
@@ -110,14 +105,14 @@ try {
   assert.equal(catalogs, 1);
   assert.equal(stable.channel, 'verified');
   assert.equal(stable.current.version, BUNDLED.version);
-  assert.deepEqual(stable.available, []);
-  assert.equal(stable.notice, false);
-  assert.deepEqual((await run('channel', { channel: 'upstream' })).available, []);
+  assert.deepEqual(ids(stable.available), stableIds);
+  assert.equal(stable.notice, stableIds.length > 0);
+  assert.deepEqual(ids((await run('channel', { channel: 'upstream' })).available), upstreamIds);
   const preview = await run('channel', { channel: 'preview' });
   assert.equal(preview.notice, true);
   assert.deepEqual(
     preview.available.map((item) => item.sha256),
-    [entry.sha256]
+    ids(entries)
   );
   const target = { sha256: entry.sha256 };
   assert.equal((await run('install', target)).current.version, BUNDLED.version);
@@ -175,12 +170,12 @@ try {
   assert.deepEqual(receipts(migrated, 1), candidate);
   assert.deepEqual(prompts, ['upgrade', 'upgrade', 'resume', 'resume', 'restore']);
   assert.equal(downloads, 1);
-  assert.deepEqual((await run('channel', { channel: 'verified' })).available, []);
+  assert.deepEqual(ids((await run('channel', { channel: 'verified' })).available), stableIds);
   live = new manager.RpeComponentManager(options);
   const final = await run('state');
   assert.equal(final.current.version, BUNDLED.version);
   assert.equal(final.channel, 'verified');
-  assert.deepEqual(final.available, []);
+  assert.deepEqual(ids(final.available), stableIds);
   assert.deepEqual(receipts(dbPath, 0), restored);
   console.log(
     'Restart, rollback, preserved candidate and restored deliveries passed',

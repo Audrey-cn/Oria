@@ -124,7 +124,7 @@ jobs:
     timeout-minutes: 60
     # One reviewed source fixture for all runners. Never accept arbitrary refs or issue release proofs.
     env:
-      RPE_REVISION: 9bf022dd129b8f2a4ec0729b81003f92ce06d7d0
+      RPE_REVISION: ede99eac18b71e76977004940c5309590740ecb0
       ORIA_RPE_VERSION: 2.5.0rc1
       ORIA_RPE_DATABASE: isolated-v1
       RPE_SHA256: 7a3b9688df501bef73e0733f76cbad21c4755487f5ade5550f9ac83af46f2866

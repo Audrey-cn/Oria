@@ -67,6 +67,11 @@ def roundtrip(candidate, root):
 if __name__ == "__main__":
     if sys.argv[1] == "--copy":
         check_copy(Path(sys.argv[2]))
+    elif sys.argv[1] == "--original":
+        roundtrip(sys.argv[2], Path(sys.argv[3]))
     else:
+        # Both Hosts must exit before cleanup. A legacy sqlite connection can
+        # retain a Windows file handle until interpreter shutdown.
         with TemporaryDirectory() as directory:
-            roundtrip(sys.argv[1], Path(directory).resolve())
+            subprocess.run([sys.executable, "-I", "-B", __file__, "--original",
+                            sys.argv[1], Path(directory).resolve()], check=True, timeout=180)

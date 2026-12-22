@@ -41,14 +41,17 @@ import {
 // The previous Oria bundle was built locally and has no signed cache entry.
 const bundled232 = '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f332a52';
 
+const ledgerRef = z.strictObject({ id: z.string().uuid(), basePresent: z.boolean(), build: sha });
+// Beta.12 rewrites settings.json when it encounters fields it doesn't know.
+// Keep an independent record of the last *explicit* switch, including rollback.
+const selection = z.strictObject({ ledger: ledgerRef.nullable() });
+
 const preferences = z.strictObject({
   channel,
   pinned: z.boolean(),
   autoCheck: z.boolean(),
   active: sha,
-  ledger: z
-    .strictObject({ id: z.string().uuid(), basePresent: z.boolean(), build: sha })
-    .optional(),
+  ledger: ledgerRef.optional(),
   previous: sha.nullable(),
   dismissed: sha.nullable(),
   attemptedAt: z.number().int().nonnegative().default(0),
@@ -86,7 +89,7 @@ export interface ComponentOptions {
   development: boolean;
   changed: (state: RpeComponentState) => void;
   activate: (python: string, ledger?: string) => void;
-  confirm: (target: RpeBuild, change?: 'upgrade' | 'restore') => Promise<boolean>;
+  confirm: (target: RpeBuild, change?: 'upgrade' | 'restore' | 'resume') => Promise<boolean>;
   chooseFile: () => Promise<string | null>;
   publicKey?: string;
   download?: typeof downloadComponent;
@@ -157,7 +160,16 @@ export class RpeComponentManager {
     const next = preferences.parse({ ...this.prefs, ...patch });
     if (Buffer.byteLength(JSON.stringify(next)) > 512 * 1024) throw new ComponentFailure('failed');
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    atomicWrite(this.prefsFile, next);
+    if (next.ledger?.id !== this.prefs.ledger?.id) {
+      // A torn pair must require review on startup, never infer a database by timestamp.
+      atomicWrite(this.selectionFile, { ledger: next.ledger ?? null });
+      try {
+        atomicWrite(this.prefsFile, next);
+      } catch (error) {
+        atomicWrite(this.selectionFile, { ledger: this.prefs.ledger ?? null });
+        throw error;
+      }
+    } else atomicWrite(this.prefsFile, next);
     this.prefs = next;
   }
   private cacheFile(digest: string) {
@@ -193,6 +205,46 @@ export class RpeComponentManager {
     });
     return { python, directory };
   }
+  private get selectionFile() {
+    return path.join(this.root, 'ledger-selection.json');
+  }
+  private async reconcileSelection(hasGeneration: () => Promise<boolean>) {
+    const marker = lstatSync(this.selectionFile, { throwIfNoEntry: false });
+    if (!marker) {
+      if (!this.prefs.ledger && (await hasGeneration()))
+        throw new ComponentFailure('review-required');
+      return;
+    }
+    if (!marker.isFile()) throw new ComponentFailure('review-required');
+    const { ledger } = selection.parse(readFile(this.selectionFile, 1024));
+    const existing = this.prefs.ledger;
+    if (existing || !ledger) {
+      if (
+        existing?.id !== ledger?.id ||
+        existing?.build !== ledger?.build ||
+        existing?.basePresent !== ledger?.basePresent
+      )
+        throw new ComponentFailure('review-required');
+      return;
+    }
+    if (this.prefs.active !== BUNDLED.sha256 || this.prefs.pinned)
+      throw new ComponentFailure('review-required');
+    const { build } = this.cached(ledger.build);
+    if (build.database !== 'isolated-v1' || !lstatSync(this.ledgerPath(ledger.id)).isFile())
+      throw new ComponentFailure('review-required');
+    // Keep the original timeline untouched. No old approvals or operations transfer.
+    this.prefs = {
+      ...this.prefs,
+      active: ledger.build,
+      ledger,
+      previous: BUNDLED.sha256,
+      channel: 'preview',
+      recoveryHold: false,
+      legacyOperations: undefined,
+    };
+    this.resumeRequired = true;
+  }
+  private resumeRequired = false;
   private ledgerPath(id: string) {
     return path.join(this.root, 'ledger-' + id + '.sqlite');
   }
@@ -216,14 +268,20 @@ export class RpeComponentManager {
       }
     };
     let parsed = false;
+    let checkingPair = false;
     try {
+      checkingPair = !!lstatSync(this.selectionFile, { throwIfNoEntry: false });
       if (!existsSync(this.prefsFile)) {
+        if (checkingPair) throw new ComponentFailure('review-required');
         if (await hasGeneration()) throw new ComponentFailure('review-required');
         // Record the build before first use. A pre-existing ledger has unknown provenance.
         this.adoptBundle();
         return;
       }
       this.prefs = preferences.parse(readFile(this.prefsFile, 512 * 1024));
+      checkingPair = true;
+      await this.reconcileSelection(hasGeneration);
+      checkingPair = false;
       parsed = true;
       if (this.prefs.catalog) this.loadCatalog(this.prefs.catalog);
       if (
@@ -256,13 +314,21 @@ export class RpeComponentManager {
         if (ledger) {
           const file = this.ledgerPath(ledger.id);
           await checkGeneration(next.python, file);
+          if (this.resumeRequired) {
+            if (!(await this.opts.confirm(projection(build), 'resume')))
+              throw new ComponentFailure('review-required');
+            await checkGeneration(next.python, file);
+            this.save({});
+          } else if (!existsSync(this.selectionFile)) {
+            atomicWrite(this.selectionFile, { ledger });
+          }
           this.opts.activate(next.python, file);
         } else this.opts.activate(next.python);
         this.active = build;
         this.generation = next.directory;
       }
     } catch {
-      if (this.prefs.ledger || (!parsed && (await hasGeneration()))) {
+      if (checkingPair || this.prefs.ledger || (!parsed && (await hasGeneration()))) {
         // Do not silently reopen the older timeline on a cache or ledger fault.
         this.unavailable = true;
         this.problem = 'review-required';

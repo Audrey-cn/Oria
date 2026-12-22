@@ -2,6 +2,7 @@ import {
   hasExplicitRpeScope,
   isScopedRpeTurn,
   naturalIntent,
+  isAttachedDocumentRead,
 } from '../../shared/rpe-natural-intent';
 import { randomUUID } from 'node:crypto';
 import { readOriaEnv } from '../../shared/oria-env';
@@ -17,6 +18,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPromptOutbox } from './prompt-outbox';
+import { getLocalAttachmentStore, isLocalAttachmentId } from '../attachments/service';
 import { withOriaCorePromptAttachments } from './prompt-attachments';
 import { createOriaCoreHistoryService } from './service-history';
 import type { OriaCoreRpcMethod } from './protocol';
@@ -631,6 +633,7 @@ export function createOriaCoreRuntimeService(
   const prepareDesktopContext = async (
     ownerId: number,
     input: {
+      attachmentIds?: readonly string[];
       sessionId: string;
       text?: string;
       workbenchContext?: true;
@@ -646,14 +649,24 @@ export function createOriaCoreRuntimeService(
     const workbenchContext =
       typeof preparedContext === 'string' ? preparedContext : preparedContext?.text;
     const request = input.text ?? '';
-    const intent = ownerId > 0 ? naturalIntent(request) : null;
+    const ids = input.attachmentIds ?? [];
+    const rawIntent = ownerId > 0 ? naturalIntent(request) : null;
+    const attached =
+      rawIntent?.kind === 'clarify' &&
+      ids.length === 1 &&
+      isLocalAttachmentId(ids[0]) &&
+      isAttachedDocumentRead(request, [
+        (await getLocalAttachmentStore().get(ids[0]))?.filename ?? '',
+      ]);
+    const intent = attached ? null : rawIntent;
     const needsScope = ownerId > 0 && (intent !== null || hasExplicitRpeScope(request));
     if (intent?.kind === 'clarify')
       throw new Error(
         '请明确文件名和操作，例如「预览 input.json」或「把 input.json 格式化另存为 output.json」。'
       );
+    if (needsScope && ids.length) throw new Error('请单独提交项目文件操作，不要同时附加文件。');
     const rpeServer =
-      getRpeWorkflow && workspace
+      !attached && getRpeWorkflow && workspace
         ? await Promise.resolve()
             .then(() =>
               getRpeWorkflow().getMcpServerConfig(ownerId, input.sessionId, workspace, {

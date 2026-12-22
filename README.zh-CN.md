@@ -178,6 +178,8 @@ _用[实际小窗组件](src/companion/CompanionMicroPanel.tsx)和预设数据�
 
 ## 下载
 
+> Beta.13 候选版正在验证。公开下载仍为 Beta.12。RPE 默认使用 2.4.2，支持独立账本的客户端可主动选择 [2.5.0rc1 预览](runtime/rpe-wheels/UPDATES.md)。
+
 **[Oria Beta 1.0](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.12) · 公测版 · 构建号 1.0.0-beta.12**
 
 按电脑系统选择一个文件。装过旧版请先备份重要项目和配置，完全退出 Oria 后再安装。新版可能替换旧版并读取原有数据。

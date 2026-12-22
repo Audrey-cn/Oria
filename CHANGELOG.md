@@ -1,3 +1,14 @@
+# Oria 1.0.0-beta.13 · 候选版 / Release candidate
+
+- 修复 Windows 首次启动、备份检测与欢迎向导完成状态。减少重复文件通知，改善长文档语义索引的续建和重试。感谢 @mikemikimike 贡献 [#25](https://github.com/Audrey-cn/Oria/pull/25)。
+- 区分普通附件与项目 JSON 请求。只读预览会将内容发给当前模型，生成副本需要审批。知识库故障按操作和脱敏原因分类。
+- 默认内置 RPE 2.4.2。受限 JSON 工作流需选择项目并主动启用兼容的 2.5.0rc1 预览组件。新旧账本独立保留，回退不合并记录，也不会撤销已写出的文件。降级应用前请阅读[备份与回退说明](runtime/rpe-wheels/UPDATES.md)。
+- Updated Electron to 45.8.2 and Mermaid to 13. Fixed Windows first run, backup detection and onboarding persistence. Large semantic indexes resume more reliably thanks to @mikemikimike in [#25](https://github.com/Audrey-cn/Oria/pull/25).
+- Ordinary document attachments are distinguished from scoped project requests. Knowledge failures carry redacted local diagnostics.
+- Bundled RPE stays at 2.4.2. Scoped JSON work requires a project and the optional 2.5.0rc1 preview. Read-only previews send content to the selected model. Copies require approval. Rollback preserves separate ledgers and does not undo file deliveries. Review the [backup and rollback guide](runtime/rpe-wheels/UPDATES.md) before downgrading Oria.
+
+---
+
 # Oria Beta 1.0 (1.0.0-beta.12)
 
 [最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.12) · 1.0.0-beta.12

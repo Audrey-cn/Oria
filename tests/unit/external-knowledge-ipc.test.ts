@@ -117,3 +117,34 @@ it('round-trips the preload contract, notifies only main windows and never broad
   expect(removeListener).toHaveBeenCalledWith('knowledge:changed', notify);
   expect(name).toBe('knowledge:changed');
 });
+
+it('logs only fixed knowledge failure categories, with no folder or token data', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    for (const [code, reason] of [
+      ['EACCES', 'permission'],
+      ['SQLITE_CORRUPT', 'index-corrupt'],
+      ['private', 'unavailable'],
+    ]) {
+      desktop.showOpenDialog.mockRejectedValueOnce(
+        Object.assign(new Error(root), { code, name: root })
+      );
+      await expect(makeApi(1).preview('work')).rejects.toThrow('request rejected');
+      expect(warn).toHaveBeenLastCalledWith('[knowledge] request failed', {
+        action: 'preview',
+        reason,
+      });
+    }
+    await expect(makeApi(1).attach('work', 'secret-token', false)).rejects.toThrow(
+      'request rejected'
+    );
+    expect(warn).toHaveBeenLastCalledWith('[knowledge] request failed', {
+      action: 'attach',
+      reason: 'selection-expired',
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(root);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-token');
+  } finally {
+    warn.mockRestore();
+  }
+});

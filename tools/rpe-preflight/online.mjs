@@ -2,7 +2,7 @@
 // changes on PRs. Neither a test signing key nor a locally supplied wheel is used.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import catalog from '../../dist/electron/modules/rpe-workflow/component-catalog.js';
@@ -125,6 +125,8 @@ try {
   console.log('Signed discovery, stable isolation and decline passed', ref);
   await deliver('original', BUNDLED.version);
   const original = receipts(dbPath, 0);
+  const settings = join(root, 'components', 'settings.json');
+  const originalPrefs = JSON.parse(readFileSync(settings, 'utf8'));
   assert.equal(original.length, 2);
   consent = true;
   assert.equal((await run('install', target)).current.version, entry.version);
@@ -144,6 +146,25 @@ try {
   assert.equal((await run('state')).current.version, entry.version);
   assert.equal(ledger, migrated);
   assert.notEqual(python, basePython);
+  // Simulate Beta.12 replacing unknown preferences, then declining and accepting recovery.
+  writeFileSync(
+    settings,
+    JSON.stringify({ ...originalPrefs, channel: 'verified', catalog: null, recoveryHold: true })
+  );
+  consent = false;
+  python = basePython;
+  ledger = dbPath;
+  live = new manager.RpeComponentManager(options);
+  assert.equal((await live.dispatch({ type: 'state' })).problem, 'review-required');
+  await assert.rejects(live.use(async () => true, 'capabilities'));
+  assert.equal(ledger, dbPath);
+  consent = true;
+  live = new manager.RpeComponentManager(options);
+  assert.equal((await run('state')).current.version, entry.version);
+  assert.equal(ledger, migrated);
+  assert.deepEqual(receipts(ledger, 1), candidate);
+  assert.deepEqual(receipts(dbPath, 0), original);
+  console.log('Declined recovery paused RPE and confirmed recovery reconnected the correct ledger');
   assert.equal((await run('rollback')).current.version, BUNDLED.version);
   assert.equal(ledger, dbPath);
   assert.equal(python, basePython);
@@ -152,7 +173,7 @@ try {
   const restored = receipts(dbPath, 0);
   assert.equal(restored.length, 4);
   assert.deepEqual(receipts(migrated, 1), candidate);
-  assert.deepEqual(prompts, ['upgrade', 'upgrade', 'restore']);
+  assert.deepEqual(prompts, ['upgrade', 'upgrade', 'resume', 'resume', 'restore']);
   assert.equal(downloads, 1);
   assert.deepEqual((await run('channel', { channel: 'verified' })).available, []);
   live = new manager.RpeComponentManager(options);

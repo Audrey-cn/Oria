@@ -28,6 +28,12 @@
 
 **English.** The 2.5.0rc1 preview uses a separate ledger. Only compatible builds reading channel-v2.json can opt in. Beta.12 remains on the original feed. Finish or cancel outstanding work and stop other writers. After switching, resubmit any outstanding request for fresh review. Rollback resumes the original ledger and preserves the new one separately. Delivered files remain on disk. Recheck them before rerunning a task. If the active pair fails validation, preserve the entire workflow directory and recover a matching set on a copy. The verified and upstream stable tracks remain on 2.4.2.
 
+## 降级桌面应用前 / Before downgrading Oria
+
+先结束或取消任务，在应用内回退至内置组件，退出应用并备份完整的 rpe-workflow 目录。若旧应用改写了预览设置，重新打开新版时核对上次的独立账本后再确认连接。取消会暂停 RPE，重启后可重新选择。损坏、缺失或不匹配的记录需先保留整个目录并在副本上核对，切勿按文件时间猜测。主动回退后再次升级会从原库创建新副本。
+
+Finish or cancel outstanding work, restore the bundled component, quit and back up the entire rpe-workflow directory. If a legacy client reset the preview selection, review the previous ledger before reconnecting. Cancel pauses RPE until restart. For missing or inconsistent records, preserve the directory and inspect a copy. Never choose by file date. After an intentional rollback, a new upgrade starts from the original ledger.
+
 ## 维护者流程
 
 1. 在 [RPE 上游](https://github.com/Audrey-cn/rpe-harness/releases) 发布递增且唯一的 `vX.Y.Z`，预览版使用 `vX.Y.ZrcN`。保留 `rpe_harness-X.Y.Z-py3-none-any.whl`、来源提交、SHA-256、Host 协议、依赖变化和数据库双向兼容说明。不要重打旧标签。涉及数据库迁移、解释器或依赖变更时先发布新的 Oria 基础包。

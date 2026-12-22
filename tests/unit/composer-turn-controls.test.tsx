@@ -374,6 +374,31 @@ describe('Composer turn-control components', () => {
     expect(onCancelArm).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['report.docx', '看看这个文件', true],
+    ['report.pdf', '帮我看一下这个文件', true],
+    ['report.pdf', '预览 a.json', false],
+    ['report.docx', '把 a.json 格式化另存为 b.json', false],
+    ['report.json', '看看这个文件', false],
+  ] as const)('routes %s with %s without bypassing scoped turns', async (filename, input, send) => {
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        filesystem: {
+          selectFiles: async () => [{ id: 'sha256:office', filename }],
+        },
+      },
+    });
+    const { host, click, props } = await mountComposer({ input });
+    await click('[data-composer-action="attach"]');
+    await click('[data-composer-add-files]');
+    await click('[data-composer-action="send"]');
+    if (send) {
+      expect(props.onSend).toHaveBeenCalledWith(undefined, ['sha256:office']);
+      expect(host.querySelector('[data-rpe-intent]')).toBeNull();
+    } else expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('selects files and folders through the attachment bridge and retains their ids on send', async () => {
     const selections = [
       { id: 'sha256:office', filename: 'report.docx' },

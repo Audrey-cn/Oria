@@ -178,6 +178,8 @@ The device panel distinguishes reachability, screen connection and control. If t
 
 ## Download
 
+> Beta.13 is under validation. Public downloads remain on Beta.12. RPE defaults to 2.4.2. Compatible clients can opt into the [2.5.0rc1 preview](runtime/rpe-wheels/UPDATES.md).
+
 **[Oria Beta 1.0](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.12) · Public beta · Build 1.0.0-beta.12**
 
 Choose one file for your computer. If you already use Oria, back up your projects and settings and quit the app before installing. This build can replace an earlier installation and reuse its data.

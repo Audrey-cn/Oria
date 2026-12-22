@@ -2,7 +2,7 @@
 // changes on PRs. Neither a test signing key nor a locally supplied wheel is used.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import catalog from '../../dist/electron/modules/rpe-workflow/component-catalog.js';
@@ -24,7 +24,9 @@ assert.equal(entry.track, 'preview');
 assert.equal(BUNDLED.version, '2.4.2');
 const basePython = process.env.ORIA_VERIFY_RPE_PYTHON;
 assert(basePython && isAbsolute(basePython));
-const root = mkdtempSync(join(tmpdir(), 'oria-online-'));
+// macOS temporary paths can start with /var, an alias of /private/var.
+// Pass the same canonical workspace to the MCP server and the file proposals.
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'oria-online-')));
 const dbPath = join(root, 'original.sqlite');
 let python = basePython;
 let ledger = dbPath;

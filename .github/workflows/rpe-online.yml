@@ -1,0 +1,52 @@
+name: RPE signed online upgrade
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rpe-online.yml'
+      - 'runtime/rpe-wheels/**'
+      - 'tools/rpe-preflight/online.mjs'
+      - 'electron/modules/rpe-workflow/component-*.ts'
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/rpe-online.yml'
+      - 'runtime/rpe-wheels/**'
+      - 'tools/rpe-preflight/online.mjs'
+      - 'electron/modules/rpe-workflow/component-*.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  online:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install tsc -b tsconfig.electron.json
+      - name: Install the unchanged bundled runtime
+        run: python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+      - name: Discover, download, migrate, restart and roll back
+        shell: bash
+        env:
+          ORIA_REVIEW_SHA: ${{ github.event.pull_request.head.sha || '' }}
+        run: |
+          set -euo pipefail
+          export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; sys.stdout.write(sys.executable)')"
+          node tools/rpe-preflight/online.mjs
+          git diff --exit-code -- runtime/rpe-wheels

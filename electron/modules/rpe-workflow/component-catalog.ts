@@ -12,7 +12,7 @@ export const BUNDLED: RpeBuild = {
 };
 export const MAX_WHEEL = 16 * 1024 * 1024;
 export const CHANNEL_URL =
-  'https://raw.githubusercontent.com/Audrey-cn/Oria/master/runtime/rpe-wheels/channel.json';
+  'https://raw.githubusercontent.com/Audrey-cn/Oria/master/runtime/rpe-wheels/channel-v2.json';
 export const RELEASE_URL = 'https://api.github.com/repos/Audrey-cn/rpe-harness/releases/latest';
 export const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export const sha = z.string().regex(/^[a-f0-9]{64}$/);

@@ -20,13 +20,13 @@
 
 ## 2.5 预览版的独立数据库
 
-本次演练固定内置版 2.4.2 和候选版 2.5.0rc1。演练不会分发更新。正式启用前，先交付支持新数据库声明的 Oria。签名清单中的 `isolated-v1` 表示新组件使用独立数据库，旧客户端无法识别该声明，不能直接给旧客户端替换内置 wheel。
+2.5.0rc1 仅供主动选择「预览实验」的兼容客户端使用。已验证与上游稳定渠道继续使用 2.4.2。请先确认当前安装包支持独立数据库，再检查更新，核对目标版本并确认安装。新客户端读取签名清单 `channel-v2.json`。已发布的 Beta.12 只认识共享数据库，继续读取 `channel.json`，不能直接导入此候选包。不要手动替换内置 wheel。
 
 1. 先结束或取消未完成任务。切换时保持其他写入端关闭。Oria 从包含 WAL 已提交事务的备份生成新库，检查结构、完整性和版本，再一起记录组件摘要和库标识。旧审批不能授权新执行，请重新提交并确认。
 2. 回退会备份新版、检查并重新打开原库。新版库保留在 `rpe-workflow/components/ledger-<UUID>.sqlite`，不会合并进旧版。已经交付的文件仍然存在，重复执行前先核对。再次升级会从**当前旧库**新建副本。此版本不支持两个独立库版本直接互切。
 3. 若设置损坏、活动库缺失或验证失败，请停止操作，保留整个 `rpe-workflow` 目录、组件包和工作区。不要将新版库改名覆盖旧库。恢复时按同一时间点配对设置、组件和库，先在副本上核对记录。
 
-**English.** The 2.5 rehearsal uses a separate ledger. Finish or cancel outstanding work and stop other writers. After switching, resubmit any outstanding request for fresh review. Rollback resumes the original ledger and preserves the new one separately. Delivered files remain on disk. Recheck them before rerunning a task. If the active pair fails validation, preserve the entire workflow directory and recover a matching set on a copy. A rehearsal is not a signed channel update.
+**English.** The 2.5.0rc1 preview uses a separate ledger. Only compatible builds reading channel-v2.json can opt in. Beta.12 remains on the original feed. Finish or cancel outstanding work and stop other writers. After switching, resubmit any outstanding request for fresh review. Rollback resumes the original ledger and preserves the new one separately. Delivered files remain on disk. Recheck them before rerunning a task. If the active pair fails validation, preserve the entire workflow directory and recover a matching set on a copy. The verified and upstream stable tracks remain on 2.4.2.
 
 ## 维护者流程
 
@@ -43,7 +43,7 @@ node tools/rpe-component-release.mjs sign "$VERSION" verified "$NOTES_FILE" "$RE
 
 签名脚本重新核对官方发行文件的摘要和标签提交，校验报告所对应的基础构建和平台。`upstream` 与 `preview` 在 2.4 系列至少需要发行工作站同平台的隔离运行器报告。2.5 系列所有渠道都必须提供三端独立数据库验证报告，旧版共用数据库报告不能替代。`verified` 要求三个平台的报告。脚本不会自动推送。
 
-5. 复核 `dist/rpe-channel/channel.json` 后，将其替换到 `runtime/rpe-wheels/channel.json`，通过正常代码审核合入 Oria 的 `master`。已集成组件管理的客户端从该固定路径读取清单，从 RPE 的 GitHub Release 下载签名清单指定的 wheel。可按需转发同目录生成的 `.oria-rpe` 离线包。私钥轮换需通过新的 Oria 安装包分发受信公钥。
+5. 复核 `dist/rpe-channel/channel-v2.json` 后，将其替换到 `runtime/rpe-wheels/channel-v2.json`，通过正常代码审核合入 Oria 的 `master`。已集成组件管理的客户端从该固定路径读取清单，从 RPE 的 GitHub Release 下载签名清单指定的 wheel。可按需转发同目录生成的 `.oria-rpe` 离线包。私钥轮换需通过新的 Oria 安装包分发受信公钥。
 
 ## 本地回归
 

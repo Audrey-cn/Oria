@@ -220,7 +220,8 @@ export async function verifyProbeDelivery(
   pythonPath: string,
   workspaceRoot: string,
   version: string,
-  dbPath = path.join(workspaceRoot, 'host.sqlite')
+  dbPath = path.join(workspaceRoot, 'host.sqlite'),
+  isolated = false
 ) {
   const owner = 'oria-component-probe';
   const options = { pythonPath, sourceRoot: null };
@@ -398,6 +399,7 @@ export async function verifyProbeDelivery(
       basePython: pythonPath,
       dbPath,
       backupPath: path.join(workspaceRoot, 'copy.sqlite'),
+      isolated,
     })) === 'ready',
     'ledger'
   );
@@ -407,6 +409,7 @@ export async function prepareRpeComponent(input: {
   basePython: string;
   directory: string;
   wheel: Buffer;
+  isolated?: boolean;
   version: string;
   sha256: string;
 }): Promise<string> {
@@ -432,7 +435,7 @@ export async function prepareRpeComponent(input: {
     );
     await run(python, probe, ['-c', install, directory, version, sha256], 'wheel', wheel);
     await run(python, probe, ['-c', verifyImports, directory, version], 'imports');
-    await verifyProbeDelivery(python, probe, version);
+    await verifyProbeDelivery(python, probe, version, undefined, input.isolated);
     await rm(probe, { recursive: true, force: true, maxRetries: 3 });
     return python;
   } catch (error) {
@@ -458,7 +461,18 @@ def receipt(raw, identity, schema):
     return doc
 
 def inspect_ledger(db, pending):
-    if db.execute('PRAGMA user_version').fetchone()[0] != 0:
+    expected = int(sys.argv[4])
+    if db.execute('PRAGMA user_version').fetchone()[0] != expected:
+        return False
+    names = [row[1] for row in db.execute('PRAGMA table_info(rpe_proposal_executions)')]
+    fields = ['confirmation_id','event_id','result']
+    if expected:
+        fields += ['claimant','lease','admitted_at']
+        if names != fields or db.execute(
+            "SELECT 1 FROM rpe_proposal_executions WHERE result IS NULL OR lease IS NOT 'completed' LIMIT 1"
+        ).fetchone():
+            return False
+    elif names != fields:
         return False
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     if not {'runs','events','rpe_operations','rpe_proposals','rpe_confirmations','rpe_proposal_executions'} <= tables:
@@ -554,6 +568,7 @@ export async function snapshotRpeDatabase(input: {
   basePython: string;
   dbPath: string;
   backupPath: string;
+  isolated?: boolean;
   // A normal switch always stays busy. Only an app upgrade records idle, unrun proposals.
   onPending?: (ids: string[]) => void;
 }): Promise<'empty' | 'ready' | 'busy'> {
@@ -566,7 +581,12 @@ export async function snapshotRpeDatabase(input: {
   try {
     const file = path.join(staging, 'snapshot.sqlite');
     const mode = input.onPending ? 'upgrade' : 'switch';
-    const status = await run(basePython, staging, ['-c', snapshot, dbPath, file, mode], 'snapshot');
+    const status = await run(
+      basePython,
+      staging,
+      ['-c', snapshot, dbPath, file, mode, input.isolated ? '1' : '0'],
+      'snapshot'
+    );
     if (input.onPending && status.startsWith('[')) {
       const ids = z
         .array(z.string().regex(/^[0-9a-f]{32}$/))
@@ -583,4 +603,55 @@ export async function snapshotRpeDatabase(input: {
   } finally {
     await rm(staging, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+// Only the signed candidate can open the new generation. The old interpreter
+// remains paired with its original path even when a candidate cannot restart.
+export async function prepareLedger(python: string, source: string | null, target: string) {
+  const cwd = path.dirname(target);
+  checkPaths(python, target);
+  check(!(await inspect(target)), 'ledger destination');
+  if (source) {
+    checkPaths(source);
+    const receipt = JSON.parse(
+      await run(
+        python,
+        cwd,
+        ['-m', 'rpe_harness', 'snapshot', '--db', source, '--out', target, '--upgrade-copy'],
+        'migration'
+      )
+    );
+    check(
+      receipt.status === 'ok' && receipt.from_version === 0 && receipt.user_version === 1,
+      'migration'
+    );
+  } else {
+    await run(
+      python,
+      cwd,
+      ['-c', 'import sys; from rpe_harness.host_api import HostAPI; HostAPI(sys.argv[1])', target],
+      'initialize'
+    );
+  }
+  await checkGeneration(python, target);
+}
+
+export async function checkGeneration(python: string, target: string) {
+  checkPaths(python, target);
+  check((await inspect(target))?.isFile(), 'missing generation');
+  const report = JSON.parse(
+    await run(
+      python,
+      path.dirname(target),
+      ['-m', 'rpe_harness', 'doctor', '--db', target],
+      'generation'
+    )
+  );
+  check(
+    report.status === 'ok' &&
+      report.integrity === 'ok' &&
+      report.execution_layout === 'current' &&
+      report.user_version === 1,
+    'generation'
+  );
 }

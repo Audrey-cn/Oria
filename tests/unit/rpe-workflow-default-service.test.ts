@@ -5,10 +5,22 @@ const mocks = vi.hoisted(() => ({
   existsSync: vi.fn(),
   readFileSync: vi.fn(() => JSON.stringify({ oriaCore: { version: '0.20.5' } })),
   runner: vi.fn(),
+  desktop: vi.fn(
+    (_db: string, _python: string, _activate: (python: string, db?: string) => void) => ({
+      use: (callback: () => unknown) => callback(),
+    })
+  ),
+  mcp: vi.fn(),
   service: vi.fn(),
   isPackaged: false,
 }));
 
+vi.mock('../../electron/modules/rpe-workflow/component-desktop', () => ({
+  desktopComponents: mocks.desktop,
+}));
+vi.mock('../../electron/modules/rpe-workflow/mcp-connector', () => ({
+  buildRpeMcpServerConfig: mocks.mcp,
+}));
 vi.mock('electron', () => ({
   app: {
     get isPackaged() {
@@ -42,6 +54,7 @@ beforeEach(() => {
   vi.stubEnv('NEW_CC_RPE_SOURCE_ROOT', undefined);
   vi.stubEnv('NEW_CC_RPE_PYTHON', undefined);
   mocks.isPackaged = false;
+  mocks.desktop.mockClear();
   mocks.existsSync.mockReset().mockReturnValue(false);
   mocks.readFileSync.mockClear();
   mocks.runner.mockReset().mockReturnValue({ runHostCommand: vi.fn() });
@@ -64,6 +77,40 @@ describe('RPE default service local discovery', () => {
       managedDbPath: path.join('/user-data', 'rpe-workflow', 'host.sqlite'),
       sourceRoot,
     });
+  });
+
+  it('binds Host commands, MCP and recovery to one ledger at activation and rollback', async () => {
+    const invalidateRuntime = vi.fn();
+    mocks.service.mockReturnValue({ invalidateRuntime });
+    const { getRpeWorkflowService } =
+      await import('../../electron/modules/rpe-workflow/default-service');
+    getRpeWorkflowService();
+    const options = mocks.service.mock.calls[0][0];
+    const activate = mocks.desktop.mock.calls[0][2];
+    const base = options.dbPath;
+    const next = path.join(path.dirname(base), 'components', 'ledger-test.sqlite');
+    for (const [pythonPath, db] of [
+      ['candidate', next],
+      ['bundled', base],
+    ]) {
+      activate(pythonPath, db === base ? undefined : db);
+      expect(options.dbPath).toBe(db);
+      expect(mocks.runner).toHaveBeenLastCalledWith({
+        pythonPath,
+        sourceRoot: null,
+        managedDbPath: db,
+      });
+      const original = ['show', 'id', '--db', base];
+      await options.runner.runHostCommand(original);
+      expect(mocks.runner.mock.results.at(-1)?.value.runHostCommand).toHaveBeenCalledWith(
+        ['show', 'id', '--db', db],
+        undefined
+      );
+      expect(original[3]).toBe(base);
+      await options.buildMcpConfig({ dbPath: base });
+      expect(mocks.mcp).toHaveBeenLastCalledWith({ pythonPath, sourceRoot: null, dbPath: db });
+    }
+    expect(invalidateRuntime).toHaveBeenCalledTimes(2);
   });
 
   it('uses bundled Python when no provisioned sibling exists', async () => {

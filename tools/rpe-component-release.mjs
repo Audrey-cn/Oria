@@ -65,6 +65,13 @@ if (metadata) {
     assert.equal(bytes.length, metadata.size);
     assert.equal(hash(bytes), metadata.sha256);
     mkdirSync(destination, { recursive: true });
+    const isolated = /^2\.5\.\d+(?:rc[1-9]\d*)?$/.test(metadata.version);
+    assert(
+      isolated || /^2\.4\./.test(metadata.version),
+      'Review the database contract for this release line first'
+    );
+    const database = isolated ? 'isolated-v1' : 'bidirectional-v1';
+    const test = isolated ? 'host-mcp-isolated-v1' : 'host-mcp-roundtrip-v1';
     if (mode === 'verify') {
       assert(process.env.ORIA_VERIFY_RPE_PYTHON, 'Provide an isolated, pre-provisioned Python');
       const file = path.join(destination, artifactName(metadata.version));
@@ -74,11 +81,12 @@ if (metadata) {
         ...process.env,
         ORIA_RPE_CANDIDATE: file,
         ORIA_RPE_VERSION: metadata.version,
+        ORIA_RPE_DATABASE: database,
       });
       output(proofName(process.platform), {
         ...metadata,
         platform: process.platform,
-        test: 'host-mcp-roundtrip-v1',
+        test,
       });
     } else {
       assert(
@@ -86,10 +94,11 @@ if (metadata) {
         'Sign only on the release workstation after review'
       );
       assert(['verified', 'upstream', 'preview'].includes(track));
-      const platforms = track === 'verified' ? ['darwin', 'linux', 'win32'] : [process.platform];
+      const platforms =
+        isolated || track === 'verified' ? ['darwin', 'linux', 'win32'] : [process.platform];
       for (const platform of platforms) {
         const report = JSON.parse(readFileSync(path.join(proofDir, proofName(platform)), 'utf8'));
-        assert.deepEqual(report, { ...metadata, platform, test: 'host-mcp-roundtrip-v1' });
+        assert.deepEqual(report, { ...metadata, platform, test });
       }
       const notes = readFileSync(notesFile, 'utf8').trim();
       assert(notes.length > 0 && notes.length <= 2000);
@@ -97,7 +106,7 @@ if (metadata) {
         ...metadata,
         track,
         notes,
-        database: 'bidirectional-v1',
+        database,
         host: 'rpe.host/v1',
       };
       const payload = Buffer.from(

@@ -87,25 +87,42 @@ export function getRpeWorkflowService(): RpeWorkflowService {
             sourceRoot: null,
           };
     let active = runtime;
+    let ledger = dbPath;
     let runner = createRpeHostCliRunner({ managedDbPath: dbPath, ...active });
-    const manager = desktopComponents(dbPath, runtime.pythonPath ?? '', (pythonPath) => {
-      const next = { pythonPath, sourceRoot: null };
-      const replacement = createRpeHostCliRunner({ managedDbPath: dbPath, ...next });
-      active = next;
-      runner = replacement;
-      service?.invalidateRuntime();
-    });
+    const manager = desktopComponents(
+      dbPath,
+      runtime.pythonPath ?? '',
+      (pythonPath, nextLedger = dbPath) => {
+        const next = { pythonPath, sourceRoot: null };
+        const replacement = createRpeHostCliRunner({ managedDbPath: nextLedger, ...next });
+        ledger = nextLedger;
+        active = next;
+        runner = replacement;
+        service?.invalidateRuntime();
+      }
+    );
     components = manager;
     service = createRpeWorkflowService({
       runner: {
         runHostCommand: (args, options) =>
-          manager.use(() => runner.runHostCommand(args, options), args[0], args[1]),
+          manager.use(
+            () => {
+              const bound = [...args];
+              const index = bound.indexOf('--db');
+              if (index >= 0 && bound[index + 1] === dbPath) bound[index + 1] = ledger;
+              return runner.runHostCommand(bound, options);
+            },
+            args[0],
+            args[1]
+          ),
       },
       bundledOriaCoreVersion: bundledVersion(),
-      dbPath,
+      get dbPath() {
+        return ledger;
+      },
       experienceVault,
       buildMcpConfig: (options) =>
-        manager.use(() => buildRpeMcpServerConfig({ ...options, ...active })),
+        manager.use(() => buildRpeMcpServerConfig({ ...options, ...active, dbPath: ledger })),
       reviewLedger: createProductionProposalLedgerService(),
       onReviewsChanged(ownerId, sessionId) {
         const sender = webContents.fromId(ownerId);

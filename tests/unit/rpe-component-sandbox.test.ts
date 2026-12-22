@@ -601,6 +601,7 @@ assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
   it('switches from bundled to candidate and back on one disposable ledger', async () => {
     // A local fixture only changes its version. CI supplies the actual upstream artifact instead.
     const supplied = process.env.ORIA_RPE_CANDIDATE;
+    const isolated = !!supplied && process.env.ORIA_RPE_DATABASE === 'isolated-v1';
     const bytes = supplied ? await readFile(supplied) : variant('fixture');
     const nextVersion = supplied ? process.env.ORIA_RPE_VERSION! : fixtureVersion;
     const sha256 = digest(bytes);
@@ -621,7 +622,7 @@ assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
             revision: 'b'.repeat(40),
             base: BUNDLED.sha256,
             notes: 'Test only',
-            database: 'bidirectional-v1',
+            database: isolated ? 'isolated-v1' : 'bidirectional-v1',
             host: 'rpe.host/v1',
           },
         ],
@@ -633,10 +634,12 @@ assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
     };
     await writeFile(file, JSON.stringify({ catalog, sha256, wheel: bytes.toString('base64') }));
     let runtime = basePython;
-    const manager = new RpeComponentManager({
+    let activeDb = dbPath;
+    const options: ConstructorParameters<typeof RpeComponentManager>[0] = {
       basePython,
       dbPath,
-      activate: (value) => {
+      activate: (value, ledger = dbPath) => {
+        activeDb = ledger;
         runtime = value;
       },
       development: false,
@@ -644,11 +647,12 @@ assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
       changed: () => {},
       confirm: async () => true,
       chooseFile: async () => file,
-    });
+    };
+    let manager = new RpeComponentManager(options);
     const delivery = async (label: string, expected: string) => {
       const folder = join(home, label);
       await mkdir(folder);
-      await verifyProbeDelivery(runtime, folder, expected, dbPath);
+      await verifyProbeDelivery(runtime, folder, expected, activeDb, activeDb !== dbPath);
       return JSON.parse(
         python(
           String.raw`
@@ -656,7 +660,7 @@ import json,sqlite3,sys
 db=sqlite3.connect(sys.argv[1])
 print(json.dumps([db.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name").fetchall(),db.execute('SELECT operation_id,proposal_id FROM rpe_operations ORDER BY operation_id').fetchall()]))
 `,
-          [dbPath]
+          [activeDb]
         ).toString()
       ) as [unknown, string[][]];
     };
@@ -669,7 +673,20 @@ print(json.dumps([db.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NO
     });
     expect(runtime).not.toBe(basePython);
     const [updated, second] = await delivery('new', nextVersion);
-    expect(updated).toEqual(schema);
+    const generation = activeDb;
+    if (isolated) {
+      expect(updated).not.toEqual(schema);
+      expect(generation).not.toBe(dbPath);
+      runtime = basePython;
+      activeDb = dbPath;
+      manager = new RpeComponentManager(options);
+      expect(await manager.dispatch({ type: 'state' })).toMatchObject({
+        problem: null,
+        current: { version: nextVersion },
+      });
+      expect(activeDb).toBe(generation);
+      expect(runtime).not.toBe(basePython);
+    } else expect(updated).toEqual(schema);
     expect(second).toHaveLength(4);
     expect(second).toEqual(expect.arrayContaining(first));
     expect(await manager.dispatch({ type: 'rollback' })).toMatchObject({
@@ -679,10 +696,38 @@ print(json.dumps([db.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NO
     expect(runtime).toBe(basePython);
     const [restored, third] = await delivery('restored', version);
     expect(restored).toEqual(schema);
-    expect(third).toHaveLength(6);
-    expect(third).toEqual(expect.arrayContaining(second));
+    expect(activeDb).toBe(dbPath);
+    expect(third).toHaveLength(isolated ? 4 : 6);
+    expect(third).toEqual(expect.arrayContaining(isolated ? first : second));
+    if (isolated) {
+      expect(existsSync(generation)).toBe(true);
+      expect(await manager.dispatch({ type: 'import' })).toMatchObject({
+        problem: null,
+        current: { version: nextVersion },
+      });
+      expect(activeDb).not.toBe(generation);
+      const [, fourth] = await delivery('again', nextVersion);
+      expect(fourth).toHaveLength(6);
+      expect(fourth).toEqual(expect.arrayContaining(third));
+      const settings = join(home, 'components', 'settings.json');
+      const persisted = JSON.parse(await readFile(settings, 'utf8'));
+      persisted.ledger.id = 'f890a15b-6ade-4dec-a536-c496c7acc408';
+      await writeFile(settings, JSON.stringify(persisted));
+      manager = new RpeComponentManager(options);
+      expect(await manager.dispatch({ type: 'state' })).toMatchObject({
+        problem: 'review-required',
+      });
+      await expect(manager.use(async () => 'unsafe', 'start')).rejects.toThrow();
+      await writeFile(settings, '{');
+      manager = new RpeComponentManager(options);
+      expect(await manager.dispatch({ type: 'state' })).toMatchObject({
+        problem: 'review-required',
+      });
+      await expect(manager.use(async () => 'unsafe', 'start')).rejects.toThrow();
+      expect(await readFile(settings, 'utf8')).toBe('{');
+    }
     expect(
       (await readdir(join(home, 'components'))).filter((n) => n.startsWith('backup-'))
-    ).toHaveLength(2);
-  }, 180_000);
+    ).toHaveLength(isolated ? 3 : 2);
+  }, 240_000);
 });

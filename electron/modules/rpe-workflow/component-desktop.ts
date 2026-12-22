@@ -7,7 +7,7 @@ import { RpeComponentManager } from './component-manager';
 export function desktopComponents(
   dbPath: string,
   basePython: string,
-  activate: (python: string) => void
+  activate: (python: string, ledger?: string) => void
 ) {
   return new RpeComponentManager({
     dbPath,
@@ -36,7 +36,7 @@ export function desktopComponents(
         ? selected
         : null;
     },
-    async confirm(build) {
+    async confirm(build, change) {
       const zh = app.getLocale().startsWith('zh');
       const source = build.track === 'bundled' ? (zh ? '内置' : 'Bundled') : build.track;
       const result = await dialog.showMessageBox({
@@ -49,6 +49,19 @@ export function desktopComponents(
           zh
             ? '仅重启 RPE。请先处理待确认的提案并等待任务完成。'
             : 'Only RPE will restart. Resolve pending proposals and finish tasks first.',
+          ...(change === 'upgrade'
+            ? [
+                zh
+                  ? '将为新版创建独立账本。请先完成或取消旧任务，需要继续时重新提交并确认。原账本会保留。'
+                  : 'A separate ledger will be created. Finish or cancel old tasks, then resubmit and review as needed. The original ledger is retained.',
+              ]
+            : change === 'restore'
+              ? [
+                  zh
+                    ? '将恢复原账本。新版记录会独立保留，不会合并。已生成的文件仍在，请先核对，避免重复执行。'
+                    : 'The original ledger will reopen. Newer records stay separate. Check delivered files before repeating any work.',
+                ]
+              : []),
           build.revision,
           'SHA-256 ' + build.sha256,
         ].join('\n'),

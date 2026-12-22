@@ -1,6 +1,14 @@
 name: RPE component compatibility
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/rpe-component.yml'
+      - 'electron/modules/rpe-workflow/**'
+      - 'tools/rpe-component-release.mjs'
+      - 'tools/rpe-preflight/**'
+      - 'tests/unit/rpe-component-*.test.ts'
+      - 'runtime/rpe-wheels/**'
   schedule:
     - cron: '27 3 * * *'
   workflow_dispatch:
@@ -24,7 +32,7 @@ permissions:
 
 jobs:
   discover:
-    if: ${{ !inputs.rehearsal }}
+    if: ${{ github.event_name != 'pull_request' && !inputs.rehearsal }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -107,7 +115,7 @@ jobs:
           if-no-files-found: error
 
   rehearsal:
-    if: inputs.rehearsal
+    if: github.event_name == 'pull_request' || inputs.rehearsal
     strategy:
       fail-fast: false
       matrix:
@@ -116,10 +124,11 @@ jobs:
     timeout-minutes: 60
     # One reviewed source fixture for all runners. Never accept arbitrary refs or issue release proofs.
     env:
-      RPE_REVISION: 1b041951779624205328efc4e44307246d317a8b
-      ORIA_RPE_VERSION: 2.4.3rc2
-      RPE_SHA256: 034b95d99fb7ed327178b7b3949be58f7b2c00f258cabe7e7413a6280981efff
-      SOURCE_DATE_EPOCH: '1797558936'
+      RPE_REVISION: ede99eac18b71e76977004940c5309590740ecb0
+      ORIA_RPE_VERSION: 2.5.0rc1
+      ORIA_RPE_DATABASE: isolated-v1
+      RPE_SHA256: 7a3b9688df501bef73e0733f76cbad21c4755487f5ade5550f9ac83af46f2866
+      SOURCE_DATE_EPOCH: '1580601600'
     defaults:
       run:
         shell: bash
@@ -177,6 +186,7 @@ jobs:
           absolute() { node -e 'console.log(require("node:path").resolve(process.argv[1]))' "$1"; }
           export ORIA_VERIFY_RPE_PYTHON="$(python -I -c 'import sys; sys.stdout.write(sys.executable)')"
           export ORIA_RPE_CANDIDATE="$(absolute ".rpe-staged/rpe_harness-$ORIA_RPE_VERSION-py3-none-any.whl")"
+          python -I -B tools/rpe-preflight/check-approval-upgrade.py "$candidate"
           node tools/rpe-preflight/acceptance.mjs candidate
           node tools/rpe-preflight/check.mjs "$(absolute .rpe-evidence)" "$(absolute "$candidate")" "$ORIA_VERIFY_RPE_PYTHON" "$ORIA_RPE_VERSION"
           git diff --exit-code -- runtime/rpe-wheels

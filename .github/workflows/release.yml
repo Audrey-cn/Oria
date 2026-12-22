@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       verify_upgrade:
-        description: 'Rehearse installed upgrades and rollback from Beta.12 (no publication)'
+        description: 'Rehearse installed upgrades and rollback from Beta.13 (no publication)'
+        type: boolean
+        default: false
+      legacy_baseline:
+        description: 'Exercise the older Beta.12 skip upgrade instead'
         type: boolean
         default: false
   push:
@@ -13,6 +17,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  ORIA_LEGACY_BASELINE: ${{ inputs.legacy_baseline }}
 
 jobs:
   release-mac:

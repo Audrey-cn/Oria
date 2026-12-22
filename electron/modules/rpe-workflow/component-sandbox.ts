@@ -605,6 +605,48 @@ export async function snapshotRpeDatabase(input: {
   }
 }
 
+// A structurally valid destination can still be the wrong generation. Compare
+// identities inside SQLite read transactions, without returning user rows to JS.
+export async function checkCopiedReceipts(
+  python: string,
+  source: string,
+  target: string,
+  fromVersion: 0 | 1
+) {
+  checkPaths(python, source, target);
+  check(
+    source !== target && (await inspect(source))?.isFile() && (await inspect(target))?.isFile(),
+    'ledger pair'
+  );
+  const compare = String.raw`
+import itertools, pathlib, sqlite3, sys
+from contextlib import closing
+def connect(name, version):
+    db = sqlite3.connect(pathlib.Path(name).as_uri()+'?mode=ro', uri=True, timeout=2)
+    db.execute('PRAGMA query_only=ON')
+    db.execute('PRAGMA trusted_schema=OFF')
+    db.execute('BEGIN')
+    if db.execute('PRAGMA user_version').fetchone()[0] != version:
+        raise ValueError()
+    return db
+query = 'SELECT operation_id,proposal_id,confirmation_id,run_id,cancelled FROM rpe_operations ORDER BY operation_id'
+with closing(connect(sys.argv[1], int(sys.argv[3]))) as before, closing(connect(sys.argv[2], 1)) as after:
+    for left, right in itertools.zip_longest(before.execute(query), after.execute(query)):
+        if left != right:
+            raise ValueError()
+print('matched')
+`;
+  check(
+    (await run(
+      python,
+      path.dirname(target),
+      ['-c', compare, source, target, String(fromVersion)],
+      'ledger continuity'
+    )) === 'matched',
+    'ledger continuity'
+  );
+}
+
 // Only the signed candidate can open the new generation. The old interpreter
 // remains paired with its original path even when a candidate cannot restart.
 export async function prepareLedger(
@@ -639,6 +681,7 @@ export async function prepareLedger(
     );
   }
   await checkGeneration(python, target);
+  if (source) await checkCopiedReceipts(python, source, target, fromVersion);
 }
 
 export async function checkGeneration(python: string, target: string) {

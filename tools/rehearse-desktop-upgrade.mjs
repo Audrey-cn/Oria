@@ -15,12 +15,14 @@ import {
   chmodSync,
 } from 'node:fs';
 import assert from 'node:assert/strict';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
-const previous = '1.0.0-beta.12';
+const legacy = process.env.ORIA_LEGACY_BASELINE === 'true';
+const previous = legacy ? '1.0.0-beta.12' : '1.0.0-beta.13';
+const offlineRestore = legacy && process.platform === 'win32';
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 assert.match(version, /^\d+\.\d+\.\d+-beta\.\d+$/);
 assert.notEqual(version, previous);
@@ -28,12 +30,19 @@ const win = process.platform === 'win32',
   mac = process.platform === 'darwin';
 const suffix = win ? '.exe' : mac ? '-' + process.arch + '.zip' : '.AppImage';
 const name = (v) => (win ? 'Oria-Setup-' : 'Oria-') + v + suffix;
-const checksums = {
-  '.exe': 'ab64afea8a96335d28cb6655fb70bc347e61bb759b49ad9451b66ecba9bea848',
-  '-arm64.zip': '499fb604dfac313677ec0cc181b257917012c7efcc90d9172624b803042b5c49',
-  '-x64.zip': '377c67a694c9bfe090179ad466dda99217373e3242980a0b256125c6668d464d',
-  '.AppImage': '8e1b80b214946c807833dcfc57a7c84f07063aa0d889ff859b6fbd4cbd211d3b',
-};
+const checksums = legacy
+  ? {
+      '.exe': 'ab64afea8a96335d28cb6655fb70bc347e61bb759b49ad9451b66ecba9bea848',
+      '-arm64.zip': '499fb604dfac313677ec0cc181b257917012c7efcc90d9172624b803042b5c49',
+      '-x64.zip': '377c67a694c9bfe090179ad466dda99217373e3242980a0b256125c6668d464d',
+      '.AppImage': '8e1b80b214946c807833dcfc57a7c84f07063aa0d889ff859b6fbd4cbd211d3b',
+    }
+  : {
+      '.exe': '5bf5ca9e0683f0afe1815bb977bf80058e8be09ef23834c83314beca1ff73caf',
+      '-arm64.zip': '94301db6b52be0dc6a160e8d86b6698178edfc6f6229b2f015b8e43eac0a8ed3',
+      '-x64.zip': '24bcc0114224221ac5fecdc004630bc09f34ef0a53caa806cfef0c0cfa4d263f',
+      '.AppImage': '2f4ab6a11ee35e5eb9d1c12f96ed16c86c680ff049d0e8113ae3cf7c48c430b9',
+    };
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oria-upgrade-')));
 const baseline = join(root, name(previous));
 const candidate = resolve('release-upload', name(version));
@@ -104,18 +113,59 @@ async function snapshot(dir) {
 }
 const backup = join(root, 'Before Upgrade');
 const saved = join(root, 'After Upgrade');
-let original, upgraded;
+let original, upgraded, expected;
+run(process.execPath, [
+  'node_modules/typescript/bin/tsc',
+  '-b',
+  'tsconfig.electron.json',
+  '--force',
+]);
+const { default: sandbox } =
+  await import('../dist/electron/modules/rpe-workflow/component-sandbox.js');
+const { receipts } = await import('./rpe-preflight/receipts.mjs');
+const dbPath = join(profile, 'rpe-workflow', 'host.sqlite');
+function installedPython(executable) {
+  return join(
+    dirname(executable),
+    mac ? '../Resources' : 'resources',
+    'oria-engine',
+    'python',
+    win ? 'oria-engine.exe' : 'bin/oria-engine'
+  );
+}
+function launch(executable, profile, v, seed) {
+  run(
+    process.execPath,
+    [
+      'node_modules/@playwright/test/cli.js',
+      'test',
+      'tests/electron/oria-core-packaged-runtime.spec.ts',
+      '--config',
+      'playwright.electron.config.ts',
+      '--reporter=list',
+    ],
+    {
+      env: {
+        ...process.env,
+        ORIA_INSTALLED_EXE: executable,
+        ORIA_UPGRADE_PROFILE: profile,
+        ORIA_UPGRADE_VERSION: v,
+        ORIA_UPGRADE_SEED: String(seed),
+      },
+    }
+  );
+}
 mkdirSync(profile);
 for (const [index, v] of [previous, version, previous, version].entries()) {
   console.log('Installation step', index + 1, v);
-  if (win && index === 1) {
+  if (offlineRestore && index === 1) {
     original = await snapshot(profile);
     renameSync(profile, backup);
     cpSync(backup, profile, { recursive: true, force: false, errorOnExist: true });
     assert.equal(await snapshot(profile), original);
     console.log('Verified offline pre-upgrade copy');
   }
-  if (win && index === 2) {
+  if (offlineRestore && index === 2) {
     // Compare the two metadata sources used by the old reader without logging paths.
     run(join(install, 'resources/oria-engine/python/oria-engine.exe'), [
       '-I',
@@ -147,33 +197,61 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
   }
   const executable = mount(v === previous ? baseline : candidate);
   assert(existsSync(executable));
-  run(
-    process.execPath,
-    [
-      'node_modules/@playwright/test/cli.js',
-      'test',
-      'tests/electron/oria-core-packaged-runtime.spec.ts',
-      '--config',
-      'playwright.electron.config.ts',
-      '--reporter=list',
-    ],
-    {
+  launch(executable, profile, v, index === 0);
+  const python = installedPython(executable);
+  if (index === 0) {
+    const workspace = join(root, 'Delivery');
+    mkdirSync(workspace);
+    mkdirSync(dirname(dbPath), { recursive: true });
+    await sandbox.verifyProbeDelivery(python, workspace, '2.4.2', dbPath);
+    expected = receipts(dbPath, 0, python);
+    assert.equal(expected.length, 2);
+  }
+  assert.deepEqual(receipts(dbPath, 0, python), expected);
+  console.log('Retained RPE 2.4.2 task, proposal, confirmation and run IDs verified');
+  if (!legacy && index === 3) {
+    const clean = join(root, 'Fresh Candidate');
+    mkdirSync(clean);
+    launch(executable, clean, version, true);
+    console.log('Fresh candidate boot verified');
+    const wheel = join(root, 'rpe_harness-2.5.0-py3-none-any.whl');
+    run('curl', [
+      '--fail',
+      '--silent',
+      '--show-error',
+      '--location',
+      '--retry',
+      '2',
+      '--output',
+      wheel,
+      'https://github.com/Audrey-cn/rpe-harness/releases/download/v2.5.0/rpe_harness-2.5.0-py3-none-any.whl',
+    ]);
+    assert.equal(
+      await digest(wheel),
+      '65d9a5de98afa5720be0e3476d7ca64d3228bde6ee58dec54873a2919c34eae9'
+    );
+    run(process.execPath, ['tools/rpe-preflight/continuity.mjs'], {
+      timeout: 600000,
       env: {
         ...process.env,
-        ORIA_INSTALLED_EXE: executable,
-        ORIA_UPGRADE_PROFILE: profile,
-        ORIA_UPGRADE_VERSION: v,
-        ORIA_UPGRADE_SEED: String(index === 0),
+        ORIA_VERIFY_RPE_PYTHON: python,
+        ORIA_RPE_CANDIDATE: wheel,
+        ORIA_RPE_VERSION: '2.5.0',
+        RPE_REVISION: '7799b02d12711e5084f3ef8f7e2a879475b0533b',
       },
-    }
-  );
+    });
+  }
 }
-if (win) {
+if (offlineRestore) {
   assert.equal(await snapshot(saved), upgraded);
   console.log('Verified preserved post-upgrade profile remained unchanged');
 }
 console.log(
-  'Installed Beta.12 → candidate → Beta.12 → candidate passed',
+  'Installed',
+  previous,
+  '→ candidate →',
+  previous,
+  '→ candidate passed',
   process.platform,
   process.arch
 );

@@ -403,12 +403,51 @@ export class RpeComponentManager {
       for (const name of files)
         if (/^run-[a-f0-9-]{36}$/.test(name) && path.join(this.root, name) !== this.generation)
           await retireRuntime(path.join(this.root, name));
-      if (!this.unavailable) this.refresh();
+      if (!this.unavailable) {
+        this.readUpdateFeed();
+        this.refresh();
+      }
     }
   }
+  // Beta.13 owns settings.catalog and checks its sequence against channel-v2.
+  // Keep the shared selection readable, but never write a v3 offer into that slot.
+  private feed: Preferences['catalog'] = null;
+  private feedDamaged = false;
+  private get feedFile() {
+    return path.join(this.root, 'catalog-v3.json');
+  }
+  private readUpdateFeed() {
+    try {
+      const legacy = this.prefs.catalog && this.loadCatalog(this.prefs.catalog);
+      const file = lstatSync(this.feedFile, { throwIfNoEntry: false });
+      if (!file) {
+        this.feed = legacy?.signed ?? null;
+        return;
+      }
+      if (!file.isFile()) throw new ComponentFailure('untrusted');
+      const stored = this.loadCatalog(readFile(this.feedFile, 512 * 1024));
+      if (
+        legacy &&
+        legacy.sequence === stored.sequence &&
+        legacy.signed.payload !== stored.signed.payload
+      )
+        throw new ComponentFailure('untrusted');
+      this.feed = legacy && legacy.sequence > stored.sequence ? legacy.signed : stored.signed;
+    } catch {
+      // A damaged high-water mark cannot authorize replay. The separate signed
+      // runtime and its paired database must remain usable, including restore.
+      this.feedDamaged = true;
+      this.problem = 'untrusted';
+    }
+  }
+  private rememberFeed(signed: NonNullable<Preferences['catalog']>) {
+    atomicWrite(this.feedFile, signed);
+    this.feed = signed;
+    this.refresh();
+  }
   private refresh() {
-    this.candidates = this.prefs.catalog
-      ? offers(this.loadCatalog(this.prefs.catalog), this.active, this.prefs.channel)
+    this.candidates = this.feed
+      ? offers(this.loadCatalog(this.feed), this.active, this.prefs.channel)
       : [];
   }
   private verifyingRecovery?: Promise<void>;
@@ -507,8 +546,9 @@ export class RpeComponentManager {
     this.opts.changed(this.view());
   }
   private acceptIndex(index: ReturnType<typeof readCatalog>) {
-    if (!this.prefs.catalog) return;
-    const current = this.loadCatalog(this.prefs.catalog);
+    if (this.feedDamaged) throw new ComponentFailure('untrusted');
+    if (!this.feed) return;
+    const current = this.loadCatalog(this.feed);
     if (
       index.sequence < current.sequence ||
       (index.sequence === current.sequence && index.signed.payload !== current.signed.payload)
@@ -549,13 +589,13 @@ export class RpeComponentManager {
     }
     const index = this.loadCatalog(raw);
     this.acceptIndex(index);
-    this.save({ catalog: index.signed, checkedAt: Date.now(), upstream: latest });
-    this.refresh();
+    this.rememberFeed(index.signed);
+    this.save({ checkedAt: Date.now(), upstream: latest });
   }
   private async switchBuild(action: RpeComponentAction) {
     if (this.prefs.pinned) throw new ComponentFailure('pinned');
     let target: Release | undefined;
-    let signed = this.prefs.catalog;
+    let signed = this.feed;
     let bytes: Buffer | undefined;
     let imported = false;
     if (action.type === 'import') {
@@ -678,6 +718,8 @@ export class RpeComponentManager {
       if (idleRpeEpoch() !== before) throw new ComponentFailure('busy');
       // No await between the idle check, durable commit and both transports changing.
       const previous = returning ? BUNDLED : currentLedger && !isolated ? null : this.active;
+      // Advance the replay floor even if runtime activation later fails.
+      if (imported && signed) this.rememberFeed(signed);
       const original = this.prefs;
       this.save({
         active: build.sha256,
@@ -686,7 +728,6 @@ export class RpeComponentManager {
         legacyOperations: undefined,
         previous: previous?.sha256 ?? null,
         dismissed: null,
-        ...(imported ? { catalog: signed } : {}),
       });
       try {
         if (ledger) this.opts.activate(python, this.ledgerPath(ledger.id));

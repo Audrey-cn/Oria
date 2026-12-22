@@ -120,17 +120,24 @@ describe('RPE component identity and update transaction', () => {
     const legacy = readCatalog(official);
     expect(legacy.schema).toBe(1);
     expect(legacy.entries.every((item) => item.database === 'bidirectional-v1')).toBe(true);
-    expect(CHANNEL_URL).toMatch(/\/master\/runtime\/rpe-wheels\/channel-v2\.json$/);
-    const current = readCatalog(
+    expect(CHANNEL_URL).toMatch(/\/master\/runtime\/rpe-wheels\/channel-v3\.json$/);
+    const previous = readCatalog(
       JSON.parse(readFileSync('runtime/rpe-wheels/channel-v2.json', 'utf8'))
     );
-    expect(current.sequence).toBeGreaterThan(legacy.sequence);
+    expect(previous.sequence).toBeGreaterThan(legacy.sequence);
     for (const track of ['verified', 'upstream'] as const) {
-      expect(offers(current, BUNDLED, track)).toEqual([]);
+      expect(offers(previous, BUNDLED, track)).toEqual([]);
     }
-    expect(offers(current, BUNDLED, 'preview')).toMatchObject([
+    expect(offers(previous, BUNDLED, 'preview')).toMatchObject([
       { version: '2.5.0rc1', track: 'preview', database: 'isolated-v1', base: BUNDLED.sha256 },
     ]);
+    const current = readCatalog(
+      JSON.parse(readFileSync('runtime/rpe-wheels/channel-v3.json', 'utf8'))
+    );
+    expect(current.sequence).toBeGreaterThanOrEqual(previous.sequence);
+    if (current.sequence === previous.sequence) expect(current.signed).toEqual(previous.signed);
+    expect(current.entries).toEqual(expect.arrayContaining(previous.entries));
+    expect(offers(current, BUNDLED, 'verified').every((e) => !e.version.includes('rc'))).toBe(true);
     expect(() => readCatalog(signed())).toThrow();
   });
   it.each([BUNDLED.version, '2.3.2'])(

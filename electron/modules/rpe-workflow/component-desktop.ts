@@ -52,20 +52,20 @@ export function desktopComponents(
           ...(change === 'resume'
             ? [
                 zh
-                  ? '检测到旧版应用更改了设置。是否重新连接上次使用的独立预览账本？原账本及降级期间的记录将单独保留，不会合并或重放。取消将暂停 RPE，重启应用后可再次选择。'
-                  : 'An older app changed the settings. Reconnect the last preview ledger? Records made in the original ledger stay separate. Nothing will be merged or replayed. Cancel pauses RPE until you restart and choose again.',
+                  ? '检测到旧版应用更改了设置。是否重新连接上次使用的独立账本？原账本及降级期间的记录将单独保留，不会合并或重放。取消将暂停 RPE，重启应用后可再次选择。'
+                  : 'An older app changed the settings. Reconnect the last separate ledger? Records made in the original ledger stay separate. Nothing will be merged or replayed. Cancel pauses RPE until you restart and choose again.',
               ]
             : change === 'upgrade'
               ? [
                   zh
-                    ? '将为新版创建独立账本。请先完成或取消旧任务，需要继续时重新提交并确认。原账本会保留。'
-                    : 'A separate ledger will be created. Finish or cancel old tasks, then resubmit and review as needed. The original ledger is retained.',
+                    ? '将从当前账本复制升级，单独保存新版记录。请先完成或取消旧任务，需要继续时重新提交并确认。原账本会保留。'
+                    : 'The new version will work on a copy of the active ledger. Finish or cancel old tasks, then resubmit and review as needed. The original ledger is retained.',
                 ]
               : change === 'restore'
                 ? [
                     zh
-                      ? '将恢复原账本。新版记录会独立保留，不会合并。已生成的文件仍在，请先核对，避免重复执行。'
-                      : 'The original ledger will reopen. Newer records stay separate. Check delivered files before repeating any work.',
+                      ? '将重新打开该版本对应的账本。新版记录会独立保留，不会合并。已生成的文件仍在，请先核对，避免重复执行。'
+                      : 'The ledger for that version will reopen. Newer records stay separate. Check delivered files before repeating any work.',
                   ]
                 : []),
           build.revision,

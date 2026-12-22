@@ -53,9 +53,13 @@ def canonical_wheel_bytes(raw, expected_sha, platform=sys.platform):
     return bytes(patched)
 
 
+def supported_version(version):
+    return re.fullmatch(r'2\.5\.(?:0|[1-9][0-9]{0,6})(?:rc[1-9][0-9]{0,5})?', version) is not None
+
+
 def main():
     output, wheel, version, digest = sys.argv[1:]
-    if not re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)rc[1-9]\d*', version):
+    if not supported_version(version):
         raise ValueError("Expected a canonical candidate version")
     wheel = Path(wheel)
     if wheel.name != f"rpe_harness-{version}-py3-none-any.whl":

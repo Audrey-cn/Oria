@@ -607,7 +607,12 @@ export async function snapshotRpeDatabase(input: {
 
 // Only the signed candidate can open the new generation. The old interpreter
 // remains paired with its original path even when a candidate cannot restart.
-export async function prepareLedger(python: string, source: string | null, target: string) {
+export async function prepareLedger(
+  python: string,
+  source: string | null,
+  target: string,
+  fromVersion: 0 | 1
+) {
   const cwd = path.dirname(target);
   checkPaths(python, target);
   check(!(await inspect(target)), 'ledger destination');
@@ -622,7 +627,7 @@ export async function prepareLedger(python: string, source: string | null, targe
       )
     );
     check(
-      receipt.status === 'ok' && receipt.from_version === 0 && receipt.user_version === 1,
+      receipt.status === 'ok' && receipt.from_version === fromVersion && receipt.user_version === 1,
       'migration'
     );
   } else {

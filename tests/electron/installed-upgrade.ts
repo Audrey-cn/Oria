@@ -4,7 +4,7 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { launchPackagedRenderer, stopIsolatedStandardGateway } from './electron-launch';
 
 // Only called by the opt-in installer rehearsal on a disposable runner.
-// The same profile has to survive both directions without a fresh initialization.
+// Only the initial install can seed data. Windows restores a verified offline snapshot.
 export async function verifyInstalledUpgrade(
   executable: string,
   profile: string,

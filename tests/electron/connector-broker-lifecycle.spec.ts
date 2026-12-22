@@ -330,6 +330,17 @@ test('main-window connector lifecycle is truthful, owner-scoped and secret-free'
         )?.server.status;
       })
       .toBe('connected');
+    // The connection is reported before the user server's tools are published.
+    // Include its tool in the baseline so the diff measures only the new owner.
+    await expect
+      .poll(async () =>
+        launched.page.evaluate(async () => {
+          const target = window as ElectronTestWindow;
+          const tools = await target.electronAPI.tool.getCapabilities();
+          return tools.filter((item) => item.name.endsWith('fixture_echo')).length;
+        })
+      )
+      .toBe(1);
     const baselineCapabilityNames = new Set(
       (
         await launched.page.evaluate(async () => {

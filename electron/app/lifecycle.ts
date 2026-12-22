@@ -92,6 +92,10 @@ import {
   stopAutomationTriggers,
 } from '../modules/automations/service';
 import { stopAppServer } from '../modules/app-server/service';
+import {
+  beginConnectorStartup,
+  stopConnectorMutations,
+} from '../modules/plugins/connector-startup';
 import { createMainWindow, getMainWindow } from './main-window';
 import type { OpenSettingsNavigation, ShellModeNavigation } from '../preload-api/notifications';
 import { restoreWindowChromeState } from '../modules/window-chrome/ipc';
@@ -651,6 +655,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         setAgentTaskPort(undefined);
         unconfigureLedgerIpcBase();
       };
+      const finishConnectorStartup = beginConnectorStartup();
       // Publish every startup IPC surface before either background task can
       // settle, and keep the first window independent of their readiness.
       const startupServices = Promise.all([
@@ -855,6 +860,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
           });
           try {
             await connectorBroker.rehydrate();
+            finishConnectorStartup(shutdownState === 'idle');
           } catch {
             configureTrustedCuaRuntimeOwnership(undefined);
             console.error('[Connectors] 连接器恢复失败；保持关闭。');
@@ -868,6 +874,9 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
       } catch {
         configureTrustedCuaRuntimeOwnership(undefined);
         console.error('[Lifecycle] MCP/连接器启动失败；继续保留主窗口。');
+      } finally {
+        // A successful rehydrate already resolved this one-shot promise.
+        finishConnectorStartup(false);
       }
       if (shutdownState !== 'idle') return;
       if (runtimeAuthority !== 'oriaCore' && migrationResult !== 'timed-out') {
@@ -1002,6 +1011,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
     event.preventDefault();
     if (shutdownState === 'cleaning') return;
     shutdownState = 'cleaning';
+    stopConnectorMutations();
     const snapshotsDrained = stopAppProtocolInvalidations();
     stopDreamScheduler?.();
     stopDreamScheduler = undefined;

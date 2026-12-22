@@ -2,6 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
+  readdirSync,
+  renameSync,
   createReadStream,
   existsSync,
   lstatSync,
@@ -61,7 +64,7 @@ function mount(file) {
   if (win) {
     // NSIS /D must be last and unquoted.
     assert(!/\s/.test(install));
-    run(file, ['/S', '/D=' + install], { windowsVerbatimArguments: true });
+    run(file, ['/S', '/D=' + install], { windowsVerbatimArguments: true, timeout: 420000 });
     return join(install, 'Oria.exe');
   }
   if (files.has(file)) return files.get(file);
@@ -81,9 +84,67 @@ function mount(file) {
   files.set(file, executable);
   return executable;
 }
+// The original Windows build can reject a newer profile with RECOVERY_REQUIRED.
+// Preserve the pre-upgrade directory intact and exercise an offline restore.
+// Check all file names and bytes, not just the database used by the sentinel.
+async function snapshot(dir) {
+  const hash = createHash('sha256');
+  async function visit(folder) {
+    for (const name of readdirSync(folder).sort()) {
+      const file = join(folder, name);
+      const info = lstatSync(file);
+      assert(info.isFile() || info.isDirectory(), 'Unexpected profile entry');
+      hash.update(JSON.stringify([file.slice(dir.length), info.isDirectory()]));
+      if (info.isDirectory()) await visit(file);
+      else hash.update(await digest(file));
+    }
+  }
+  await visit(dir);
+  return hash.digest('hex');
+}
+const backup = join(root, 'Before Upgrade');
+const saved = join(root, 'After Upgrade');
+let original, upgraded;
 mkdirSync(profile);
 for (const [index, v] of [previous, version, previous, version].entries()) {
   console.log('Installation step', index + 1, v);
+  if (win && index === 1) {
+    original = await snapshot(profile);
+    renameSync(profile, backup);
+    cpSync(backup, profile, { recursive: true, force: false, errorOnExist: true });
+    assert.equal(await snapshot(profile), original);
+    console.log('Verified offline pre-upgrade copy');
+  }
+  if (win && index === 2) {
+    // Compare the two metadata sources used by the old reader without logging paths.
+    run(join(install, 'resources/oria-engine/python/oria-engine.exe'), [
+      '-I',
+      '-B',
+      '-X',
+      'utf8',
+      '-c',
+      `
+import os, pathlib, sys
+files = different = markers = 0
+for file in pathlib.Path(sys.argv[1]).rglob("*"):
+    if not file.is_file() or file.is_symlink():
+        continue
+    with file.open("rb") as stream:
+        files += 1
+        if file.lstat().st_ctime_ns != os.fstat(stream.fileno()).st_ctime_ns:
+            different += 1
+            markers += int(file.name in (".oria-compatibility.json", ".oria-initialized.json"))
+print("Path/handle ctime diagnostic: files, differences, affected markers", files, different, markers)
+`,
+      join(profile, 'oria-core'),
+    ]);
+    upgraded = await snapshot(profile);
+    renameSync(profile, saved);
+    assert.equal(await snapshot(backup), original);
+    renameSync(backup, profile);
+    assert.equal(await snapshot(profile), original);
+    console.log('Verified offline restore of original Beta.12 profile');
+  }
   const executable = mount(v === previous ? baseline : candidate);
   assert(existsSync(executable));
   run(
@@ -106,6 +167,10 @@ for (const [index, v] of [previous, version, previous, version].entries()) {
       },
     }
   );
+}
+if (win) {
+  assert.equal(await snapshot(saved), upgraded);
+  console.log('Verified preserved post-upgrade profile remained unchanged');
 }
 console.log(
   'Installed Beta.12 → candidate → Beta.12 → candidate passed',

@@ -1,3 +1,4 @@
+import { rendererTargets } from './renderer-targets';
 import { expect } from '@playwright/test';
 import { chromium, _electron as electron } from 'playwright';
 import type { ElectronApplication, Page } from 'playwright';
@@ -293,10 +294,10 @@ export async function launchPackagedRenderer(
     await expect
       .poll(
         async () => {
-          const response = await fetch(`http://${url.host}/json/list`, {
-            signal: AbortSignal.timeout(2_000),
-          });
-          const targets: { type: string; url: string }[] = await response.json();
+          const targets = await rendererTargets(
+            url,
+            () => child.exitCode === null && child.signalCode === null
+          );
           return targets.some((target) => target.type === 'page' && isMainRendererUrl(target.url));
         },
         { timeout: 85_000, message: 'The installed app did not expose its main renderer' }

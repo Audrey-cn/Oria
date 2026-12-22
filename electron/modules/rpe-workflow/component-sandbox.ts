@@ -621,8 +621,13 @@ export async function checkCopiedReceipts(
   const compare = String.raw`
 import itertools, pathlib, sqlite3, sys
 from contextlib import closing
-def connect(name, version):
-    db = sqlite3.connect(pathlib.Path(name).as_uri()+'?mode=ro', uri=True, timeout=2)
+def connect(name, version, sealed=False):
+    # Only the closed backup produced by sqlite3.backup has no outstanding WAL.
+    # Plain mode=ro would create -wal and -shm beside this archived snapshot.
+    uri = pathlib.Path(name).as_uri()+'?mode=ro'
+    if sealed:
+        uri += '&immutable=1'
+    db = sqlite3.connect(uri, uri=True, timeout=2)
     db.execute('PRAGMA query_only=ON')
     db.execute('PRAGMA trusted_schema=OFF')
     db.execute('BEGIN')
@@ -630,7 +635,7 @@ def connect(name, version):
         raise ValueError()
     return db
 query = 'SELECT operation_id,proposal_id,confirmation_id,run_id,cancelled FROM rpe_operations ORDER BY operation_id'
-with closing(connect(sys.argv[1], int(sys.argv[3]))) as before, closing(connect(sys.argv[2], 1)) as after:
+with closing(connect(sys.argv[1], int(sys.argv[3]), sealed=True)) as before, closing(connect(sys.argv[2], 1)) as after:
     for left, right in itertools.zip_longest(before.execute(query), after.execute(query)):
         if left != right:
             raise ValueError()

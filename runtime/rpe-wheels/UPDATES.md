@@ -30,6 +30,10 @@
 
 ## 降级桌面应用前 / Before downgrading Oria
 
+**Beta.14 → Beta.13**。仅检查更新不会将新清单写进旧版的缓存。若已启用 2.5.0，请先在新版核对并完成或取消任务，解除固定，回退至之前的 RC1 或恢复内置 2.4.2。重启核对后再备份并降级。Beta.13 无法将 2.5.0 直接回退至 RC1。已降级时，请先重新打开兼容的新版，再操作组件。请勿删除账本或修改清单序号。
+
+**Beta.14 → Beta.13**. Checking for updates leaves the older app's catalog intact. If using 2.5.0, finish or cancel tasks, unpin and return to the previous RC1 or restore bundled 2.4.2 in the newer app. Restart, check the selection and back up before downgrading. Beta.13 cannot roll 2.5.0 back to RC1 directly. If already downgraded, reopen a compatible newer desktop first. Keep ledger files and catalog sequences intact.
+
 **Windows 桌面版**。升级前请完全退出 Oria 并停止网关，保留一份完整的 Beta.12 用户数据目录和工作区备份。可将原目录移至安全位置，在原路径用核对过的副本升级。直接让 Beta.12 打开升级后的数据可能返回 RECOVERY_REQUIRED。回退时先退出并停止网关，另存升级后的整个目录，再将保留的 Beta.12 原目录放回原路径并启动旧版。不要混合两份目录。旧版不会显示备份之后的记录。没有升级前备份时请保留现状，继续使用新版并寻求支持。
 
 **Windows desktop**. Quit Oria and stop its gateway before upgrading. Keep the original Beta.12 user data directory and a workspace backup safe. Upgrade a verified copy at the original path. Opening upgraded data with Beta.12 can return RECOVERY_REQUIRED. To roll back, quit and stop the gateway, move the entire upgraded profile aside and return the original Beta.12 directory to its original location before launching Beta.12. Do not merge directories. Later records stay with the upgraded profile. Without a pre-upgrade backup, stay on the newer version and seek support.

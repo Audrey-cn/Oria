@@ -199,14 +199,18 @@ for line in (wheels / 'requirements.txt').read_text().splitlines():
       `
 import sqlite3,sys
 for n, path in enumerate(sys.argv[1:]):
-    with sqlite3.connect(path) as db:
+    db = sqlite3.connect(path)
+    with db:
+        db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA user_version='+str(n))
         db.execute('CREATE TABLE rpe_operations(operation_id,proposal_id,confirmation_id,run_id,cancelled)')
         db.execute("INSERT INTO rpe_operations VALUES ('a','b','c','d',0)")
+    db.close()
 `,
       [source, copy]
     );
     await checkCopiedReceipts(basePython, source, copy, 0);
+    for (const suffix of ['-wal', '-shm']) expect(existsSync(source + suffix)).toBe(false);
     await expect(checkCopiedReceipts(basePython, source, copy, 1)).rejects.toThrow();
     for (const sql of [
       "UPDATE rpe_operations SET confirmation_id='other'",

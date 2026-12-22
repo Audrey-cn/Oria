@@ -28,7 +28,8 @@ assert.match(version, /^\d+\.\d+\.\d+-beta\.\d+$/);
 assert.notEqual(version, previous);
 const win = process.platform === 'win32',
   mac = process.platform === 'darwin';
-const suffix = win ? '.exe' : mac ? '-' + process.arch + '.zip' : '.AppImage';
+const arch = mac && process.argv.includes('--intel') ? 'x64' : process.arch;
+const suffix = win ? '.exe' : mac ? '-' + arch + '.zip' : '.AppImage';
 const name = (v) => (win ? 'Oria-Setup-' : 'Oria-') + v + suffix;
 const checksums = legacy
   ? {
@@ -197,6 +198,7 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
   }
   const executable = mount(v === previous ? baseline : candidate);
   assert(existsSync(executable));
+  if (mac) run('lipo', [executable, '-verify_arch', arch === 'x64' ? 'x86_64' : 'arm64']);
   launch(executable, profile, v, index === 0);
   const python = installedPython(executable);
   if (index === 0) {
@@ -253,5 +255,7 @@ console.log(
   previous,
   '→ candidate passed',
   process.platform,
+  arch,
+  'runner',
   process.arch
 );

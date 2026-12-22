@@ -71,6 +71,9 @@ jobs:
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
         if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
         run: node tools/rehearse-desktop-upgrade.mjs
+      - name: Rehearse the Intel desktop under Rosetta on Apple silicon
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade && !inputs.legacy_baseline && runner.arch == 'ARM64'
+        run: node tools/rehearse-desktop-upgrade.mjs --intel
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:

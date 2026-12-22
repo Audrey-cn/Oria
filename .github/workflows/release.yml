@@ -2,6 +2,11 @@ name: Release Multi-Platform Installers
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_upgrade:
+        description: 'Rehearse installed upgrades and rollback from Beta.12 (no publication)'
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -53,7 +58,14 @@ jobs:
       - run: npm run verify:package-runtime
       - run: node tools/verify-package-runtime.mjs --executable release/mac/Oria.app/Contents/MacOS/Oria --resources release/mac/Oria.app/Contents/Resources
       - run: node tools/verify-release-assets.mjs mac
+      - name: Check managed connectors on macOS
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        run: npx --no-install playwright test tests/electron/connector-broker-lifecycle.spec.ts --config playwright.electron.config.ts --reporter=list
+      - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        run: node tools/rehearse-desktop-upgrade.mjs
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:
           name: oria-macos
           path: release-upload/
@@ -88,7 +100,11 @@ jobs:
       - run: npx electron-builder --win nsis --x64 --config.npmRebuild=false --publish never
       - run: npm run verify:package-runtime
       - run: node tools/verify-release-assets.mjs windows
+      - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        run: node tools/rehearse-desktop-upgrade.mjs
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:
           name: oria-windows-x64
           path: release-upload/
@@ -133,7 +149,11 @@ jobs:
           test "$(grep '^Exec=' "${entries[0]}")" = 'Exec=AppRun %U'
       - run: npm run verify:package-runtime
       - run: node tools/verify-release-assets.mjs linux
+      - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        run: xvfb-run -a node tools/rehearse-desktop-upgrade.mjs
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:
           name: oria-linux-x64
           path: release-upload/

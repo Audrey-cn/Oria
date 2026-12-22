@@ -1,3 +1,7 @@
+import {
+  beginConnectorStartup,
+  stopConnectorMutations,
+} from '../../electron/modules/plugins/connector-startup';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
@@ -354,6 +358,42 @@ describe('plugin IPC error contract', () => {
     ]);
     expect(JSON.stringify(result)).not.toContain('fixture-secret');
     expect(JSON.stringify(result)).not.toContain('/private/');
+  });
+
+  it('waits for broker recovery and reauthorizes pending package writes', async () => {
+    const install = ipcHarness.handlers.get('plugins:install-local-package')!;
+    const start = beginConnectorStartup();
+    const sender = { id: 1, isDestroyed: vi.fn(() => false) };
+    const first = install({ sender }, { path: 'fixture' });
+    const second = install(mainWindowEvent, { path: 'other' });
+    await Promise.resolve();
+    expect(ipcHarness.service.installLocalPackage).not.toHaveBeenCalled();
+    sender.isDestroyed.mockReturnValue(true);
+    start(true);
+    await expect(first).resolves.toMatchObject({ ok: false, code: 'plugin_access_denied' });
+    await second;
+    expect(ipcHarness.service.installLocalPackage).toHaveBeenCalledTimes(1);
+    expect(ipcHarness.service.installLocalPackage).toHaveBeenCalledWith({ path: 'other' });
+  });
+
+  it('rejects mutations after failed recovery, replacement or shutdown', async () => {
+    const remove = ipcHarness.handlers.get('plugins:remove')!;
+    const finish = beginConnectorStartup();
+    try {
+      const pending = remove(mainWindowEvent, 'fixture');
+      finish(false);
+      await expect(pending).resolves.toMatchObject({ ok: false });
+      beginConnectorStartup();
+      const stale = remove(mainWindowEvent, 'fixture');
+      beginConnectorStartup();
+      await expect(stale).resolves.toMatchObject({ ok: false });
+      const closing = remove(mainWindowEvent, 'fixture');
+      stopConnectorMutations();
+      await expect(closing).resolves.toMatchObject({ ok: false });
+      expect(ipcHarness.service.remove).not.toHaveBeenCalled();
+    } finally {
+      beginConnectorStartup()(true);
+    }
   });
 
   it('preserves successful service values', async () => {

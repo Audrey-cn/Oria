@@ -283,8 +283,8 @@ paths and constraints before creating a proposal. Confirmation and execution
 remain separate Host actions. The digest commits to the command but does not
 authenticate a caller. Trust depends on the desktop controlling process launch.
 
-Requires a development RPE with the proposal-scope option and an isolated
-database. The existing 2.4.2 wheel does not implement scoped turns. Do not
+Requires a compatible RPE with the proposal-scope option and an isolated
+database. Packaged clients using channel-v2 can opt into 2.5.0rc1. The existing 2.4.2 wheel does not implement scoped turns. Do not
 reuse a production ledger or retry a failed scoped launch without its scope.
 
 ### Scoped JSON turns

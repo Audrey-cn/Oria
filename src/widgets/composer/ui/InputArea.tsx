@@ -3,6 +3,7 @@ import {
   hasExplicitRpeScope,
   isScopedRpeTurn,
   naturalIntent,
+  isAttachedDocumentRead,
   previewDraft,
 } from '../../../../electron/shared/rpe-natural-intent';
 import { FileText, FileUp, Lightbulb, X } from 'lucide-react';
@@ -898,6 +899,11 @@ export function InputArea({
     }, 2600);
   }, []);
 
+  const documentRead = (request: string) =>
+    isAttachedDocumentRead(
+      request,
+      attachmentPaths.map((id) => attachmentLabels[id] || getAttachmentName(id))
+    );
   const submitComposer = async (contentOverride?: string) => {
     if (pendingImports > 0 || attachmentImportRef.current.pending > 0) return;
     if (!canSubmitComposer && !contentOverride?.trim()) return;
@@ -907,7 +913,16 @@ export function InputArea({
       return;
     }
     const request = contentOverride ?? trimmedInput;
-    const fileIntent = naturalIntent(request);
+    const attached = documentRead(request);
+    if (attached && (isResponding || goalArmed)) {
+      showTurnControlNotice(
+        language === 'zh'
+          ? '请在任务结束后单独发送附件。'
+          : 'Send the attachment separately when idle.'
+      );
+      return;
+    }
+    const fileIntent = attached ? null : naturalIntent(request);
     if (fileIntent?.kind === 'clarify') {
       textareaRef.current?.focus();
       return;
@@ -1746,7 +1761,7 @@ export function InputArea({
     : selectedProjectName
       ? labels.projectPlaceholder
       : labels.placeholder;
-  const intent = naturalIntent(input);
+  const intent = documentRead(input) ? null : naturalIntent(input);
   const suggestedFile = intent?.kind === 'clarify' ? previewDraft(input) : null;
   const effectiveSendLabel = goalArmed ? labels.setGoal : labels.send;
   const queuePanel =
@@ -1985,6 +2000,13 @@ export function InputArea({
                 language={language}
                 enabled={composerTabRewriteEnabled}
               />
+              {documentRead(input) && (
+                <div role="status" className="mx-3 mb-1 text-xs text-text-400">
+                  {language === 'zh'
+                    ? '将按聊天附件发送。Oria Core 支持文本和文本型 PDF，Office 文档请先导出。'
+                    : 'Send as a chat attachment. Export Office documents as text or text-based PDF for Oria Core.'}
+                </div>
+              )}
               {intent && (
                 <div
                   role="status"

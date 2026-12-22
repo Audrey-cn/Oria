@@ -9,11 +9,24 @@ import {
   stopIsolatedStandardGateway,
   usesStandardGatewayForE2E,
 } from './electron-launch';
+import { verifyInstalledUpgrade } from './installed-upgrade';
 import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { packagedSkipReason, resolvePackagedExecutable } from './packaged-test-gate';
 
 test('boots the real packaged Oria Core Gateway and renderer shell', async () => {
   const installed = process.env.ORIA_INSTALLED_EXE;
+  if (process.env.ORIA_UPGRADE_PROFILE) {
+    test.setTimeout(210000);
+    if (!installed || !process.env.ORIA_UPGRADE_VERSION)
+      throw new Error('Missing installation target');
+    await verifyInstalledUpgrade(
+      installed,
+      process.env.ORIA_UPGRADE_PROFILE,
+      process.env.ORIA_UPGRADE_VERSION,
+      process.env.ORIA_UPGRADE_SEED === 'true'
+    );
+    return;
+  }
   const viaWizard = installed !== undefined && process.env.ORIA_TEST_ONBOARDING === '1';
   const executablePath = installed ?? resolvePackagedExecutable();
   const skipReason = packagedSkipReason({ executablePath });

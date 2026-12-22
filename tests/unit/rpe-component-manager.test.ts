@@ -93,6 +93,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe('RPE component identity and update transaction', () => {
+  it('does not adopt an unregistered or corrupt selection with valid legacy settings', async () => {
+    await manager.dispatch({ type: 'state' });
+    const components = join(root, 'components');
+    writeFileSync(join(components, 'ledger-unknown.sqlite'), '');
+    for (const entry of [undefined, '{', JSON.stringify({ ledger: { id: 'invalid' } })]) {
+      if (entry) writeFileSync(join(components, 'ledger-selection.json'), entry);
+      const restarted = new RpeComponentManager(opts);
+      expect((await restarted.dispatch({ type: 'state' })).problem).toBe('review-required');
+      await expect(restarted.use(async () => true, 'capabilities')).rejects.toThrow();
+      expect(activate).not.toHaveBeenCalled();
+    }
+  });
   it('pins the shipped wheel and validates the actual channel key', () => {
     const file = 'rpe_harness-' + BUNDLED.version + '-py3-none-any.whl';
     expect(

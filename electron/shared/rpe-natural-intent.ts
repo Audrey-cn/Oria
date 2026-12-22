@@ -55,6 +55,18 @@ export function isScopedRpeTurn(text: string): boolean {
   return hasExplicitRpeScope(text) || naturalIntent(text) !== null;
 }
 
+// A bare reference can describe one explicitly picked document. Never infer
+// a project operation from an attachment label or downgrade a named request.
+const documentReference =
+  /^(?:请帮我|请|帮我)?(?:看看|看下|看一下|预览|只看|查看)这(?:个|份)文件[。！!？?]?$/u;
+export function isAttachedDocumentRead(text: string, names: readonly string[]) {
+  return (
+    names.length === 1 &&
+    /\.(?:pdf|docx|txt|md|csv|rtf|xlsx|pptx)$/iu.test(names[0]) &&
+    documentReference.test(text.trim())
+  );
+}
+
 export function naturalIntent(text: string): NaturalIntent | null {
   const value = text.trim();
   if (hasExplicitRpeScope(value)) return null;
@@ -83,9 +95,7 @@ export function naturalIntent(text: string): NaturalIntent | null {
   }
   if (
     question.test(value) ||
-    /^(?:请帮我|请|帮我)?(?:看看|看下|看一下|预览|只看|查看)这(?:个|份)文件[。！!？?]?$/u.test(
-      value
-    ) ||
+    documentReference.test(value) ||
     (/\.json\b/i.test(value) &&
       (/^(?:(?:can|could|would) you (?:please )?(?:preview|read|summarize|format|minify)|(?:please )?(?:format|minify))\s+\S+\.json\b(?!\s+as before\b)/iu.test(
         value

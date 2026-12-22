@@ -31,10 +31,14 @@ type ElectronTestWindow = Window & {
 function fixtureProgram(
   behavior: FixtureBehavior,
   closeLabel?: string,
-  tracePath?: string
+  tracePath?: string,
+  pidFile?: string
 ): string {
-  return `#!/usr/bin/env node
+  // The MCP SDK uses cross-spawn on Windows. Name the native interpreter explicitly
+  // so the managed executable and its approved argument vector stay unchanged.
+  return `#!/usr/bin/env ${process.platform === 'win32' ? 'node.exe' : 'node'}
 const fs = require('node:fs');
+fs.appendFileSync(${JSON.stringify(pidFile)}, String(process.pid)+'\\n');
 const behavior = ${JSON.stringify(behavior)};
 const closeLabel = ${JSON.stringify(closeLabel ?? '')};
 const tracePath = ${JSON.stringify(tracePath ?? '')};
@@ -104,6 +108,26 @@ process.on('SIGTERM', () => { recordClose(); process.exit(0); });
 `;
 }
 
+async function expectFixturesStopped(root: string) {
+  const ids = (await readFile(join(root, 'fixture-pids'), 'utf8'))
+    .trim()
+    .split(/\r?\n/)
+    .map(Number);
+  expect(ids.every((pid) => Number.isSafeInteger(pid) && pid > 0)).toBe(true);
+  await expect
+    .poll(() =>
+      ids.filter((pid) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+        }
+      })
+    )
+    .toEqual([]);
+}
+
 async function writeMcpFixture(
   root: string,
   pluginId: string,
@@ -143,7 +167,12 @@ async function writeMcpFixture(
   const executable = join(pluginRoot, 'bin', 'connector');
   await writeFile(
     executable,
-    fixtureProgram(behavior, options.closeLabel, options.tracePath),
+    fixtureProgram(
+      behavior,
+      options.closeLabel,
+      options.tracePath,
+      join(root, '..', 'fixture-pids')
+    ),
     'utf8'
   );
   await chmod(executable, 0o755);
@@ -156,7 +185,11 @@ async function writeUserMcpFixture(
   tracePath?: string
 ): Promise<void> {
   const executable = join(root, 'user-mcp-fixture');
-  await writeFile(executable, fixtureProgram('ready', 'user-mcp-closed', tracePath), 'utf8');
+  await writeFile(
+    executable,
+    fixtureProgram('ready', 'user-mcp-closed', tracePath, join(root, 'fixture-pids')),
+    'utf8'
+  );
   await chmod(executable, 0o755);
   const settingsPath = join(root, 'user-data', 'mcp-settings.json');
   await writeFile(
@@ -271,9 +304,8 @@ async function openUnauthorizedThreadWindow(
 }
 
 test('main-window connector lifecycle is truthful, owner-scoped and secret-free', async () => {
-  test.skip(process.platform === 'win32', 'The executable fixture uses a POSIX shebang.');
   test.setTimeout(90_000);
-  const root = await mkdtemp(join(tmpdir(), 'newcc-connector-electron-'));
+  const root = await mkdtemp(join(tmpdir(), 'Oria connector electron-'));
   const userDataDir = join(root, 'user-data');
   const fixtureRoot = join(root, 'fixtures');
   await mkdir(userDataDir, { recursive: true });
@@ -298,6 +330,17 @@ test('main-window connector lifecycle is truthful, owner-scoped and secret-free'
         )?.server.status;
       })
       .toBe('connected');
+    // The connection is reported before the user server's tools are published.
+    // Include its tool in the baseline so the diff measures only the new owner.
+    await expect
+      .poll(async () =>
+        launched.page.evaluate(async () => {
+          const target = window as ElectronTestWindow;
+          const tools = await target.electronAPI.tool.getCapabilities();
+          return tools.filter((item) => item.name.endsWith('fixture_echo')).length;
+        })
+      )
+      .toBe(1);
     const baselineCapabilityNames = new Set(
       (
         await launched.page.evaluate(async () => {
@@ -419,13 +462,13 @@ test('main-window connector lifecycle is truthful, owner-scoped and secret-free'
     expect(accounts.bindings).toEqual([]);
   } finally {
     await launched.cleanup();
+    await expectFixturesStopped(root);
     await rm(root, { recursive: true, force: true });
   }
 });
 
 test('fresh Electron startup rejects a stale installed owner and does not restore its tool', async () => {
-  test.skip(process.platform === 'win32', 'The executable fixture uses a POSIX shebang.');
-  const root = await mkdtemp(join(tmpdir(), 'newcc-connector-rehydrate-'));
+  const root = await mkdtemp(join(tmpdir(), 'Oria connector rehydrate-'));
   const userDataDir = join(root, 'user-data');
   const fixtureRoot = join(root, 'fixtures');
   await mkdir(userDataDir, { recursive: true });
@@ -455,6 +498,7 @@ test('fresh Electron startup rejects a stale installed owner and does not restor
   } finally {
     await first?.cleanup();
     await restarted?.cleanup();
+    await expectFixturesStopped(root);
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -464,7 +508,7 @@ for (const [label, bytes] of [
   ['future', JSON.stringify({ schemaVersion: 99, storeVersion: 1, owners: [] })],
 ] as const) {
   test(`fresh Electron startup preserves ${label} broker evidence and fails closed`, async () => {
-    const root = await mkdtemp(join(tmpdir(), 'newcc-connector-corrupt-'));
+    const root = await mkdtemp(join(tmpdir(), 'Oria connector corrupt-'));
     const userDataDir = join(root, 'user-data');
     await mkdir(userDataDir, { recursive: true });
     const storePath = join(userDataDir, 'connector-broker.json');
@@ -482,8 +526,7 @@ for (const [label, bytes] of [
 }
 
 test('Electron shutdown closes the connector runtime before the same-name user MCP runtime', async () => {
-  test.skip(process.platform === 'win32', 'The executable fixture uses a POSIX shebang.');
-  const root = await mkdtemp(join(tmpdir(), 'newcc-connector-shutdown-'));
+  const root = await mkdtemp(join(tmpdir(), 'Oria connector shutdown-'));
   const userDataDir = join(root, 'user-data');
   const fixtureRoot = join(root, 'fixtures');
   const tracePath = join(root, 'shutdown-order.log');
@@ -522,6 +565,7 @@ test('Electron shutdown closes the connector runtime before the same-name user M
   } finally {
     if (!closed) await launched.cleanup();
     await unlink(tracePath).catch(() => undefined);
+    await expectFixturesStopped(root);
     await rm(root, { recursive: true, force: true });
   }
 });

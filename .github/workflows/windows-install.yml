@@ -36,6 +36,8 @@ jobs:
       - run: npm run oria-core:source:verify
       - run: npm run oria-core:python:prepare:win-x64
       - run: npm run build:release
+      - name: Exercise connector ownership and shutdown on Windows
+        run: npx --no-install playwright test tests/electron/connector-broker-lifecycle.spec.ts --config playwright.electron.config.ts --reporter=list
       - name: Build an unsigned x64 NSIS installer without publishing
         run: npx --no-install electron-builder --win nsis --x64 --config.npmRebuild=false --publish never
       - name: Install silently into a fresh directory and verify payload

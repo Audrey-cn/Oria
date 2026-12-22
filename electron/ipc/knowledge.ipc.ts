@@ -40,6 +40,7 @@ export function registerKnowledgeIpcHandlers(
 
   async function run<T>(
     event: Electron.IpcMainInvokeEvent,
+    action: string,
     operation: () => Promise<T>,
     changed?: string | null
   ) {
@@ -48,17 +49,27 @@ export function registerKnowledgeIpcHandlers(
       const result = await operation();
       if (changed !== undefined) notifyChanged(changed);
       return result;
-    } catch {
+    } catch (error) {
+      // Only fixed, local diagnostic categories. Never serialize exception names or payloads.
+      const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+      let reason = 'unavailable';
+      if (code === 'EACCES' || code === 'EPERM') reason = 'permission';
+      else if (code === 'ENOENT') reason = 'missing';
+      else if (code === 'SQLITE_CORRUPT' || code === 'SQLITE_NOTADB') reason = 'index-corrupt';
+      else if (error instanceof Error && error.message === 'Folder selection expired.')
+        reason = 'selection-expired';
+      else if (error instanceof SyntaxError) reason = 'invalid-data';
+      console.warn('[knowledge] request failed', { action, reason });
       // Neither file paths nor validation payloads should appear in Electron error logs.
       throw new Error('Knowledge source unavailable or request rejected.');
     }
   }
 
   ipcMain.handle(ch('knowledge:list'), (event, profile) =>
-    run(event, () => sources().list(profile))
+    run(event, 'list', () => sources().list(profile))
   );
   ipcMain.handle(ch('knowledge:preview'), (event, profile) =>
-    run(event, () =>
+    run(event, 'preview', () =>
       sources().preview(event.sender.id, profile, async () => {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!win || win.isDestroyed()) throw new Error('Window closed.');
@@ -71,22 +82,27 @@ export function registerKnowledgeIpcHandlers(
     )
   );
   ipcMain.handle(ch('knowledge:discard'), (event, token) =>
-    run(event, async () => sources().discard(event.sender.id, token))
+    run(event, 'discard', async () => sources().discard(event.sender.id, token))
   );
   ipcMain.handle(ch('knowledge:attach'), (event, profile, token, canCreate) =>
-    run(event, () => sources().attach(event.sender.id, profile, token, canCreate), profile)
+    run(
+      event,
+      'attach',
+      () => sources().attach(event.sender.id, profile, token, canCreate),
+      profile
+    )
   );
   ipcMain.handle(ch('knowledge:detach'), (event, profile, id) =>
-    run(event, () => sources().detach(profile, id), profile)
+    run(event, 'detach', () => sources().detach(profile, id), profile)
   );
   ipcMain.handle(ch('knowledge:search'), (event, profile, id, query) =>
-    run(event, () => sources().search(profile, id, query))
+    run(event, 'search', () => sources().search(profile, id, query))
   );
   ipcMain.handle(ch('knowledge:read'), (event, profile, id, relative) =>
-    run(event, () => sources().read(profile, id, relative))
+    run(event, 'read', () => sources().read(profile, id, relative))
   );
   ipcMain.handle(ch('knowledge:create'), (event, profile, id, title, text) =>
-    run(event, () => sources().create(profile, id, title, text), profile)
+    run(event, 'create', () => sources().create(profile, id, title, text), profile)
   );
 
   // Serialize both kinds of folder changes in one registry so they cannot overlap.

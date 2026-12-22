@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron';
 import { INVOKE_CHANNELS } from '../../shared/ipc-channels';
+import { connectorMutationsReady } from './connector-startup';
 import { pluginRegistryService } from './service';
 import {
   serializeMarketplacePluginForRenderer,
@@ -92,6 +93,8 @@ export function registerPluginRegistryIpc(): void {
     async (event, payload: unknown) => {
       if (!mainWindowAuthorized(event)) return mainWindowAccessError();
       try {
+        if (!(await connectorMutationsReady())) return pluginOperationError();
+        if (!mainWindowAuthorized(event)) return mainWindowAccessError();
         const { id, enabled } = readTogglePayload(payload, 'pluginId');
         return await pluginRegistryService.setEnabled(id, enabled);
       } catch {
@@ -105,6 +108,8 @@ export function registerPluginRegistryIpc(): void {
     async (event, request: AddLocalPluginRequest) => {
       if (!mainWindowAuthorized(event)) return mainWindowAccessError();
       try {
+        if (!(await connectorMutationsReady())) return pluginOperationError();
+        if (!mainWindowAuthorized(event)) return mainWindowAccessError();
         return await pluginRegistryService.addLocal(request);
       } catch {
         return pluginOperationError();
@@ -139,6 +144,8 @@ export function registerPluginRegistryIpc(): void {
     async (event, request: InstallLocalPluginPackageRequest) => {
       if (!mainWindowAuthorized(event)) return mainWindowAccessError();
       try {
+        if (!(await connectorMutationsReady())) return pluginOperationError();
+        if (!mainWindowAuthorized(event)) return mainWindowAccessError();
         return await pluginRegistryService.installLocalPackage(request);
       } catch {
         return pluginOperationError();
@@ -149,6 +156,8 @@ export function registerPluginRegistryIpc(): void {
   ipcMain.handle('plugins:remove' satisfies InvokeChannelName, async (event, pluginId: string) => {
     if (!mainWindowAuthorized(event)) return mainWindowAccessError();
     try {
+      if (!(await connectorMutationsReady())) return pluginOperationError();
+      if (!mainWindowAuthorized(event)) return mainWindowAccessError();
       return await pluginRegistryService.remove(assertValidPluginId(pluginId));
     } catch {
       return pluginOperationError();
@@ -240,6 +249,8 @@ export function registerPluginRegistryIpc(): void {
     async (event, pluginId: string) => {
       if (!mainWindowAuthorized(event)) return mainWindowAccessError();
       try {
+        if (!(await connectorMutationsReady())) return pluginOperationError();
+        if (!mainWindowAuthorized(event)) return mainWindowAccessError();
         return await pluginRegistryService.installFromMarketplace(assertValidPluginId(pluginId));
       } catch {
         return pluginOperationError();
@@ -252,6 +263,8 @@ export function registerPluginRegistryIpc(): void {
     async (event, pluginId: string) => {
       if (!mainWindowAuthorized(event)) return mainWindowAccessError();
       try {
+        if (!(await connectorMutationsReady())) return pluginOperationError();
+        if (!mainWindowAuthorized(event)) return mainWindowAccessError();
         return await pluginRegistryService.updateFromMarketplace(assertValidPluginId(pluginId));
       } catch {
         return pluginOperationError();

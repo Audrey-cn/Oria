@@ -178,22 +178,22 @@ _用[实际小窗组件](src/companion/CompanionMicroPanel.tsx)和预设数据�
 
 ## 下载
 
-**[Oria Beta 1.0](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.13) · 公测版 · 构建号 1.0.0-beta.13**
+**[Oria Beta 1.0](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.14) · 公测版 · 构建号 1.0.0-beta.14**
 
 按电脑系统选择一个文件。装过旧版请先备份重要项目和配置，完全退出 Oria 后再安装。新版可能替换旧版并读取原有数据。
 
 | 平台               | 下载                                                                                                                                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS · Apple 芯片 | [DMG](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/Oria-1.0.0-beta.13-arm64.dmg) 或 [ZIP](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/Oria-1.0.0-beta.13-arm64.zip) |
-| macOS · Intel 芯片 | [DMG](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/Oria-1.0.0-beta.13-x64.dmg) 或 [ZIP](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/Oria-1.0.0-beta.13-x64.zip)     |
-| Windows · x64      | [安装程序](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/Oria-Setup-1.0.0-beta.13.exe)                                                                                                      |
-| Linux · x64        | [AppImage](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/Oria-1.0.0-beta.13.AppImage)                                                                                                       |
+| macOS · Apple 芯片 | [DMG](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/Oria-1.0.0-beta.14-arm64.dmg) 或 [ZIP](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/Oria-1.0.0-beta.14-arm64.zip) |
+| macOS · Intel 芯片 | [DMG](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/Oria-1.0.0-beta.14-x64.dmg) 或 [ZIP](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/Oria-1.0.0-beta.14-x64.zip)     |
+| Windows · x64      | [安装程序](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/Oria-Setup-1.0.0-beta.14.exe)                                                                                                      |
+| Linux · x64        | [AppImage](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/Oria-1.0.0-beta.14.AppImage)                                                                                                       |
 
-**Windows 用户** · 升级前请完整备份用户数据目录和工作区。降回 Beta.12 时须另存新版数据，再还原升级前的备份。[查看回退说明](runtime/rpe-wheels/UPDATES.md)
+**Windows 用户** · 升级前请退出 Oria 并停止网关，完整备份用户数据目录和工作区。退回 Beta.13 或 Beta.12 时，须另存新版数据，再还原升级前的备份。没有备份请保留 Beta.14。[查看回退说明](runtime/rpe-wheels/UPDATES.md)
 
 Linux 请用普通账号先运行 `unshare -Ur true`。如命令失败，请暂缓运行此 AppImage，该环境下上游启动器可能关闭 Chromium 沙箱。
 
-安装前核对 [SHA-256 校验值](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.13/SHA256SUMS.txt)。Mac 版使用临时签名，未经 Apple 公证。Windows 安装程序未签名。请保持系统安全防护开启。
+安装前核对 [SHA-256 校验值](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/SHA256SUMS.txt)。Mac 版使用临时签名，未经 Apple 公证。Windows 安装程序未签名。请保持系统安全防护开启。
 
 **以后怎么更新？** 打开「设置 → 关于与诊断」即可检查。启动后如有新版本，Oria 会提醒你。在支持的 Windows 和 Linux 安装中，点击「下载更新」可查看进度。先保存工作，确认后再重启安装。Mac 或不支持应用内安装的环境会提供[官方下载入口](https://github.com/Audrey-cn/Oria/releases)。[更新记录](CHANGELOG.md)
 

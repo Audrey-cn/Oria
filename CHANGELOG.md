@@ -1,4 +1,6 @@
-# Oria Beta 1.0 (1.0.0-beta.14) · 发行候选 / Unreleased
+# Oria Beta 1.0 (1.0.0-beta.14)
+
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.14) · 1.0.0-beta.14
 
 > [!WARNING]
 > **Windows 回退限制**
@@ -9,21 +11,37 @@
 
 ### 组件升级与回退
 
-- 内置 RPE 仍为 2.4.2。2.5.0 已在上游发布，Oria 的稳定组件需要另行验证和签发。检查更新不会替你安装，固定版本后不会切换。
+- 从预览版升级组件时，Oria 会在副本上迁移当前账本，保留预览期间的任务记录。
+- 内置 RPE 和稳定渠道继续使用 2.4.2，预览渠道保留 2.5.0rc1。上游 2.5.0 已发布，本次桌面更新不会安装它。检查更新不会替你安装，固定版本后不会切换。
 - 新版将更新清单单独保存，避免检查更新后回到 Beta.13 时出现清单冲突。升级到独立账本前会核对任务、提案、确认、运行编号和取消状态。发现记录不一致时保持原版本。
 - 升级前退出应用并停止网关，完整备份用户数据和工作区。若已选装 2.5.0，降级桌面前请在新版中完成或取消待处理工作，解除版本固定，使用组件回退切回原有 RC1 或恢复内置 2.4.2，重启核对后再降级。Beta.13 无法直接将 2.5.0 回退到 RC1。
-- 回退只重新打开对应版本的账本。新版新增的记录单独保留，已生成的文件仍在，请勿重复执行。无法核对时请保留新版并恢复升级前的完整备份。Windows 跨版退回 Beta.12 仍需按下方说明离线恢复。
+- 回退只重新打开对应版本的账本。新版新增的记录单独保留，已生成的文件仍在，请勿重复执行。无法核对时请保留新版并恢复升级前的完整备份。Windows 跨版退回 Beta.12 仍需[离线恢复](https://github.com/Audrey-cn/Oria/blob/v1.0.0-beta.14/runtime/rpe-wheels/UPDATES.md)。
 
 ### Component upgrades and rollback
 
-- Oria still bundles RPE 2.4.2. The upstream 2.5.0 release requires separate verification and signing for Oria's verified channel. Checks never install an update. Pinning prevents switches.
+- When upgrading from a preview component, Oria migrates a copy of the active ledger to keep your preview task history.
+- The bundled and stable versions of RPE remain at 2.4.2. The optional preview remains at 2.5.0rc1. This desktop update does not install the upstream 2.5.0 release. Checks never install an update. Pinning prevents switches.
 - The new update catalog stays separate from Beta.13. Before activating a migrated copy, Oria checks task, proposal, confirmation and run IDs and cancellation flags. A mismatch leaves the original selection in place.
 - Quit Oria, stop the gateway and back up all user data and workspaces before upgrading. If you have installed 2.5.0, finish or cancel pending work, unpin and return to your previous RC1 or restore bundled 2.4.2 **in the newer desktop** before downgrading. Restart and verify the selection. Beta.13 cannot roll 2.5.0 back to RC1 directly.
-- Rollback reopens the matching ledger. Later records remain separate and delivered files remain on disk. Check them before repeating work. If unsure, keep the newer profile intact and restore a complete pre-upgrade backup. Windows rollback to Beta.12 still requires the offline recovery procedure below.
+- Rollback reopens the matching ledger. Later records remain separate and delivered files remain on disk. Check them before repeating work. If unsure, keep the newer profile intact and restore a complete pre-upgrade backup. Windows rollback to Beta.12 still requires [offline recovery](https://github.com/Audrey-cn/Oria/blob/v1.0.0-beta.14/runtime/rpe-wheels/UPDATES.md).
+
+[组件和回退指南 · Component and rollback guide](https://github.com/Audrey-cn/Oria/blob/v1.0.0-beta.14/runtime/rpe-wheels/UPDATES.md) · [完整变更 · Full changelog](https://github.com/Audrey-cn/Oria/compare/v1.0.0-beta.13...v1.0.0-beta.14)
+
+## 安装 · Installation
+
+安装前请备份重要数据并退出 Oria，核对 [SHA-256](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/SHA256SUMS.txt)。Mac 请按处理器选择 Apple 芯片（arm64）或 Intel（x64）版本。macOS 使用临时签名且未经公证，Windows 安装包未签名。请保持系统安全防护开启。
+
+Back up important data and quit Oria before installing. Verify the [checksums](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.14/SHA256SUMS.txt). Choose the native Mac package for Apple silicon (arm64) or Intel (x64). The macOS builds are ad hoc signed and not notarized. The Windows installer is unsigned. Keep system protections enabled.
+
+Linux 用户请先用普通账号执行 `unshare -Ur true`。如果失败，请暂缓运行 AppImage，以免启动器关闭 Chromium 沙箱。
+
+On Linux, run `unshare -Ur true` as a regular user first. If it fails, do not run the AppImage. The launcher may disable the Chromium sandbox in that environment.
+
+---
 
 # Oria Beta 1.0 (1.0.0-beta.13)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.13) · 1.0.0-beta.13
+[上一个公测版 · Previous beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.13) · 1.0.0-beta.13
 
 > [!WARNING]
 > **Windows 回退限制**

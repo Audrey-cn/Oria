@@ -20,7 +20,7 @@
   "scripts": {
     "env:init": "powershell -ExecutionPolicy Bypass -File ./env-init.ps1",
     "dev": "node tools/run-with-linux-fcitx-env.mjs cross-env ELECTRON_ENTRY=out/main/index.mjs electron-vite dev",
-    "build": "npm run verify:ponytail && electron-vite build && node tools/verify-renderer-assets.mjs",
+    "build": "npm run verify:ponytail && electron-vite build && node tools/verify-engine-binding.mjs && node tools/verify-renderer-assets.mjs",
     "verify:desktop-logins": "node tools/verify-desktop-logins.mjs",
     "build:release": "npm run verify:desktop-logins && npm run build && npm run verify:desktop-logins -- --built",
     "rebuild:native": "electron-rebuild -f -w better-sqlite3,node-pty",

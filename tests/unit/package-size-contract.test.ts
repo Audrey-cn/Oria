@@ -245,7 +245,7 @@ describe('packaged application size contract', () => {
     const packageJson = await readPackageConfiguration();
 
     expect(packageJson.scripts.build).toBe(
-      'npm run verify:ponytail && electron-vite build && node tools/verify-renderer-assets.mjs'
+      'npm run verify:ponytail && electron-vite build && node tools/verify-engine-binding.mjs && node tools/verify-renderer-assets.mjs'
     );
     const verifier = await readFile(
       join(process.cwd(), 'tools', 'verify-renderer-assets.mjs'),

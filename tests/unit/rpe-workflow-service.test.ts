@@ -1122,10 +1122,17 @@ const scopeRequests = [
   '[RPE] preview input.json',
 ];
 
-it.each(scopeRequests)(
-  'does not construct an MCP configuration without scoped support: %s',
-  async (text) => {
-    const runHostCommand = vi.fn().mockResolvedValue({ ...capabilities, version: '2.4.2' });
+it.each(
+  scopeRequests.flatMap((text) => [
+    { text, host: { version: '2.4.2' } },
+    { text, host: { version: '2.5.0', scoped_json_v1: false } },
+    { text, host: { version: '2.5.0', scoped_json_v1: 'true' } },
+    { text, host: { version: '2.5.0', scoped_json_v1: true } },
+  ])
+)(
+  'requires explicit scope support and isolates the following ordinary turn: $text $host',
+  async ({ text, host }) => {
+    const runHostCommand = vi.fn().mockResolvedValue({ ...capabilities, ...host });
     const buildMcpConfig = vi.fn(
       async ({ dbPath, owner, sessionId, workspaceRoot }: RpeMcpServerOptions) => ({
         command: 'python3',
@@ -1160,17 +1167,31 @@ it.each(scopeRequests)(
     });
     const workspace = realpathSync(tmpdir());
     try {
-      await expect(
-        service.getMcpServerConfig(1, 's', workspace, { profile: 'default', text })
-      ).resolves.toBeNull();
-      expect(buildMcpConfig).not.toHaveBeenCalled();
+      const scoped = await service.getMcpServerConfig(1, 's', workspace, {
+        profile: 'default',
+        text,
+      });
+      const supported = 'scoped_json_v1' in host && host.scoped_json_v1 === true;
+      if (supported) {
+        const args = scoped?.args ?? [];
+        expect(args.filter((item) => item === '--proposal-scope')).toHaveLength(1);
+        const scope = args[args.indexOf('--proposal-scope') + 1];
+        if (text.startsWith('preview')) expect(scope).toMatch(/^read-[a-f0-9]{64}$/);
+        else if (text.startsWith('format')) expect(scope).toMatch(/^copy-[a-f0-9]{64}$/);
+        else if (text.startsWith('[RPE] pretty')) expect(scope).toMatch(/^[a-f0-9]{64}$/);
+        else expect(scope).toBe('preview');
+        expect(args.slice(-2)).toEqual(['--workspace', workspace]);
+      } else {
+        expect(scoped).toBeNull();
+        expect(buildMcpConfig).not.toHaveBeenCalled();
+      }
       const ordinary = await service.getMcpServerConfig(1, 's', workspace, {
         profile: 'default',
         text: 'hello',
       });
       expect(ordinary?.args).toBeDefined();
       expect(ordinary?.args).not.toContain('--proposal-scope');
-      expect(buildMcpConfig).toHaveBeenCalledTimes(1);
+      expect(buildMcpConfig).toHaveBeenCalledTimes(supported ? 2 : 1);
     } finally {
       service.dispose();
     }

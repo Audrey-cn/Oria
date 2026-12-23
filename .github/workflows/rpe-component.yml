@@ -8,6 +8,8 @@ on:
       - 'tools/rpe-component-release.mjs'
       - 'tools/rpe-preflight/**'
       - 'tests/unit/rpe-component-*.test.ts'
+      - 'tests/unit/rpe-workflow-service.test.ts'
+      - 'electron/shared/rpe-natural-intent.ts'
       - 'runtime/rpe-wheels/**'
   schedule:
     - cron: '27 3 * * *'

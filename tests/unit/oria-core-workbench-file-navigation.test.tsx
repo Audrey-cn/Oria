@@ -7,7 +7,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadMessageList } from '../../src/modules/chat-shell';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderOriaCoreConversationSurface } from '../../src/modules/oria-shell/components/renderOriaCoreConversationSurface';
 import { FilePreview } from '../../src/modules/oria-shell/components/FilePreview';
 import { OriaCoreDesktopWorkspace } from '../../src/modules/oria-shell/components/OriaCoreDesktopWorkspace';
@@ -106,6 +107,11 @@ afterEach(() => {
 });
 
 describe('Workbench file jumps', () => {
+  // Match desktop warmup so loading the lazy module does not consume the UI assertion deadline.
+  beforeAll(async () => {
+    await loadMessageList();
+  });
+
   it('opens the file in Quick Look when the right panel cannot fit and restores focus on close', async () => {
     const { navigateWorkspace, setIsRightPanelOpen } = conversation('[Report](notes.md)', true);
     const link = await screen.findByRole('button', { name: 'Report', exact: true });

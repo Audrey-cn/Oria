@@ -52,7 +52,7 @@ function newerLedger(name, pythonPath) {
   return { service, workspace, dbPath, filesAre };
 }
 
-function callMcp(config, cwd, expectedTool, args) {
+function callMcp(config, cwd, expectedTool, args, outsideScope) {
   assert.ok(config?.args.includes('--proposal-scope'));
   const msg = (method, params, id) => ({ jsonrpc: '2.0', method, params, ...(id ? { id } : {}) });
   const responses = [
@@ -67,7 +67,8 @@ function callMcp(config, cwd, expectedTool, args) {
     ),
     msg('notifications/initialized', {}),
     msg('tools/list', {}, 2),
-    msg('tools/call', { name: expectedTool, arguments: args }, 3),
+    msg('tools/call', { name: expectedTool, arguments: outsideScope }, 3),
+    msg('tools/call', { name: expectedTool, arguments: args }, 4),
   ];
   const child = spawnSync(config.command, config.args, {
     cwd,
@@ -87,7 +88,10 @@ function callMcp(config, cwd, expectedTool, args) {
     rows.find((row) => row.id === 2)?.result?.tools?.map(({ name }) => name),
     [expectedTool]
   );
-  const result = rows.find((row) => row.id === 3)?.result;
+  const rejected = rows.find((row) => row.id === 3)?.result;
+  assert.equal(rejected?.isError, true);
+  assert.equal(rejected.structuredContent.status, 'outside_scope');
+  const result = rows.find((row) => row.id === 4)?.result;
   assert.ok(result && result.isError === false, 'MCP call failed');
   return result.structuredContent;
 }
@@ -108,9 +112,15 @@ try {
       return existsSync(file) ? readFileSync(file) : null;
     });
   const beforeRead = ledgerBytes();
-  const preview = callMcp(readConfig, current.workspace, 'rpe_preview_json', {
-    input_path: 'order.json',
-  });
+  const preview = callMcp(
+    readConfig,
+    current.workspace,
+    'rpe_preview_json',
+    {
+      input_path: 'order.json',
+    },
+    { input_path: 'other.json' }
+  );
   assert.deepEqual(JSON.parse(preview.untrusted_json), JSON.parse(sourceBytes));
   current.filesAre();
   assert.deepEqual(
@@ -128,11 +138,15 @@ try {
   async function propose(sessionId, output) {
     const text = 'format order.json as ' + output;
     const writeConfig = await config(current, sessionId, text);
-    const raw = callMcp(writeConfig, current.workspace, 'rpe_start_task', {
+    const proposal = {
       task: text,
       input_path: 'order.json',
       output_path: output,
       style: 'pretty',
+    };
+    const raw = callMcp(writeConfig, current.workspace, 'rpe_start_task', proposal, {
+      ...proposal,
+      output_path: 'unrequested.json',
     });
     assert.equal(raw.status, 'awaiting_confirmation');
     assert.ok(raw.operation_id);

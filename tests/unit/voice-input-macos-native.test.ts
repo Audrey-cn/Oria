@@ -19,7 +19,7 @@ import {
   startVoiceRecognition,
 } from '../../electron/modules/voice-input/service';
 
-const launchServices = vi.hoisted(() => ({ executable: '', pidDelay: 0, noPid: false }));
+const launchServices = vi.hoisted(() => ({ executable: '', pidGate: '', noPid: false }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   const patched = {
@@ -67,7 +67,7 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'new-cc-voice-test-'));
   platform('darwin');
   launchServices.executable = '';
-  launchServices.pidDelay = 0;
+  launchServices.pidGate = '';
   launchServices.noPid = false;
   vi.stubEnv('NEW_CC_MACOS_SPEECH_HELPER', '');
   vi.stubEnv('TMPDIR', directory);
@@ -441,8 +441,14 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
       fs.closeSync(stderr);
       const publishPid = () => fs.writeFileSync(childArgs[childArgs.indexOf('--pid-file') + 1], String(child.pid));
       if (!${launchServices.noPid}) {
-        if (${launchServices.pidDelay}) setTimeout(publishPid, ${launchServices.pidDelay});
-        else publishPid();
+        const gate = ${JSON.stringify(launchServices.pidGate)};
+        if (gate) {
+          const wait = setInterval(() => {
+            if (!fs.existsSync(gate)) return;
+            clearInterval(wait);
+            publishPid();
+          }, 10);
+        } else publishPid();
       }
       child.once('exit', () => process.exit(0));
     `
@@ -621,7 +627,8 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
   );
 
   it('queues cancellation until the helper publishes its PID', async () => {
-    launchServices.pidDelay = 900;
+    // Publish only after abort, even on a slow test machine.
+    launchServices.pidGate = join(directory, 'publish-pid');
     const stopped = join(directory, 'received-term');
     compiledFixture(`
       process.on('SIGTERM', () => {
@@ -640,6 +647,7 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
       });
       expect(existsSync(launchFiles().pid)).toBe(false);
       cancel.abort();
+      writeFileSync(launchServices.pidGate, 'release');
       await expect(result).resolves.toEqual({ ok: false, error: 'Voice recognition cancelled.' });
       expectSessionCleaned();
       expect(() => process.kill(Number(readFileSync(stopped, 'utf8')), 0)).toThrow(
@@ -647,6 +655,7 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
       );
     } finally {
       cancel.abort();
+      writeFileSync(launchServices.pidGate, 'release');
       await result;
     }
   });

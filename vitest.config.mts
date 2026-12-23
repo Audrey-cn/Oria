@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
@@ -85,6 +86,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'src'),
+      // Resolve the published package before matching the local @electron alias.
+      '@electron/asar': createRequire(import.meta.url).resolve('@electron/asar'),
       '@electron': path.resolve(import.meta.dirname, 'electron'),
       '@oria/agent-core': path.resolve(import.meta.dirname, 'packages/agent-core/src'),
     },

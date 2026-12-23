@@ -7,6 +7,7 @@ import {
   runPythonVerification,
   withOriaCoreVerificationIsolation,
 } from './oria-core-verification-isolation.mjs';
+import { checkAsar } from './verify-engine-binding.mjs';
 import { verifyRpeRuntime } from './rpe-runtime.mjs';
 import { sealPackagedOriaCoreSource } from './packaged-oria-core-source.mjs';
 import {
@@ -221,6 +222,7 @@ export default async function afterPack(context) {
   if (!manifestContents.equals(await readFile('runtime/engine-manifest.json'))) {
     throw new Error('Packaged Oria engine manifest does not match the verified source manifest');
   }
+  checkAsar(resources, manifestContents);
   const manifest = JSON.parse(manifestContents.toString('utf8'));
   const target = `${context.electronPlatformName}-${electronBuilderArchitectures.get(context.arch)?.name}`;
   const pythonVersion = resolvePythonArtifact(manifest.python, target).version;

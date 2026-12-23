@@ -4,7 +4,7 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { launchPackagedRenderer, stopIsolatedStandardGateway } from './electron-launch';
 
 // Only called by the opt-in installer rehearsal on a disposable runner.
-// Only the initial install can seed data. Windows restores a verified offline snapshot.
+// Only the initial install can seed data. Windows rollback uses the verified offline profile.
 export async function verifyInstalledUpgrade(
   executable: string,
   profile: string,
@@ -24,6 +24,11 @@ export async function verifyInstalledUpgrade(
     }
     await completeOriaCoreFirstRun(page, { waitReady: true });
     await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible({ timeout: 60000 });
+    const component = await page.evaluate(() =>
+      window.electronAPI.rpeWorkflow!.component!({ type: 'state' })
+    );
+    expect(component.current).toMatchObject({ version: '2.4.2', track: 'bundled' });
+    expect(component.problem).not.toBe('review-required');
     const state = await page.evaluate(async (seed) => {
       const core = window.electronAPI.oriaCore;
       const name = 'Upgrade rehearsal';

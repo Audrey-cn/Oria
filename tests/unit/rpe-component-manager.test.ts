@@ -223,6 +223,54 @@ describe('RPE component identity and update transaction', () => {
     expect(download).toHaveBeenCalledTimes(2);
     expect(prepare).not.toHaveBeenCalled();
   });
+  it('retains the old desktop feed and enforces the new sequence across restarts', async () => {
+    await state();
+    const path = join(root, 'components', 'settings.json');
+    const legacy = signed([], 2);
+    const prefs = () => JSON.parse(readFileSync(path, 'utf8'));
+    writeFileSync(path, JSON.stringify({ ...prefs(), catalog: legacy }));
+    manager = new RpeComponentManager(opts);
+    index = signed([candidate], 1);
+    expect((await check()).problem).toBe('untrusted');
+    index = signed([candidate], 3);
+    expect((await check()).available).toHaveLength(1);
+    expect(prefs().catalog).toEqual(legacy);
+    await manager.dispatch({ type: 'pin', value: true });
+    manager = new RpeComponentManager(opts);
+    expect(await state()).toMatchObject({ pinned: true, available: [{ version: '2.4.3' }] });
+    expect((await install()).problem).toBe('pinned');
+    index = legacy;
+    expect((await check()).problem).toBe('untrusted');
+    expect(prefs().catalog).toEqual(legacy);
+    expect(activate).not.toHaveBeenCalled();
+  });
+  it('keeps an offline import out of legacy settings and rejects stale imports', async () => {
+    await state();
+    const file = join(root, 'upgrade.oria-rpe');
+    chooseFile.mockResolvedValue(file);
+    writeFileSync(file, JSON.stringify({ ...portable(), catalog: signed([candidate], 4) }));
+    expect((await manager.dispatch({ type: 'import' })).current.version).toBe('2.4.3');
+    const prefs = JSON.parse(readFileSync(join(root, 'components', 'settings.json'), 'utf8'));
+    expect(prefs.catalog).toBeNull();
+    await manager.dispatch({ type: 'restore' });
+    manager = new RpeComponentManager(opts);
+    writeFileSync(file, JSON.stringify(portable()));
+    expect((await manager.dispatch({ type: 'import' })).problem).toBe('untrusted');
+    expect((await state()).current).toEqual(BUNDLED);
+  });
+  it('blocks catalog replay on cache damage without changing a verified active runtime', async () => {
+    await check();
+    await install();
+    writeFileSync(join(root, 'components', 'catalog-v3.json'), '{}');
+    manager = new RpeComponentManager(opts);
+    expect(await state()).toMatchObject({
+      current: { version: '2.4.3' },
+      available: [],
+      problem: 'untrusted',
+    });
+    expect((await check()).problem).toBe('untrusted');
+    expect((await manager.dispatch({ type: 'restore' })).current).toEqual(BUNDLED);
+  });
   it('rejects a changed catalog, replays and a changed wheel before execution', async () => {
     index = signed([candidate], 2);
     await check();

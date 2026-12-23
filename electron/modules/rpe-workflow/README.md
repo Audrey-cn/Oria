@@ -313,3 +313,24 @@ already dispatched operation or a cross-process exactly-once guarantee.
 Recognized questions can fill an editable preview draft. A separate send is
 required. Incomplete copy requests ask for a new name without guessing one.
 Other prose outside the supported grammar can still follow ordinary chat.
+
+### Desktop downgrade and component verification
+
+Beta.14 keeps the 2.4.2 base. The signed v3 offer list lives in
+`components/catalog-v3.json`. The old settings catalog remains readable by
+Beta.13. Both signatures and sequence floors matter. A corrupt v3 cache
+blocks new offers but leaves recovery of a separately verified pair available.
+Do not reset a sequence to make an older client accept an update.
+
+Before a desktop downgrade switch back in the new desktop, restart and
+verify the selection. In particular Beta.13 cannot traverse the RC1 parent
+of an installed 2.5.0 ledger. Back up the full offline profile and workspace
+and preserve later records separately. Never overlay databases or replay approvals.
+
+For an unsigned release rehearsal run the installer workflow on a branch with
+`verify_upgrade` enabled. The default baseline is Beta.13. Select
+`legacy_baseline` only for the Beta.12 skip upgrade. The default rehearsal checks
+real installer launches, unchanged bundled receipts and separate RC1 → 2.5.0
+chains with a disposable catalog and pinned public wheel. It produces no channel
+signature. Run component compatibility with explicit version 2.5.0 on the final
+commit and review all three reports before a separate signing decision.

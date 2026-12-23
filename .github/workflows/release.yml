@@ -4,7 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       verify_upgrade:
-        description: 'Rehearse installed upgrades and rollback from Beta.12 (no publication)'
+        description: 'Rehearse installed upgrades and rollback from Beta.13 (no publication)'
+        type: boolean
+        default: false
+      verify_rosetta:
+        description: 'Also exercise Intel binaries under translation on Apple silicon during the Beta.13 rehearsal'
+        type: boolean
+        default: false
+      direct_windows_downgrade:
+        description: 'Diagnostic only. Try the unsupported Windows downgrade without restoring the offline backup'
+        type: boolean
+        default: false
+      legacy_baseline:
+        description: 'Exercise the older Beta.12 skip upgrade instead'
         type: boolean
         default: false
   push:
@@ -14,10 +26,19 @@ on:
 permissions:
   contents: read
 
+env:
+  ORIA_LEGACY_BASELINE: ${{ inputs.legacy_baseline }}
+
 jobs:
   release-mac:
-    name: macOS (arm64 + x64 .dmg and .zip)
-    runs-on: macos-latest
+    name: macOS (${{ matrix.host }})
+    # Build the release pair together. Only non-publishing rehearsals add
+    # a native Intel runner so both ZIPs get the same desktop assertions.
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(inputs.verify_upgrade && !inputs.legacy_baseline && '["macos-latest","macos-26-intel"]' || '["macos-latest"]') }}
+    runs-on: ${{ matrix.host }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +66,10 @@ jobs:
           if command -v rustup >/dev/null 2>&1; then
             rustup target add x86_64-apple-darwin
           fi
-      - run: npm run oria-core:python:prepare:arm64
+      - name: Verify the macOS host architecture
+        run: node -e "require('node:assert/strict').equal(process.arch, '${{ matrix.host == 'macos-26-intel' && 'x64' || 'arm64' }}')"
+      - if: runner.arch == 'ARM64'
+        run: npm run oria-core:python:prepare:arm64
       - run: npm run oria-core:python:prepare:x64
       - name: Build desktop and verify optional account sign-in
         env:
@@ -54,9 +78,13 @@ jobs:
           ORIA_MICROSOFT_DESKTOP_CLIENT_ID: ${{ vars.ORIA_MICROSOFT_DESKTOP_CLIENT_ID }}
           ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
         run: npm run build:release
-      - run: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
+      - if: runner.arch == 'ARM64'
+        run: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
+      - if: runner.arch == 'X64'
+        run: npx electron-builder --mac dmg zip --x64 --publish never
       - run: npm run verify:package-runtime
-      - run: node tools/verify-package-runtime.mjs --executable release/mac/Oria.app/Contents/MacOS/Oria --resources release/mac/Oria.app/Contents/Resources
+      - if: runner.arch == 'ARM64'
+        run: node tools/verify-package-runtime.mjs --executable release/mac/Oria.app/Contents/MacOS/Oria --resources release/mac/Oria.app/Contents/Resources
       - run: node tools/verify-release-assets.mjs mac
       - name: Check managed connectors on macOS
         if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
@@ -64,6 +92,9 @@ jobs:
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
         if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
         run: node tools/rehearse-desktop-upgrade.mjs
+      - name: Rehearse the Intel desktop under Rosetta on Apple silicon
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade && inputs.verify_rosetta && !inputs.legacy_baseline && runner.arch == 'ARM64'
+        run: node tools/rehearse-desktop-upgrade.mjs --intel
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:
@@ -102,7 +133,7 @@ jobs:
       - run: node tools/verify-release-assets.mjs windows
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
         if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
-        run: node tools/rehearse-desktop-upgrade.mjs
+        run: node tools/rehearse-desktop-upgrade.mjs ${{ inputs.direct_windows_downgrade && '--direct-downgrade' || '' }}
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:

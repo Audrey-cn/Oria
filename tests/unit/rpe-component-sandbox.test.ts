@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   checkProbeDelivery,
+  checkCopiedReceipts,
   prepareRpeComponent,
   verifyProbeDelivery,
   snapshotRpeDatabase,
@@ -190,6 +191,38 @@ for line in (wheels / 'requirements.txt').read_text().splitlines():
     );
     basePython = join(fixture, binary);
   }, 35_000);
+
+  it('refuses missing or substituted receipts before switching to a valid database', async () => {
+    const source = join(root, 'before.sqlite');
+    const copy = join(root, 'after.sqlite');
+    python(
+      `
+import sqlite3,sys
+for n, path in enumerate(sys.argv[1:]):
+    db = sqlite3.connect(path)
+    with db:
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('PRAGMA user_version='+str(n))
+        db.execute('CREATE TABLE rpe_operations(operation_id,proposal_id,confirmation_id,run_id,cancelled)')
+        db.execute("INSERT INTO rpe_operations VALUES ('a','b','c','d',0)")
+    db.close()
+`,
+      [source, copy]
+    );
+    await checkCopiedReceipts(basePython, source, copy, 0);
+    for (const suffix of ['-wal', '-shm']) expect(existsSync(source + suffix)).toBe(false);
+    await expect(checkCopiedReceipts(basePython, source, copy, 1)).rejects.toThrow();
+    for (const sql of [
+      "UPDATE rpe_operations SET confirmation_id='other'",
+      'DELETE FROM rpe_operations',
+    ]) {
+      python(
+        'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute(sys.argv[2]); db.commit()',
+        [copy, sql]
+      );
+      await expect(checkCopiedReceipts(basePython, source, copy, 0)).rejects.toThrow();
+    }
+  });
 
   it('exercises real MCP and Host delivery from the new prefix, and removes probe data', async () => {
     const directory = join(root, '新 环境');

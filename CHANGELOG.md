@@ -1,3 +1,26 @@
+# Oria Beta 1.0 (1.0.0-beta.14) · 发行候选 / Unreleased
+
+> [!WARNING]
+> **Windows 回退限制**
+> 升级前请完全退出 Oria 并停止网关，备份完整的 Beta.13 用户数据目录和工作区。用 Beta.13 直接打开新版配置可能导致网关返回 `RECOVERY_REQUIRED`。回退时先关闭应用和网关，另存升级后的完整目录，再把升级前的备份还原到原路径。不要混合两份目录。升级后的新增记录只保留在新版目录中。没有升级前备份时请保留 Beta.14。
+>
+> **Windows rollback limitation**
+> Quit Oria and stop its gateway before upgrading. Back up your entire Beta.13 profile and workspace. Reusing upgraded data in Beta.13 can prevent the gateway from starting with `RECOVERY_REQUIRED`. To roll back, stop Oria and the gateway, set aside the entire upgraded profile and restore the original backup to its original path. Keep the directories separate. Later records remain in the newer profile. Stay on Beta.14 if you have no pre-upgrade backup.
+
+### 组件升级与回退
+
+- 内置 RPE 仍为 2.4.2。2.5.0 已在上游发布，Oria 的稳定组件需要另行验证和签发。检查更新不会替你安装，固定版本后不会切换。
+- 新版将更新清单单独保存，避免检查更新后回到 Beta.13 时出现清单冲突。升级到独立账本前会核对任务、提案、确认、运行编号和取消状态。发现记录不一致时保持原版本。
+- 升级前退出应用并停止网关，完整备份用户数据和工作区。若已选装 2.5.0，降级桌面前请在新版中完成或取消待处理工作，解除版本固定，使用组件回退切回原有 RC1 或恢复内置 2.4.2，重启核对后再降级。Beta.13 无法直接将 2.5.0 回退到 RC1。
+- 回退只重新打开对应版本的账本。新版新增的记录单独保留，已生成的文件仍在，请勿重复执行。无法核对时请保留新版并恢复升级前的完整备份。Windows 跨版退回 Beta.12 仍需按下方说明离线恢复。
+
+### Component upgrades and rollback
+
+- Oria still bundles RPE 2.4.2. The upstream 2.5.0 release requires separate verification and signing for Oria's verified channel. Checks never install an update. Pinning prevents switches.
+- The new update catalog stays separate from Beta.13. Before activating a migrated copy, Oria checks task, proposal, confirmation and run IDs and cancellation flags. A mismatch leaves the original selection in place.
+- Quit Oria, stop the gateway and back up all user data and workspaces before upgrading. If you have installed 2.5.0, finish or cancel pending work, unpin and return to your previous RC1 or restore bundled 2.4.2 **in the newer desktop** before downgrading. Restart and verify the selection. Beta.13 cannot roll 2.5.0 back to RC1 directly.
+- Rollback reopens the matching ledger. Later records remain separate and delivered files remain on disk. Check them before repeating work. If unsure, keep the newer profile intact and restore a complete pre-upgrade backup. Windows rollback to Beta.12 still requires the offline recovery procedure below.
+
 # Oria Beta 1.0 (1.0.0-beta.13)
 
 [最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.13) · 1.0.0-beta.13

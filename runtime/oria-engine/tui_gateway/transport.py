@@ -35,7 +35,7 @@ GATEWAY_WIRE_VERSION = 1
 def gateway_wire_offer(*, websocket: bool) -> dict:
     """Application protocol above JSON-RPC. Only the WS reader handles gateway.ping inline."""
     return {"min_version": GATEWAY_WIRE_VERSION, "max_version": GATEWAY_WIRE_VERSION,
-            "features": ["gateway.ping"] if websocket else []}
+            "features": ["gateway.ping", "oria.rpe.deterministic_recovery"] if websocket else ["oria.rpe.deterministic_recovery"]}
 
 
 # When true, StdioTransport skips ``stream.flush`` after writing: on a half-closed pipe (TUI Node parent quit

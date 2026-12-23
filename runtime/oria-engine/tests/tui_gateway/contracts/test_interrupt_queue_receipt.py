@@ -28,10 +28,12 @@ class InterruptReceiptTest(unittest.IsolatedAsyncioTestCase):
         })
         self.authority = SimpleNamespace(
             epoch=1, profile_id=self.ref.profile_id,
+            _pending_rows=Mock(return_value=[{'status': 'queued', 'request_id': 'follow-up'}]),
+            _publish_pending=Mock(),
             authorize=Mock(), check_approval_generation=Mock(),
             interrupt=AsyncMock(return_value=self.handle),
             db=SimpleNamespace(pause_turn_queue_for_stop=self.pause),
-            sessions={'task': SimpleNamespace(mutation_lock=asyncio.Lock(), event_stream=self.stream)},
+            sessions={'task': SimpleNamespace(mutation_lock=asyncio.Lock(), event_stream=self.stream, held_requests=set())},
         )
         self.connection = SimpleNamespace(authority=self.authority, actor=object(), native_owner=True)
 
@@ -43,6 +45,8 @@ class InterruptReceiptTest(unittest.IsolatedAsyncioTestCase):
         receipt = await self.interrupt(pause_desktop_queue=True)
         self.authority.check_approval_generation.assert_called_once_with('task', 3)
         self.pause.assert_called_once_with('task', epoch=1)
+        self.assertEqual(self.authority.sessions['task'].held_requests, {'follow-up'})
+        self.authority._publish_pending.assert_called_once_with(self.ref)
         self.stream.publish.assert_called_once_with('task', receipt['queue'], event_type='session.queue.updated')
         self.assertEqual(receipt['queue']['profile'], 'review')
         self.assertEqual(receipt['queue']['revision'], 4)

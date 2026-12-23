@@ -4,6 +4,13 @@ import {
   naturalIntent,
   isAttachedDocumentRead,
 } from '../../shared/rpe-natural-intent';
+import { isDeepStrictEqual } from 'node:util';
+import { RPE_SCOPED_JSON_RECOVERY_OFFERED } from '../../shared/rpe-workflow';
+import { redactVaultOutput } from './vault-output';
+import { createScopedJsonRecovery } from './scoped-json-recovery';
+import { callScopedRpeJsonPlan, hasExactRpePlanScope } from '../rpe-workflow/scoped-json-recovery';
+import type { RpeMcpServerConfig } from '../rpe-workflow/mcp-connector';
+import { recoveryPlan, type TrustedRpeJsonPlan } from '../rpe-workflow/proposal-scope';
 import { randomUUID } from 'node:crypto';
 import { readOriaEnv } from '../../shared/oria-env';
 import { pathsReferToSameLocation } from '../../shared/path-identity';
@@ -425,10 +432,36 @@ export function createOriaCoreRuntimeService(
     }
   };
 
+  const recoverySelection = new Map<number, { sessionId: string }>();
+  const recovery = createScopedJsonRecovery<{
+    plan: TrustedRpeJsonPlan;
+    config: RpeMcpServerConfig;
+    workspace: string;
+    profile: string;
+    originalPrompt: string;
+    assertCurrent: () => void;
+  }>((ownerId, offer) => {
+    // Only signal availability. Never broadcast prompt text, the ticket or file data.
+    emit(ownerId, {
+      type: RPE_SCOPED_JSON_RECOVERY_OFFERED,
+      session_id: offer.sessionId,
+      payload: {},
+    });
+  });
+  const selectRecovery = (ownerId: number, sessionId: string) => {
+    recovery.clearOwner(ownerId, sessionId);
+    const token = { sessionId };
+    recoverySelection.set(ownerId, token);
+    return token;
+  };
+  const canDisplayPreview = (source: string, text: string) =>
+    !vault || isDeepStrictEqual(redactVaultOutput({ source, text }, vault), { source, text });
   // Revoke both directory and binary-preview grants before the gateway drops
   // the live bindings. A later resume can only restore verified metadata.
   supervisor.onStatus((status) => {
     if (status.state === 'ready') return;
+    recovery.reset();
+    recoverySelection.clear();
     for (const key of owners.keys()) clearSessionToolWrittenPaths(key);
     sessionPreviewRoots.clear();
   });
@@ -547,7 +580,12 @@ export function createOriaCoreRuntimeService(
       if (request.respond({ ok: true, ...surface, ...(stdio ? { oria_rpe_stdio: stdio } : {}) }))
         recordTurn(admission);
     },
-    onMessageComplete(sessionId, payload) {
+    onMessageStart(sessionId, generation) {
+      recovery.start(sessionId, generation);
+    },
+    onMessageComplete(sessionId, payload, generation) {
+      recovery.complete(sessionId, payload, generation);
+
       const admission = payload.admission_id;
       if (typeof admission !== 'string') return;
       promptOutbox.completed(
@@ -740,7 +778,7 @@ export function createOriaCoreRuntimeService(
         }
       }
     };
-    return { surface, stdio, recordTurn };
+    return { surface, stdio, recordTurn, rpeServer };
   };
 
   // Old-session UX-4: hydrate tool-written allowlist from main-process Oria Core
@@ -776,6 +814,7 @@ export function createOriaCoreRuntimeService(
     liveSessionTargets.delete(sessionId);
     modelSessionFences.delete(sessionId);
     modelConfirmations.delete(sessionId);
+    recovery.clear(sessionId);
     activeTurns.delete(sessionId);
     endDreamTurn(liveId);
     executionGenerations.delete(sessionId);
@@ -1031,7 +1070,11 @@ export function createOriaCoreRuntimeService(
     ...createOriaCoreGroupService({ supervisor }),
     ...sessionMutationMethods,
     ...durableSessionMethods,
-    activateSession,
+    activateSession(ownerId, sessionId, options) {
+      if (recoverySelection.get(ownerId)?.sessionId !== sessionId)
+        selectRecovery(ownerId, sessionId);
+      return activateSession(ownerId, sessionId, options);
+    },
     getOwnedSessionCwd(ownerId, sessionId) {
       // git-panel 等边界可能持 stored session id；先归一到运行时 key
       // （create/branch/resume 均以传入 id 入表，stored→public 只做同代宽化）。
@@ -1173,8 +1216,86 @@ export function createOriaCoreRuntimeService(
       session.assertCurrent();
       return result;
     },
+    async getScopedJsonRecovery(ownerId, sessionId) {
+      return hasOwner(sessionId, ownerId) && !activeTurns.has(sessionId)
+        ? recovery.offer(ownerId, sessionId)
+        : null;
+    },
+    async continueScopedJsonRecovery(ownerId, input) {
+      if (!hasOwner(input.sessionId, ownerId)) return { kind: 'unavailable' };
+      const ticket = recovery.consume(ownerId, input);
+      if (!ticket || !getRpeWorkflow) return { kind: 'unavailable' };
+      const original = ticket.context;
+      const release = retainRpeRuntime();
+      let dispatched = false;
+      const assertCurrent = () => {
+        original.assertCurrent();
+        if (
+          !ticket.isCurrent() ||
+          activeTurns.has(input.sessionId) ||
+          !supervisor.getStatus().wire?.scopedRpeDeterministicRecovery
+        )
+          throw new Error('Scoped JSON recovery is no longer current.');
+      };
+      try {
+        const rpe = getRpeWorkflow();
+        const revalidate = async () => {
+          assertCurrent();
+          const fresh = await rpe.getMcpServerConfig(ownerId, input.sessionId, original.workspace, {
+            profile: original.profile,
+            text: original.originalPrompt,
+          });
+          assertCurrent();
+          if (!fresh || !isDeepStrictEqual(fresh, original.config))
+            throw new Error('Scoped JSON context changed.');
+        };
+        const result = await callScopedRpeJsonPlan(
+          original.config,
+          original.plan,
+          revalidate,
+          () => {
+            assertCurrent();
+            dispatched = true;
+          }
+        );
+        assertCurrent();
+        if (result?.kind === 'preview' && original.plan.kind === 'read') {
+          return canDisplayPreview(original.plan.parameters.input_path, result.text)
+            ? result
+            : { kind: 'unconfirmed' };
+        }
+        if (result?.kind === 'proposal') {
+          const view = await rpe.adoptMcpTask(ownerId, {
+            operationId: result.operationId,
+            sessionId: input.sessionId,
+            workspace: original.workspace,
+            profile: original.profile,
+          });
+          assertCurrent();
+          if (view?.status === 'awaiting_confirmation') return { kind: 'pending-review' };
+        }
+      } catch {
+        // Do not retry: after a transport failure a proposal may already exist.
+      } finally {
+        ticket.finish();
+        release();
+      }
+      return { kind: dispatched ? 'unconfirmed' : 'unavailable' };
+    },
+    async discardScopedJsonRecovery(ownerId, input) {
+      if (!hasOwner(input.sessionId, ownerId)) return false;
+
+      // Scope exit can precede evidence (so there may be no opaque offer yet).
+      if (!input.recoveryId && recoverySelection.get(ownerId)?.sessionId === input.sessionId)
+        recoverySelection.delete(ownerId);
+      return recovery.discard(ownerId, input);
+    },
     async submitPrompt(ownerId, input) {
       requireOwner(ownerId, input.sessionId);
+      recovery.clear(input.sessionId);
+      const selection = selectRecovery(ownerId, input.sessionId);
+      let tracked: ReturnType<typeof recovery.begin> | undefined;
+      let acknowledged = false;
       const endSubmission = beginDreamSensitiveTurn();
       const endRuntimeUse = retainRpeRuntime();
       try {
@@ -1203,7 +1324,11 @@ export function createOriaCoreRuntimeService(
           }
           text = skill.message;
         }
-        const { surface, stdio, recordTurn } = await prepareDesktopContext(ownerId, input, session);
+        const { surface, stdio, recordTurn, rpeServer } = await prepareDesktopContext(
+          ownerId,
+          input,
+          session
+        );
         const response = object(
           await withOriaCorePromptAttachments(
             input.attachmentIds ?? [],
@@ -1228,10 +1353,54 @@ export function createOriaCoreRuntimeService(
                     ...surface,
                   };
                   if (!stdio) return supervisor.request('prompt.submit', params);
+                  const plan = ownerId > 0 && stdio.recovery && recoveryPlan(input.text);
+                  if (
+                    plan &&
+                    session.workspace &&
+                    input.submissionId &&
+                    !input.attachmentIds?.length &&
+                    text === input.text &&
+                    rpeServer &&
+                    supervisor.getStatus().wire?.scopedRpeDeterministicRecovery
+                  ) {
+                    if (
+                      recoverySelection.get(ownerId) !== selection ||
+                      !hasExactRpePlanScope(rpeServer, plan) ||
+                      !isDeepStrictEqual(plan.parameters, stdio.recovery)
+                    )
+                      throw new Error('Scoped JSON request changed.');
+                    tracked = recovery.begin({
+                      sessionId: input.sessionId,
+                      submissionId: input.submissionId,
+                      ownerId,
+                      originalPrompt: text,
+                      plan:
+                        plan.kind === 'read'
+                          ? { kind: 'read', source: plan.parameters.input_path }
+                          : {
+                              kind: 'copy',
+                              source: plan.parameters.input_path,
+                              target: plan.parameters.output_path,
+                              style: plan.parameters.style,
+                            },
+                      context: {
+                        plan,
+                        config: structuredClone(rpeServer),
+                        workspace: session.workspace,
+                        profile: session.target?.profile ?? 'default',
+                        originalPrompt: text,
+                        assertCurrent: () => {
+                          session.assertCurrent();
+                          if (recoverySelection.get(ownerId) !== selection)
+                            throw new Error('Conversation changed.');
+                        },
+                      },
+                    });
+                  }
                   try {
                     return await supervisor.request('prompt.submit', {
                       ...params,
-                      oria_rpe_stdio: stdio,
+                      oria_rpe_stdio: tracked ? { ...stdio, deterministic_recovery: true } : stdio,
                     });
                   } catch (error) {
                     const fields =
@@ -1267,6 +1436,8 @@ export function createOriaCoreRuntimeService(
             if (typeof admission !== 'string' || !admission)
               throw new Error('ORIA_CORE_ADMISSION_UNKNOWN');
             if (outcome !== 'completed') throw new Error('ORIA_CORE_ADMISSION_ENDED');
+            tracked?.acknowledge(admission);
+            acknowledged = true;
             return { accepted: true, admissionId: admission, receipt: { status, outcome } };
           }
           if (
@@ -1285,6 +1456,10 @@ export function createOriaCoreRuntimeService(
           !settledMemoryTurns.has(JSON.stringify([input.sessionId, admission]))
         )
           activeTurns.add(input.sessionId);
+        if (response.accepted !== false && typeof admission === 'string' && admission) {
+          tracked?.acknowledge(admission);
+          acknowledged = true;
+        }
         recordTurn(admission);
         return {
           accepted: true,
@@ -1296,6 +1471,7 @@ export function createOriaCoreRuntimeService(
           ...('receipt' in response ? { receipt: response.receipt } : {}),
         };
       } finally {
+        if (!acknowledged) tracked?.abandon();
         endRuntimeUse();
         endSubmission();
       }
@@ -1315,6 +1491,7 @@ export function createOriaCoreRuntimeService(
       liveSessionProfileParams,
     }),
     async interrupt(ownerId, sessionId) {
+      if (hasOwner(sessionId, ownerId)) recovery.clear(sessionId);
       requireOwner(ownerId, sessionId);
       const target = ownedDurableSessionTarget(ownerId, sessionId);
       const liveId = liveSessionId(sessionId);
@@ -1361,6 +1538,7 @@ export function createOriaCoreRuntimeService(
       } satisfies OriaCoreTurnControlReceipt;
     },
     async steer(ownerId, input) {
+      if (hasOwner(input.sessionId, ownerId)) recovery.clear(input.sessionId);
       requireOwner(ownerId, input.sessionId);
       if (ownerId > 0 && isScopedRpeTurn(input.text))
         throw new Error('Send a scoped JSON request as a separate turn.');
@@ -1515,6 +1693,7 @@ export function createOriaCoreRuntimeService(
       });
     },
     async closeSession(ownerId, sessionId) {
+      if (hasOwner(sessionId, ownerId)) recovery.clear(sessionId);
       requireOwner(ownerId, sessionId);
       flushPendingEvents(sessionId);
       const liveId = liveSessionId(sessionId);
@@ -1579,6 +1758,8 @@ export function createOriaCoreRuntimeService(
       sessionCwds,
     }),
     async releaseOwner(ownerId) {
+      recovery.clearOwner(ownerId);
+      recoverySelection.delete(ownerId);
       flushPendingEvents();
       ownerGenerations.set(ownerId, ownerGeneration(ownerId) + 1);
       queueWindowIds.delete(ownerId);

@@ -25658,6 +25658,30 @@
             ],
             "default": null
           },
+          "oria_rpe_no_dispatch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Oria Rpe No Dispatch"
+          },
+          "oria_rpe_submission_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Oria Rpe Submission Id"
+          },
           "reasoning": {
             "anyOf": [
               {

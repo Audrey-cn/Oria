@@ -297,6 +297,8 @@ class MessageCompletePayload(Payload):
     text: str | JsonValue = ""
     usage: Usage | None = None
     status: TurnStatus | None = None
+    oria_rpe_no_dispatch: bool | None = None
+    oria_rpe_submission_id: str | None = None
     reasoning: str | None = None
     warning: str | None = None
     response_previewed: bool | None = None

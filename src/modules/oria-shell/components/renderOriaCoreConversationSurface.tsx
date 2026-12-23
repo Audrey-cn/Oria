@@ -75,6 +75,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { composerErrorSettingsSection } from '../../../shared/lib/oria-core/composer-errors';
 import { ComposerErrorRecovery } from './ComposerErrorRecovery';
 import { ComposerIdentityControls } from './ComposerIdentityControls';
+import { ScopedJsonRecoveryCard } from './ScopedJsonRecoveryCard';
 import { ComposerDragContext } from './ComposerDragContext';
 import { HandoffContextCard } from './HandoffContextCard';
 import { ModelSelector, type OriaCoreModelCapabilitySelection } from './ModelSelector';
@@ -902,6 +903,22 @@ function OriaCoreConversationSurface({
             onChange={updateComposerText}
             profile={activeNewConversationDraft?.profile ?? composerProfile}
           />
+          {!activeNewConversationDraft &&
+            activeSession &&
+            activeSession.id === projection.activeSessionId &&
+            chat.ownedSessionId === activeSession.id &&
+            projection.status.state === 'ready' && (
+              <ScopedJsonRecoveryCard
+                key={JSON.stringify([
+                  activeSession.id,
+                  activeSession.workspaceRoot,
+                  activeSession.oriaCoreProfile,
+                  composerProfile,
+                ])}
+                sessionId={activeSession.id}
+                language={settings.language === 'zh' ? 'zh' : 'en'}
+              />
+            )}
           <ComposerDragContext
             key={
               activeNewConversationDraft?.draftId ?? projection.activeSessionId ?? 'oria-core-draft'

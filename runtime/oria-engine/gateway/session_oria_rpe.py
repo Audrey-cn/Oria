@@ -27,7 +27,7 @@ def validate_rpe_stdio(spec):
                 and all(unicodedata.category(char) != 'Cc' for char in value))
 
     fields = {'command', 'args', 'env'}
-    if not isinstance(spec, dict) or not fields <= set(spec) <= fields | {'rules', 'suggestions', 'clarify', 'recovery'}:
+    if not isinstance(spec, dict) or not fields <= set(spec) <= fields | {'rules', 'suggestions', 'clarify', 'recovery', 'deterministic_recovery'}:
         raise RuntimeStoreError('invalid_params', field='oria_rpe_stdio')
     command, args, env = (spec[key] for key in ('command', 'args', 'env'))
     rules = spec.get('rules', [])
@@ -59,6 +59,9 @@ def validate_rpe_stdio(spec):
                 or not all(clean(value, 1024) for value in spec['recovery'].values())
                 or not verified_plan(args[-9], spec['recovery'])):
             raise RuntimeStoreError('invalid_params', field='oria_rpe_stdio')
+    if ('deterministic_recovery' in spec
+            and (spec['deterministic_recovery'] is not True or 'recovery' not in spec)):
+        raise RuntimeStoreError('invalid_params', field='oria_rpe_stdio')
     return spec
 
 
@@ -229,7 +232,7 @@ def rpe_turn_toolset(spec, policy):
     config.update({'cwd': policy.cwd, 'tools': {'include': include, 'resources': False, 'prompts': False},
                    'connect_timeout': 5, 'tool_timeout': 30, 'lazy': False})
     plan = verified_plan(proposal_scope, spec.get('recovery')) if mode else None
-    with session_tool_scope(scope), scoped_json_turn(plan):
+    with session_tool_scope(scope), scoped_json_turn(plan, review=spec.get('deterministic_recovery') is True):
         try:
             try:
                 registered = register_mcp_servers({SERVER: config})

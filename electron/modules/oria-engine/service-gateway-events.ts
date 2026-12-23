@@ -66,6 +66,7 @@ export function registerOriaCoreGatewayEvents({
   invalidateProfileHandoff,
   recoverReplayGap = () => {},
   onToolComplete,
+  onMessageStart,
   onMessageComplete,
   onQueueContext,
 }: {
@@ -94,7 +95,12 @@ export function registerOriaCoreGatewayEvents({
   invalidateProfileHandoff: () => void;
   recoverReplayGap?: (sessionId: string) => void;
   onQueueContext?: (request: OriaCoreServerRequest) => Promise<void>;
-  onMessageComplete?: (sessionId: string, payload: Record<string, unknown>) => void;
+  onMessageStart?: (sessionId: string, generation?: number) => void;
+  onMessageComplete?: (
+    sessionId: string,
+    payload: Record<string, unknown>,
+    generation?: number
+  ) => void;
   onToolComplete?: (
     ownerId: number,
     sessionId: string,
@@ -496,7 +502,7 @@ export function registerOriaCoreGatewayEvents({
     )
       return;
     if (event.type === 'message.complete')
-      onMessageComplete?.(publicSessionId, object(event.payload));
+      onMessageComplete?.(publicSessionId, object(event.payload), event.execution_generation);
     const toolWorkspace =
       event.type === 'tool.complete' ? sessionCwds.get(publicSessionId) : undefined;
     if (toolWorkspace && path.isAbsolute(toolWorkspace)) {
@@ -559,6 +565,7 @@ export function registerOriaCoreGatewayEvents({
       }
     }
     if (event.type === 'message.start') {
+      onMessageStart?.(publicSessionId, event.execution_generation);
       activeTurns.add(publicSessionId);
       if (event.execution_generation !== undefined) {
         executionGenerations.set(publicSessionId, event.execution_generation);

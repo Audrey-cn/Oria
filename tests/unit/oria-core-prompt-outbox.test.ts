@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OriaCoreJsonRpcError } from '../../electron/modules/oria-engine/json-rpc-client';
+import { buildRpeMcpServerConfig } from '../../electron/modules/rpe-workflow/mcp-connector';
+import { recoveryPlan } from '../../electron/modules/rpe-workflow/proposal-scope';
 import { createPromptOutbox } from '../../electron/modules/oria-engine/prompt-outbox';
 import { createOriaCoreRuntimeService } from '../../electron/modules/oria-engine/service';
 import type { OriaCoreSupervisorPort } from '../../electron/modules/oria-engine/service-types';
@@ -463,6 +465,97 @@ it.each([true, false])(
         execution_generation: 7,
       });
       expect(request.mock.calls.filter(([method]) => method === 'prompt.submit')).toHaveLength(1);
+    } finally {
+      await service.shutdown();
+    }
+  }
+);
+
+it.each([true, false])(
+  'binds live Core evidence to the original owner and ACK (early=%s)',
+  async (early) => {
+    const { port, request, directory } = await fixture();
+    const workspace = path.dirname(directory);
+    port.getStatus().wire!.scopedRpeDeterministicRecovery = true;
+    let event: Parameters<OriaCoreSupervisorPort['onGatewayEvent']>[0] = noop;
+    const text = 'preview input.json';
+    const submissionId = randomUUID();
+    const settle = () => {
+      const scope = { session_id: 'durable', execution_generation: 4 };
+      event({ ...scope, type: 'message.start', payload: {} });
+      event({
+        ...scope,
+        type: 'message.complete',
+        payload: {
+          status: 'complete',
+          outcome: 'completed',
+          admission_id: receipt.admission_id,
+          oria_rpe_submission_id: submissionId,
+          oria_rpe_no_dispatch: true,
+        },
+      });
+    };
+    request.mockImplementation(async (method, params) => {
+      if (method === 'session.create')
+        return {
+          session_id: 'durable',
+          stored_session_id: 'durable',
+          workspace_kind: 'project',
+          project_id: 'project-test',
+          cwd: workspace,
+          info: { cwd: workspace },
+        };
+      if (method === 'prompt.submit' && early) settle();
+      return { ...receipt, input_id: params.input_id };
+    });
+    const config = await buildRpeMcpServerConfig({
+      pythonPath: 'python3',
+      workspaceRoot: workspace,
+      owner: 'test',
+      sessionId: 'durable',
+      dbPath: path.join(workspace, 'synthetic.sqlite'),
+    });
+    config.args.push('--proposal-scope', recoveryPlan(text)!.scope);
+    const getMcpServerConfig = vi.fn(async () => config);
+    const service = createOriaCoreRuntimeService(
+      {
+        ...port,
+        onGatewayEvent(listener) {
+          event = listener;
+          return noop;
+        },
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => ({ getMcpServerConfig, adoptMcpTask: vi.fn() })
+    );
+    try {
+      const { sessionId } = await service.createSession(1, {
+        workspaceKind: 'project',
+        projectId: 'project-test',
+        cwd: workspace,
+      });
+      await service.submitPrompt(1, { sessionId, text, submissionId });
+      expect(
+        request.mock.calls.find(([m]) => m === 'prompt.submit')?.[1].oria_rpe_stdio
+      ).toMatchObject({ deterministic_recovery: true });
+      if (!early) settle();
+      expect(await service.getScopedJsonRecovery(2, sessionId)).toBeNull();
+      const offer = await service.getScopedJsonRecovery(1, sessionId);
+      expect(offer).toMatchObject({
+        sessionId,
+        originalPrompt: text,
+        plan: { kind: 'read', source: 'input.json' },
+      });
+      const ref = { sessionId, recoveryId: offer!.recoveryId };
+      config.args.push('--changed');
+      expect(await service.continueScopedJsonRecovery(1, ref)).toEqual({ kind: 'unavailable' });
+      expect(await service.getScopedJsonRecovery(1, sessionId)).toBeNull();
+      expect(getMcpServerConfig).toHaveBeenCalledTimes(2);
     } finally {
       await service.shutdown();
     }

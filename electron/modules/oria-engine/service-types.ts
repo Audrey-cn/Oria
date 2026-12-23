@@ -1708,6 +1708,18 @@ export interface OriaCoreRuntimeService extends OriaCoreGroupApi {
       engineeringStrictMode?: true;
     }
   ): Promise<{ accepted: true }>;
+  getScopedJsonRecovery(
+    ownerId: number,
+    sessionId: string
+  ): Promise<import('../../shared/rpe-workflow').RpeScopedJsonRecoveryOffer | null>;
+  continueScopedJsonRecovery(
+    ownerId: number,
+    input: import('../../shared/rpe-workflow').RpeScopedJsonRecoveryRef
+  ): Promise<import('../../shared/rpe-workflow').RpeScopedJsonRecoveryResult>;
+  discardScopedJsonRecovery(
+    ownerId: number,
+    input: import('../../shared/rpe-workflow').RpeScopedJsonRecoveryDiscard
+  ): Promise<boolean>;
   getGoalStatus(ownerId: number, input: { sessionId: string }): Promise<OriaCoreGoalCommandReceipt>;
   setGoal(
     ownerId: number,

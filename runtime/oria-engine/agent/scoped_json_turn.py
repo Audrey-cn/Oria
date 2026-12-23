@@ -45,22 +45,79 @@ class Admission:
     arguments: str
     used: bool = False
     recovered: bool = False
+    review: bool = False
+    no_dispatch: bool = False
 
 
 @contextmanager
-def scoped_json_turn(plan):
-    token = _active.set(Admission(*plan) if plan else None)
+def scoped_json_turn(plan, *, review=False):
+    token = _active.set(Admission(*plan, review=review) if plan else None)
     try:
         yield
     finally:
         _active.reset(token)
 
 
-def guard_response(message, valid_names, finish_reason):
+def scoped_json_no_dispatch(messages, anchor, response) -> bool:
+    """A completed local rejection, not an inference from the model's text or a missing receipt."""
+    state = _active.get()
+    if state is None or not state.no_dispatch:
+        return False
+    # Agent-as-provider activity and unanchored history cannot certify a clean first attempt.
+    if (getattr(response, "oria_core_projected_messages", None)
+            or getattr(response, "oria_core_provider_tool_iterations", None)
+            or type(anchor) is not int or not 0 <= anchor < len(messages)
+            or messages[anchor].get("role") != "user"):
+        return False
+    return not any(row.get("role") == "tool" or row.get("tool_calls") for row in messages[anchor + 1:])
+
+
+def scoped_json_active():
+    state = _active.get()
+    return state is not None and state.review
+
+
+def _strict_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("repeated JSON property")
+    return result
+
+
+def _review_response(state, message, valid_names, finish_reason, current):
+    calls = message.tool_calls or []
+    state.no_dispatch = False
+    if state.used and not calls:
+        return False
+    first = not state.used
+    state.used = True
+    complete = (first and current and finish_reason in ("stop", "tool_calls")
+                and valid_names and state.name in valid_names)
+    if complete and len(calls) == 1:
+        call = getattr(calls[0], 'function', None)
+        raw = getattr(call, 'arguments', None)
+        try:
+            args = json.loads(raw, object_pairs_hook=_strict_object) if isinstance(raw, str) else raw
+        except (ValueError, RecursionError):
+            args = None
+        if (getattr(call, 'name', None) == state.name and not getattr(call, 'args_repaired', False)
+                and args == json.loads(state.arguments)):
+            call.arguments = state.arguments
+            return False
+    state.no_dispatch = bool(complete and len(calls) <= 1)
+    message.tool_calls = []
+    message.content = ('本轮未调用文件工具。请核对原请求和最新回执后再决定是否继续。'
+                       if state.no_dispatch else '已停止操作。请检查当前回执，不要重复提交。')
+    return True
+
+
+def guard_response(message, valid_names, finish_reason, *, current=True):
     """Discard an out-of-scope call before dispatch. Never retry a dispatched tool."""
     state = _active.get()
     if state is None:
         return
+    if state.review:
+        return _review_response(state, message, valid_names, finish_reason, current)
     calls = message.tool_calls or []
     if not calls:
         if not state.used and finish_reason == 'stop':

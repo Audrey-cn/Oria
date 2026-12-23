@@ -233,6 +233,13 @@ describe('RPE workflow IPC', () => {
     await handler(channels[6])(event, {
       operationId: 'operation-1',
       expectedGeneration: 2,
+      reviewBinding: {
+        sessionId: 'session-1',
+        reviewId: 'review',
+        proposalId: 'host-proposal',
+        digest: 'digest',
+        confirmationId: null,
+      },
       reason: 'stop',
     });
     await handler(channels[7])(event, { operationId: 'operation-1' });
@@ -254,6 +261,13 @@ describe('RPE workflow IPC', () => {
     expect(service.cancelTask).toHaveBeenCalledWith(37, {
       operationId: 'operation-1',
       expectedGeneration: 2,
+      reviewBinding: {
+        sessionId: 'session-1',
+        reviewId: 'review',
+        proposalId: 'host-proposal',
+        digest: 'digest',
+        confirmationId: null,
+      },
       reason: 'stop',
     });
     expect(service.reconcileTask).toHaveBeenCalledWith(37, { operationId: 'operation-1' });

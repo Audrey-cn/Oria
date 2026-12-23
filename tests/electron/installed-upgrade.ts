@@ -4,7 +4,7 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { launchPackagedRenderer, stopIsolatedStandardGateway } from './electron-launch';
 
 // Only called by the opt-in installer rehearsal on a disposable runner.
-// Only the initial install can seed data. Only Beta.12 on Windows needs offline restore.
+// Only the initial install can seed data. Windows rollback uses the verified offline profile.
 export async function verifyInstalledUpgrade(
   executable: string,
   profile: string,

@@ -1,5 +1,12 @@
 # Oria Beta 1.0 (1.0.0-beta.14) · 发行候选 / Unreleased
 
+> [!WARNING]
+> **Windows 回退限制**
+> 升级前请完全退出 Oria 并停止网关，备份完整的 Beta.13 用户数据目录和工作区。用 Beta.13 直接打开新版配置可能导致网关返回 `RECOVERY_REQUIRED`。回退时先关闭应用和网关，另存升级后的完整目录，再把升级前的备份还原到原路径。不要混合两份目录。升级后的新增记录只保留在新版目录中。没有升级前备份时请保留 Beta.14。
+>
+> **Windows rollback limitation**
+> Quit Oria and stop its gateway before upgrading. Back up your entire Beta.13 profile and workspace. Reusing upgraded data in Beta.13 can prevent the gateway from starting with `RECOVERY_REQUIRED`. To roll back, stop Oria and the gateway, set aside the entire upgraded profile and restore the original backup to its original path. Keep the directories separate. Later records remain in the newer profile. Stay on Beta.14 if you have no pre-upgrade backup.
+
 ### 组件升级与回退
 
 - 内置 RPE 仍为 2.4.2。2.5.0 已在上游发布，Oria 的稳定组件需要另行验证和签发。检查更新不会替你安装，固定版本后不会切换。

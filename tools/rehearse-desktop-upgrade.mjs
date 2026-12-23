@@ -22,7 +22,10 @@ assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 const legacy = process.env.ORIA_LEGACY_BASELINE === 'true';
 const previous = legacy ? '1.0.0-beta.12' : '1.0.0-beta.13';
-const offlineRestore = legacy && process.platform === 'win32';
+// Both older Windows desktops have returned RECOVERY_REQUIRED when asked to
+// open the newer profile. Exercise the supported offline restore explicitly.
+// A diagnostic run may still request a direct downgrade on this disposable host.
+const offlineRestore = process.platform === 'win32' && !process.argv.includes('--direct-downgrade');
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 assert.match(version, /^\d+\.\d+\.\d+-beta\.\d+$/);
 assert.notEqual(version, previous);
@@ -194,7 +197,7 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
     assert.equal(await snapshot(backup), original);
     renameSync(backup, profile);
     assert.equal(await snapshot(profile), original);
-    console.log('Verified offline restore of original Beta.12 profile');
+    console.log('Verified offline restore of original profile', previous);
   }
   const executable = mount(v === previous ? baseline : candidate);
   assert(existsSync(executable));
@@ -257,5 +260,6 @@ console.log(
   process.platform,
   arch,
   'runner',
-  process.arch
+  process.arch,
+  offlineRestore ? 'offline profile restore' : 'same profile'
 );

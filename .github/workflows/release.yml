@@ -7,6 +7,10 @@ on:
         description: 'Rehearse installed upgrades and rollback from Beta.13 (no publication)'
         type: boolean
         default: false
+      direct_windows_downgrade:
+        description: 'Diagnostic only. Try the unsupported Windows downgrade without restoring the offline backup'
+        type: boolean
+        default: false
       legacy_baseline:
         description: 'Exercise the older Beta.12 skip upgrade instead'
         type: boolean
@@ -112,7 +116,7 @@ jobs:
       - run: node tools/verify-release-assets.mjs windows
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
         if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
-        run: node tools/rehearse-desktop-upgrade.mjs
+        run: node tools/rehearse-desktop-upgrade.mjs ${{ inputs.direct_windows_downgrade && '--direct-downgrade' || '' }}
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
         with:

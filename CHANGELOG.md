@@ -1,14 +1,53 @@
-# Oria 1.0.0-beta.15 · 候选版本 / Unreleased
+# Oria Beta 1.0 (1.0.0-beta.15)
 
-- 内置 RPE 2.5.0。升级时复制当前账本，保留旧版记录。旧审批不能跨版本授权，独立组件渠道不变。
-- 在启用 RPE 后，发送前核对 JSON 文件和目标冲突。预填只更新草稿，撤回引导定位待审核提案，确认和执行仍分开。
-- **Windows 回退须有升级前完整离线备份**。退出应用和网关，分别保存新旧资料，按[回退说明](runtime/rpe-wheels/UPDATES.md)恢复。新版记录不会自动合并到旧版，已交付文件不会被撤销。
+[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.15) · 1.0.0-beta.15
 
-Bundled RPE 2.5.0 uses a separate ledger. JSON drafts check the source and destination before sending. Confirmation and execution remain separate. **Windows rollback requires a complete pre-upgrade offline backup.** Preserve the newer profile and follow the [rollback instructions](runtime/rpe-wheels/UPDATES.md). Outputs persist and histories stay separate.
+> [!WARNING]
+> **Windows 回退限制**
+> 升级前请完全退出 Oria 并停止网关，备份 Beta.14 的完整用户数据目录和工作区。旧版直接打开升级后的数据可能出现 `RECOVERY_REQUIRED`。回退时请退出应用并停止网关，另存升级后的完整目录，再把升级前的离线备份还原到原路径。不要混合两份目录。没有升级前的完整备份时，请保留 Beta.15。
+>
+> **Windows rollback limitation**
+> Quit Oria and stop the gateway before upgrading. Back up your entire Beta.14 profile and workspace. Opening an upgraded profile in the older app may trigger `RECOVERY_REQUIRED`. To roll back, stop Oria and its gateway, save the entire upgraded profile separately and restore the offline backup to its original location. Keep the directories separate. Stay on Beta.15 if you have no complete pre-upgrade backup.
+
+## 文件操作与审核
+
+- 内置 **RPE 2.5.0**。在连接器中启用 RPE 后，可在当前会话工作区预览 JSON，或将格式化、压缩后的副本另存为新文件。独立组件更新渠道保持不变。
+- 发送前核对源文件、重名目标和预览限制。明确引用上一轮的源文件时，Oria 会重新检查文件身份。预填只修改草稿。发送只读预览会将内容提供给当前模型。
+- 撤回请求会引导你找到当前会话的待审核提案。核对具体对象后再确认。若原请求未被派发，符合条件时可恢复为待审核提案。批准和执行仍然分开。
+
+## 数据库迁移与回退
+
+1. 先处理或取消旧任务。若固定了旧组件，请在原版中解除固定。退出应用、停止网关，备份完整用户数据和工作区。
+2. 首次启用新版时，Oria 核对 2.4.2 或 2.5.0rc1 当前选中的账本，在 `rpe-workflow/desktop-v1` 中复制并升级。旧账本、组件选择和关联索引保留。若工作流暂停，请回原版核对未完成的任务与版本设置。不要手动覆盖数据库。
+3. 旧审批不能授权新版执行。新旧账本各自保留后续记录。回退期间若旧账本变化，再次使用新版时需确认。记录不会自动合并或重放，回退也不会撤销已经写出的文件。Windows 请遵循上方离线恢复步骤。
+
+## File operations and review
+
+- **RPE 2.5.0** is bundled. Enable RPE in Connectors to preview JSON in the session workspace or save a formatted or minified copy under a new name. Independent component channels remain unchanged.
+- Oria checks the source, destination and preview limits before sending. An explicit reference to a previous source requires a fresh identity check. Filling a draft only edits the composer. Sending a read-only preview shares its contents with the current model.
+- Withdrawal guidance points to pending proposals in the current session. Select the exact item and confirm. Eligible requests that were never dispatched can return as proposals for review. Approval and execution remain separate.
+
+## Database migration and rollback
+
+1. Finish or cancel older tasks and unpin the older component in the previous app. Stop Oria and its gateway and back up the complete profile and workspace.
+2. On first use, Oria validates the selected 2.4.2 or 2.5.0rc1 ledger and upgrades a copy in `rpe-workflow/desktop-v1`. The previous ledger, component selection and links remain intact. If workflows pause, check outstanding tasks and version settings in the previous app. Never overwrite the database manually.
+3. Old approvals cannot authorize execution in the new version. Later records stay separate. If the previous ledger changes, Oria asks before resuming the newer one. Records are never merged or replayed automatically. Rollback leaves delivered files in place. On Windows use the offline restore procedure above.
+
+[组件和回退指南 · Component and rollback guide](https://github.com/Audrey-cn/Oria/blob/v1.0.0-beta.15/runtime/rpe-wheels/UPDATES.md) · [完整变更 · Full changelog](https://github.com/Audrey-cn/Oria/compare/v1.0.0-beta.14...v1.0.0-beta.15)
+
+## 安装 · Installation
+
+安装前请备份重要数据并退出 Oria，核对 [SHA-256](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.15/SHA256SUMS.txt)。Mac 请按处理器选择 Apple 芯片（arm64）或 Intel（x64）版本。macOS 使用临时签名且未经公证，Windows 安装包未签名。请保持系统安全防护开启。
+
+Back up important data and quit Oria before installing. Verify the [checksums](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.15/SHA256SUMS.txt). Choose the native Mac package for Apple silicon (arm64) or Intel (x64). The macOS builds are ad hoc signed and not notarized. The Windows installer is unsigned. Keep system protections enabled.
+
+Linux 用户请先用普通账号执行 `unshare -Ur true`。如果失败，请暂缓运行 AppImage，以免启动器关闭 Chromium 沙箱。
+
+On Linux, run `unshare -Ur true` as a regular user first. If it fails, do not run the AppImage. The launcher may disable the Chromium sandbox in that environment.
 
 # Oria Beta 1.0 (1.0.0-beta.14)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.14) · 1.0.0-beta.14
+[历史公测 · Previous beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.14) · 1.0.0-beta.14
 
 > [!WARNING]
 > **Windows 回退限制**

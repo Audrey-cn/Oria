@@ -1513,12 +1513,24 @@ export function createRpeWorkflowService(options: ServiceOptions) {
       const durable = durableLinks.get(operationId);
       const context = record(raw.host_context);
       const current = await currentReservation(ownerId, sessionId);
+      // A successful concurrent show replaces the cache entry, even if only
+      // updatedAt changed. Bind the job and all decision fields, not the object.
+      const latest = ownedLink(ownerId, operationId);
       if (
         disposed ||
         !enabledOwners.has(ownerId) ||
         owner(ownerId) !== hostOwner ||
-        ownedLink(ownerId, operationId) !== link ||
-        link.sessionId !== sessionId ||
+        !latest ||
+        latest.jobId !== link.jobId ||
+        latest.operationId !== operationId ||
+        latest.sessionId !== sessionId ||
+        latest.workspace !== link.workspace ||
+        latest.proposalId !== proposalId ||
+        latest.digest !== digest ||
+        latest.generation !== expectedGeneration ||
+        latest.confirmationId !== confirmationId ||
+        latest.runId !== null ||
+        latest.status !== state ||
         scope?.reservation !== current?.reservation ||
         (durable?.reviewSessionId &&
           (!current ||

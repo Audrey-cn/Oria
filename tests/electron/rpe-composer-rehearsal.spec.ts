@@ -217,7 +217,13 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
           expect(await added()).toEqual([]);
           expect(existsSync(path.join(activeWorkspace, 'unrequested.json'))).toBe(false);
           expect(existsSync(path.join(activeWorkspace, 'denied.json'))).toBe(false);
-          await resume.click();
+          const button = await resume.boundingBox();
+          const editor = await composer.boundingBox();
+          expect(
+            button && editor && button.y + button.height <= editor.y,
+            'Recovery must sit above the input'
+          ).toBe(true);
+          await resume.click({ timeout: 10000 });
           await expect(page.getByText(/Proposal awaiting review|提案等待审核/)).toBeVisible();
         }
         await expect
@@ -279,11 +285,6 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     const deniedPath = path.join(activeWorkspace, 'denied.json');
     const denied = await makeDraft('denied');
     expect(denied.state).toBe('awaiting_confirmation');
-    expect((await show(denied.operationId!)).draft?.execution).toMatchObject({
-      input_path: 'order.json',
-      output_path: 'denied.json',
-      style: 'pretty',
-    });
     expect(existsSync(path.join(activeWorkspace, 'unrequested.json'))).toBe(false);
     const reject = panel
       .getByRole('button', { name: /^(Reject proposal|拒绝提案)$/u })

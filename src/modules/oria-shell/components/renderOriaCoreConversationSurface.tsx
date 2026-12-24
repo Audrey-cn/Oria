@@ -903,22 +903,6 @@ function OriaCoreConversationSurface({
             onChange={updateComposerText}
             profile={activeNewConversationDraft?.profile ?? composerProfile}
           />
-          {!activeNewConversationDraft &&
-            activeSession &&
-            activeSession.id === projection.activeSessionId &&
-            chat.ownedSessionId === activeSession.id &&
-            projection.status.state === 'ready' && (
-              <ScopedJsonRecoveryCard
-                key={JSON.stringify([
-                  activeSession.id,
-                  activeSession.workspaceRoot,
-                  activeSession.oriaCoreProfile,
-                  composerProfile,
-                ])}
-                sessionId={activeSession.id}
-                language={settings.language === 'zh' ? 'zh' : 'en'}
-              />
-            )}
           <ComposerDragContext
             key={
               activeNewConversationDraft?.draftId ?? projection.activeSessionId ?? 'oria-core-draft'
@@ -928,6 +912,24 @@ function OriaCoreConversationSurface({
           >
             {({ serialize, clear }) => (
               <InputArea
+                composerNotice={
+                  !activeNewConversationDraft &&
+                  activeSession &&
+                  activeSession.id === projection.activeSessionId &&
+                  chat.ownedSessionId === activeSession.id &&
+                  projection.status.state === 'ready' && (
+                    <ScopedJsonRecoveryCard
+                      key={JSON.stringify([
+                        activeSession.id,
+                        activeSession.workspaceRoot,
+                        activeSession.oriaCoreProfile,
+                        composerProfile,
+                      ])}
+                      sessionId={activeSession.id}
+                      language={settings.language === 'zh' ? 'zh' : 'en'}
+                    />
+                  )
+                }
                 coolingAssetCount={coolingAssetCount}
                 prefetchedPaths={prefetchedPaths}
                 onOpenContextHygiene={onOpenContextHygiene}

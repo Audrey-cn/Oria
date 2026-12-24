@@ -112,7 +112,7 @@ export function ScopedJsonRecoveryCard({
   if (!offer && !result) return null;
   return (
     <section
-      className="mx-auto mb-2 max-h-56 w-full overflow-auto rounded-xl border p-3 text-sm"
+      className="pointer-events-auto mx-auto mb-2 max-h-[min(14rem,35vh)] w-full max-w-[var(--thread-content-max-width)] overflow-auto rounded-xl border border-border-subtle bg-bg-200 p-3 text-sm"
       aria-live="polite"
       aria-busy={busy}
     >

@@ -41,9 +41,22 @@ function newerLedger(name, pythonPath) {
   writeFileSync(source, sourceBytes, { flag: 'wx' });
   const dbPath = join(dir, 'host.sqlite3');
   const statePath = join(dir, 'host-state.json');
+  const host = createRpeHostCliRunner({ managedDbPath: dbPath, pythonPath });
+  let duringRead;
   const service = createRpeWorkflowService({
     reviewLedger: ledger.createProposalLedgerService({ rootPath: join(dir, 'reviews') }),
-    runner: createRpeHostCliRunner({ managedDbPath: dbPath, pythonPath }),
+    runner: {
+      ...host,
+      async runHostCommand(args) {
+        const result = await host.runHostCommand(args);
+        if (args[0] === 'show' && duringRead) {
+          const callback = duringRead;
+          duringRead = undefined;
+          await callback();
+        }
+        return result;
+      },
+    },
     bundledOriaCoreVersion: 'synthetic-repro',
     dbPath,
     statePath,
@@ -53,7 +66,15 @@ function newerLedger(name, pythonPath) {
     assert.deepEqual(readdirSync(workspace).sort(), ['order.json', ...names].sort());
     assert.deepEqual(readFileSync(source), sourceBytes);
   };
-  return { service, workspace, dbPath, filesAre };
+  return {
+    service,
+    workspace,
+    dbPath,
+    filesAre,
+    onNextRead(callback) {
+      duringRead = callback;
+    },
+  };
 }
 
 function callMcp(config, cwd, expectedTool, args, outsideScope) {
@@ -224,12 +245,22 @@ try {
     }),
     /Review changed/
   );
+  // The review UI may poll the same operation while the Host read is in flight.
+  let refreshed = false;
+  current.onNextRead(async () => {
+    const concurrent = await current.service.showTask(ownerId, {
+      operationId: declined.operationId,
+    });
+    assert.equal(concurrent.status, 'awaiting_confirmation');
+    refreshed = true;
+  });
   const cancellation = await current.service.cancelTask(ownerId, {
     operationId: declined.operationId,
     expectedGeneration: declined.generation,
     reviewBinding,
     reason: 'Declined by the synthetic reviewer',
   });
+  assert.equal(refreshed, true);
   assert.equal(cancellation.status, 'cancelled');
   const declinedReadback = await current.service.showTask(ownerId, {
     operationId: declined.operationId,

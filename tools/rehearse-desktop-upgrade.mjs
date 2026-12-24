@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 const legacy = process.env.ORIA_LEGACY_BASELINE === 'true';
-const previous = legacy ? '1.0.0-beta.12' : '1.0.0-beta.13';
+const previous = legacy ? '1.0.0-beta.12' : '1.0.0-beta.14';
 // Both older Windows desktops have returned RECOVERY_REQUIRED when asked to
 // open the newer profile. Exercise the supported offline restore explicitly.
 // A diagnostic run may still request a direct downgrade on this disposable host.
@@ -42,10 +42,10 @@ const checksums = legacy
       '.AppImage': '8e1b80b214946c807833dcfc57a7c84f07063aa0d889ff859b6fbd4cbd211d3b',
     }
   : {
-      '.exe': '5bf5ca9e0683f0afe1815bb977bf80058e8be09ef23834c83314beca1ff73caf',
-      '-arm64.zip': '94301db6b52be0dc6a160e8d86b6698178edfc6f6229b2f015b8e43eac0a8ed3',
-      '-x64.zip': '24bcc0114224221ac5fecdc004630bc09f34ef0a53caa806cfef0c0cfa4d263f',
-      '.AppImage': '2f4ab6a11ee35e5eb9d1c12f96ed16c86c680ff049d0e8113ae3cf7c48c430b9',
+      '.exe': '485eb00b07abe80a2a2f2a936edc3ec37321b0fd1b8b5d261c7d94b1def84f7b',
+      '-arm64.zip': 'd8a7c252630aa169b925dea9b0c5c86f24a1a3835809ba7392fc4e3d6820295b',
+      '-x64.zip': '35a35a5a207d8e42524c3dc733c2d701b3c1c53c294e2059ce65ff83075cf45b',
+      '.AppImage': '013bdd44e40b528583e1d55c002630b1494d9c86118cda06eaa0abdd94feb2d1',
     };
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oria-upgrade-')));
 const baseline = join(root, name(previous));
@@ -154,11 +154,14 @@ function launch(executable, profile, v, seed) {
         ORIA_INSTALLED_EXE: executable,
         ORIA_UPGRADE_PROFILE: profile,
         ORIA_UPGRADE_VERSION: v,
+        ORIA_UPGRADE_CANDIDATE: String(v === version),
         ORIA_UPGRADE_SEED: String(seed),
       },
     }
   );
 }
+const upgradedDb = join(profile, 'rpe-workflow', 'desktop-v1', 'host.sqlite');
+let newer;
 mkdirSync(profile);
 for (const [index, v] of [previous, version, previous, version].entries()) {
   console.log('Installation step', index + 1, v);
@@ -214,37 +217,30 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
   }
   assert.deepEqual(receipts(dbPath, 0, python), expected);
   console.log('Retained RPE 2.4.2 task, proposal, confirmation and run IDs verified');
+  if (index === 1 || index === 3) {
+    const before = receipts(upgradedDb, 1, python);
+    assert.deepEqual(before, index === 1 || offlineRestore ? expected : newer);
+    const next = join(root, 'Delivery-' + index);
+    mkdirSync(next);
+    await sandbox.verifyProbeDelivery(python, next, '2.5.0', upgradedDb, true);
+    newer = receipts(upgradedDb, 1, python);
+    assert.equal(newer.length, before.length + 2);
+    assert.deepEqual(
+      newer.filter((row) => before.some((b) => b[0] === row[0])),
+      before
+    );
+    assert.deepEqual(receipts(dbPath, 0, python), expected);
+    console.log('Isolated migration and new 2.5.0 deliveries verified', newer.length);
+  }
   if (!legacy && index === 3) {
     const clean = join(root, 'Fresh Candidate');
     mkdirSync(clean);
     launch(executable, clean, version, true);
     console.log('Fresh candidate boot verified');
-    const wheel = join(root, 'rpe_harness-2.5.0-py3-none-any.whl');
-    run('curl', [
-      '--fail',
-      '--silent',
-      '--show-error',
-      '--location',
-      '--retry',
-      '2',
-      '--output',
-      wheel,
-      'https://github.com/Audrey-cn/rpe-harness/releases/download/v2.5.0/rpe_harness-2.5.0-py3-none-any.whl',
-    ]);
-    assert.equal(
-      await digest(wheel),
-      '65d9a5de98afa5720be0e3476d7ca64d3228bde6ee58dec54873a2919c34eae9'
+    assert.deepEqual(
+      receipts(join(clean, 'rpe-workflow', 'desktop-v1', 'host.sqlite'), 1, python),
+      []
     );
-    run(process.execPath, ['tools/rpe-preflight/continuity.mjs'], {
-      timeout: 600000,
-      env: {
-        ...process.env,
-        ORIA_VERIFY_RPE_PYTHON: python,
-        ORIA_RPE_CANDIDATE: wheel,
-        ORIA_RPE_VERSION: '2.5.0',
-        RPE_REVISION: '7799b02d12711e5084f3ef8f7e2a879475b0533b',
-      },
-    });
   }
 }
 if (offlineRestore) {

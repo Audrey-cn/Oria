@@ -4,6 +4,14 @@ import type { RpeBuild, RpeChannel, RpeComponentState } from '../../shared/rpe-w
 import { COMPONENT_KEY } from './component-key';
 
 export const BUNDLED: RpeBuild = {
+  version: '2.5.0',
+  revision: '7799b02d12711e5084f3ef8f7e2a879475b0533b',
+  sha256: '65d9a5de98afa5720be0e3476d7ca64d3228bde6ee58dec54873a2919c34eae9',
+  track: 'bundled',
+  notes: '',
+};
+// Pinned origin for pre-upgrade selection validation and previous-desktop rehearsals.
+export const LEGACY_BUNDLE: RpeBuild = {
   version: '2.4.2',
   revision: '6c3683f08e698a6912b37dfc10c46f779bb9e788',
   sha256: '6a91f201303220759fdac9509c5cd600b0148a13466a482c4dec29a3e9f799cb',
@@ -93,16 +101,16 @@ export function newer(a: string, b: string) {
   return false;
 }
 
-export function offers(index: Catalog, active: RpeBuild, filter: RpeChannel) {
+export function offers(index: Catalog, active: RpeBuild, filter: RpeChannel, base = BUNDLED) {
   const ranks = { verified: 0, upstream: 1, preview: 2 };
   return index.entries
     .filter(
       (r) =>
-        r.base === BUNDLED.sha256 &&
+        r.base === base.sha256 &&
         r.sha256 !== active.sha256 &&
-        r.sha256 !== BUNDLED.sha256 &&
-        r.revision !== BUNDLED.revision &&
-        newer(r.version, BUNDLED.version) &&
+        r.sha256 !== base.sha256 &&
+        r.revision !== base.revision &&
+        newer(r.version, base.version) &&
         newer(r.version, active.version) &&
         ranks[r.track] <= ranks[filter]
     )

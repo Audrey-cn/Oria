@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -475,7 +475,8 @@ it.each([true, false])(
   'binds live Core evidence to the original owner and ACK (early=%s)',
   async (early) => {
     const { port, request, directory } = await fixture();
-    const workspace = path.dirname(directory);
+    const workspace = await realpath(path.dirname(directory));
+    await writeFile(path.join(workspace, 'input.json'), '{}', { flag: 'wx' });
     port.getStatus().wire!.scopedRpeDeterministicRecovery = true;
     let event: Parameters<OriaCoreSupervisorPort['onGatewayEvent']>[0] = noop;
     const text = 'preview input.json';

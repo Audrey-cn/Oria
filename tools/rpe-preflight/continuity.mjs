@@ -19,7 +19,7 @@ import manager from '../../dist/electron/modules/rpe-workflow/component-manager.
 import sandbox from '../../dist/electron/modules/rpe-workflow/component-sandbox.js';
 import { receipts } from './receipts.mjs';
 
-const { BUNDLED, CHANNEL_URL, RELEASE_URL, hash, releaseURL } = catalog;
+const { LEGACY_BUNDLE: BUNDLED, CHANNEL_URL, RELEASE_URL, hash, releaseURL } = catalog;
 const basePython = process.env.ORIA_VERIFY_RPE_PYTHON;
 assert(basePython);
 const baseline = catalog.readCatalog(
@@ -95,7 +95,7 @@ async function exercise(root, seeded) {
       return bytes;
     },
   };
-  let live = new manager.RpeComponentManager(options);
+  let live = new manager.RpeComponentManager({ ...options, legacyBase: true });
   async function run(type, fields = {}) {
     const state = await live.dispatch({ type, ...fields });
     assert.equal(state.problem, null, type + ' failed: ' + state.problem);
@@ -104,7 +104,7 @@ async function exercise(root, seeded) {
   async function restart(build, file) {
     python = basePython;
     ledger = dbPath;
-    live = new manager.RpeComponentManager(options);
+    live = new manager.RpeComponentManager({ ...options, legacyBase: true });
     assert.equal((await run('state')).current.version, build.version);
     assert.equal(ledger, file);
   }
@@ -128,6 +128,61 @@ async function exercise(root, seeded) {
   assert.equal(prior.length, original.length + 2);
   await restart(rc, previous);
   if (seeded && process.env.ORIA_RPE_NEXT_PYTHON) {
+    // Open the actual RC1 selection with the new offline desktop. The old
+    // process must still be able to resume its own database afterwards.
+    const bundled = process.env.ORIA_RPE_NEXT_PYTHON;
+    const branch = join(root, 'desktop-v1', 'host.sqlite');
+    const boot = async (allow, expected) => {
+      let selected;
+      const app = new manager.RpeComponentManager({
+        ...options,
+        basePython: bundled,
+        activate(p, file) {
+          assert.equal(p, bundled);
+          selected = file;
+        },
+        async confirm(_, mode) {
+          assert.equal(mode, 'resume');
+          return allow;
+        },
+        async download() {
+          throw new Error('offline');
+        },
+      });
+      const result = await app.dispatch({ type: 'state' });
+      assert.equal(result.problem, expected ? null : 'review-required');
+      assert.equal(selected, expected ? branch : undefined);
+      if (!expected) await assert.rejects(app.use(async () => true));
+      else assert.equal(result.current.version, '2.5.0');
+    };
+    const prefs = join(root, 'components', 'settings.json');
+    const originalPrefs = readFileSync(prefs);
+    writeFileSync(prefs, JSON.stringify({ ...JSON.parse(originalPrefs), pinned: true }));
+    await boot(false, false);
+    assert(!existsSync(branch));
+    writeFileSync(prefs, originalPrefs);
+    await boot(false, true);
+    assert.deepEqual(receipts(branch, 1), prior);
+    const fresh = join(root, 'bundle-delivery');
+    mkdirSync(fresh);
+    await sandbox.verifyProbeDelivery(bundled, fresh, '2.5.0', branch, true);
+    const isolated = receipts(branch, 1);
+    assert.equal(isolated.length, prior.length + 2);
+    assert.deepEqual(receipts(previous, 1), prior);
+    await boot(false, true);
+    const marker = join(root, 'desktop-v1', 'origin.json');
+    const saved = readFileSync(marker);
+    writeFileSync(marker, '{');
+    await boot(false, false);
+    writeFileSync(marker, JSON.stringify({ version: 1, source: 'changed' }));
+    await boot(false, false);
+    await boot(true, true);
+    assert.deepEqual(readFileSync(marker), saved);
+    assert.deepEqual(readFileSync(prefs), originalPrefs);
+    assert.deepEqual(receipts(branch, 1), isolated);
+    console.log(
+      'RC1 desktop copy, pin, interrupted marker, consent and independent delivery passed'
+    );
     execFileSync(
       python,
       [

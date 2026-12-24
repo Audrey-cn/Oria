@@ -9,7 +9,8 @@ import {
   type ComponentOptions,
 } from '../../electron/modules/rpe-workflow/component-manager';
 import {
-  BUNDLED,
+  LEGACY_BUNDLE as BUNDLED,
+  BUNDLED as shipped,
   CHANNEL_URL,
   RELEASE_URL,
   hash,
@@ -77,6 +78,7 @@ beforeEach(() => {
     }
   );
   opts = {
+    legacyBase: true,
     basePython: '/bundled/python',
     dbPath: join(root, 'host.sqlite'),
     development: false,
@@ -130,16 +132,16 @@ describe('RPE component identity and update transaction', () => {
     expect(readdirSync(components).filter((n) => n.startsWith('run-'))).toEqual(['run-unrelated']);
   });
   it('pins the shipped wheel and validates the actual channel key', () => {
-    const file = 'rpe_harness-' + BUNDLED.version + '-py3-none-any.whl';
+    const file = 'rpe_harness-' + shipped.version + '-py3-none-any.whl';
     expect(
       readdirSync('runtime/rpe-wheels').filter((name) => name.startsWith('rpe_harness-'))
     ).toEqual([file]);
-    expect(hash(readFileSync(join('runtime/rpe-wheels', file)))).toBe(BUNDLED.sha256);
+    expect(hash(readFileSync(join('runtime/rpe-wheels', file)))).toBe(shipped.sha256);
     expect(
       readFileSync('runtime/rpe-wheels/requirements.txt', 'utf8')
         .split(/\r?\n/)
         .filter((line) => line.startsWith('rpe-harness=='))
-    ).toEqual(['rpe-harness==' + BUNDLED.version + ' --hash=sha256:' + BUNDLED.sha256]);
+    ).toEqual(['rpe-harness==' + shipped.version + ' --hash=sha256:' + shipped.sha256]);
     const official = JSON.parse(readFileSync('runtime/rpe-wheels/channel.json', 'utf8'));
     const legacy = readCatalog(official);
     expect(legacy.schema).toBe(1);
@@ -150,9 +152,9 @@ describe('RPE component identity and update transaction', () => {
     );
     expect(previous.sequence).toBeGreaterThan(legacy.sequence);
     for (const track of ['verified', 'upstream'] as const) {
-      expect(offers(previous, BUNDLED, track)).toEqual([]);
+      expect(offers(previous, BUNDLED, track, BUNDLED)).toEqual([]);
     }
-    expect(offers(previous, BUNDLED, 'preview')).toMatchObject([
+    expect(offers(previous, BUNDLED, 'preview', BUNDLED)).toMatchObject([
       { version: '2.5.0rc1', track: 'preview', database: 'isolated-v1', base: BUNDLED.sha256 },
     ]);
     const current = readCatalog(
@@ -160,8 +162,12 @@ describe('RPE component identity and update transaction', () => {
     );
     expect(current.sequence).toBeGreaterThanOrEqual(previous.sequence);
     if (current.sequence === previous.sequence) expect(current.signed).toEqual(previous.signed);
+    for (const track of ['verified', 'upstream', 'preview'] as const)
+      expect(offers(current, shipped, track).every((e) => e.base === shipped.sha256)).toBe(true);
     expect(current.entries).toEqual(expect.arrayContaining(previous.entries));
-    expect(offers(current, BUNDLED, 'verified').every((e) => !e.version.includes('rc'))).toBe(true);
+    expect(
+      offers(current, BUNDLED, 'verified', BUNDLED).every((e) => !e.version.includes('rc'))
+    ).toBe(true);
     expect(() => readCatalog(signed())).toThrow();
   });
   it.each([BUNDLED.version, '2.3.2'])(

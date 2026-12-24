@@ -10,7 +10,7 @@ from the selected interpreter's prefix. Runtime startup never runs uv or pip.
 
 | Distribution      | Provenance                                                                                                                                 |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| rpe-harness 2.4.2 | [GitHub Release v2.4.2](https://github.com/Audrey-cn/rpe-harness/releases/tag/v2.4.2), revision `6c3683f08e698a6912b37dfc10c46f779bb9e788` |
+| rpe-harness 2.5.0 | [GitHub Release v2.5.0](https://github.com/Audrey-cn/rpe-harness/releases/tag/v2.5.0), revision `7799b02d12711e5084f3ef8f7e2a879475b0533b` |
 | cloudpickle 3.1.3 | Cached PyPI universal wheel contents, including BSD license                                                                                |
 | openpyxl 3.1.5    | Cached PyPI universal wheel contents, including MIT license                                                                                |
 | et_xmlfile 2.0.0  | Cached PyPI universal wheel contents, including LICENCE.rst and LICENCE.python                                                             |

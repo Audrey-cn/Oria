@@ -1,4 +1,10 @@
-import { instructionInName, planJsonReview, safeBasename } from './rpe-json-review';
+import {
+  instructionInName,
+  planJsonReview,
+  safeBasename,
+  type JsonDraft,
+  type JsonReview,
+} from './rpe-json-review';
 // Whole-turn matching only. Never derive permissions from a quoted filename in
 // attached material, workflow hints or a model-generated paraphrase.
 const file = String.raw`([\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,119}\.json)`;
@@ -24,8 +30,25 @@ const question = new RegExp(
   String.raw`^(?:(?:can|could|would) you (?:please )?(?:preview|summarize|read) |(?:请问)?(?:能|可以)(?:帮我)?(?:预览|看看|查看|看下)\s*)${file}\s*(?:吗)?[?？]?$`,
   'iu'
 );
+export function withdrawalRequest(text: string) {
+  return /^(?:(?:请|帮我|请帮我)?(?:撤回|取消|收回|撤销)(?:刚才|上一条|上一个|之前|这个|那个|刚刚)?的?(?:授权|审批|提案|工作流|确认)|(?:please )?(?:withdraw|cancel|revoke) (?:the |my )?(?:last |previous |this )?(?:proposal|workflow|approval|authorization))[。.!！]?$/iu.test(
+    text.trim()
+  );
+}
 export function clarificationHint(text: string, zh: boolean): string {
   const plan = planJsonReview(text);
+  if (plan?.kind === 'clarify' && plan.reason === 'partial')
+    return zh
+      ? '尚未发送。暂不支持局部读取或脱敏。请保留限制，不要改为整份预览。'
+      : 'Not sent. Partial reads and redaction are unavailable. Keep your limits in place.';
+  if (plan?.kind === 'clarify' && plan.reason === 'multiple')
+    return zh
+      ? '尚未发送。请分开处理，先选一个源文件和一个操作。'
+      : 'Not sent. Choose one source and one operation at a time.';
+  if (plan?.kind === 'clarify' && plan.reason === 'conditions')
+    return zh
+      ? '尚未发送。请拆分步骤，分别确认条件和操作。'
+      : 'Not sent. Separate the steps and confirm each condition.';
   if (plan?.kind === 'draft' || (plan?.kind === 'clarify' && plan.reason === 'reference'))
     return zh ? '尚未发送。请核对源文件和操作。' : 'Not sent. Check the source and operation.';
   if (plan?.kind === 'clarify' && plan.reason === 'destination')
@@ -57,7 +80,7 @@ export function isAttachedDocumentRead(text: string, names: readonly string[]) {
   );
 }
 
-export function naturalIntent(text: string): NaturalIntent | null {
+function directIntent(text: string): NaturalIntent | null {
   const value = text.trim();
   if (hasExplicitRpeScope(value)) return null;
   const read = preview.exec(value);
@@ -114,5 +137,45 @@ export function naturalIntent(text: string): NaturalIntent | null {
     )
   )
     return { kind: 'clarify' };
-  return planJsonReview(text) ? { kind: 'clarify' } : null;
+  return null;
+}
+
+// A structured interpretation may withhold a direct command. It never
+// upgrades an unrecognized request to a dispatchable command.
+export function asDraft(intent: NaturalIntent | null): JsonDraft | null {
+  if (!intent || intent.kind === 'clarify') return null;
+  return intent.kind === 'read'
+    ? { action: 'preview', source: intent.source }
+    : { action: 'copy', source: intent.source, target: intent.target, style: intent.style };
+}
+export function resolveJsonTurn(
+  text: string,
+  prior?: JsonDraft
+): { intent: NaturalIntent | null; plan: JsonReview | null } {
+  if (withdrawalRequest(text)) return { intent: { kind: 'clarify' }, plan: null };
+  const direct = directIntent(text);
+  const plan = planJsonReview(text, prior);
+  const draft = asDraft(direct);
+  if (draft) {
+    if (
+      plan?.kind === 'draft' &&
+      (draft.source !== plan.draft.source ||
+        draft.action !== plan.draft.action ||
+        (draft.action === 'copy' &&
+          plan.draft.action === 'copy' &&
+          (draft.target !== plan.draft.target || draft.style !== plan.draft.style)))
+    )
+      return { intent: { kind: 'clarify' }, plan };
+    if (
+      /^(?:我想|请问|帮忙|麻烦|如果|然后|先把|请先|先将|请仅|请不要|能不能|可以|能否|请把|把它|想要|仅复制|先删除)/u.test(
+        draft.source
+      )
+    )
+      return { intent: { kind: 'clarify' }, plan: { kind: 'clarify', reason: 'source' } };
+    return { intent: direct, plan: { kind: 'draft', previous: false, draft } };
+  }
+  return { intent: direct ?? (plan ? { kind: 'clarify' } : null), plan };
+}
+export function naturalIntent(text: string) {
+  return resolveJsonTurn(text).intent;
 }

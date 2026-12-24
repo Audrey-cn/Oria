@@ -1235,7 +1235,8 @@ export function createOriaCoreRuntimeService(
         activeTurns.has(sessionId) ||
         (selection && selection.sessionId !== sessionId) ||
         recoverySelection.get(ownerId) !== selection;
-      if (inactive()) return { kind: 'clarify', reason: 'unavailable' };
+      if (inactive())
+        return { kind: 'clarify', reason: session.workspace ? 'unavailable' : 'workspace' };
       const status = await getRpeWorkflow?.().getStatus?.(ownerId, true);
       session.assertCurrent();
       if (
@@ -1245,7 +1246,10 @@ export function createOriaCoreRuntimeService(
         status.capabilities?.scopedJson !== true ||
         status.capabilities.mcpStdio === false
       )
-        return { kind: 'clarify', reason: 'unsupported' };
+        return {
+          kind: 'clarify',
+          reason: !status?.enabled ? 'disabled' : !status.available ? 'unavailable' : 'unsupported',
+        };
       return jsonReview.review(
         { ownerId, sessionId, workspace: session.workspace!, assertCurrent: session.assertCurrent },
         input

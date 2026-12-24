@@ -50,6 +50,7 @@ interface ServiceOptions {
   dbPath: string;
   /** Omit only for ephemeral integrations/tests. The application always supplies this path. */
   statePath?: string;
+  previousStatePath?: string;
   /** Used only when an owner has no persisted setting. */
   defaultEnabled?: boolean;
   /** Trusted main-process identity, never an IPC/renderer input. */
@@ -141,7 +142,9 @@ export function createRpeWorkflowService(options: ServiceOptions) {
   const enabledOwners = new Set<number>();
   const initializedOwners = new Set<number>();
   const links = new Map<string, RpeTaskLinkage>();
-  const store = options.statePath ? createRpeWorkflowStore(options.statePath) : undefined;
+  const store = options.statePath
+    ? createRpeWorkflowStore(options.statePath, options.previousStatePath)
+    : undefined;
   const restored = store?.load();
   const profiles = new Map((restored?.owners ?? []).map((profile) => [profile.key, profile]));
   const mcpSessions = restored?.mcpSessions ?? [];

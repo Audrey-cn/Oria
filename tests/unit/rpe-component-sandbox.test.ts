@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
 import { RpeComponentManager } from '../../electron/modules/rpe-workflow/component-manager';
-import { BUNDLED } from '../../electron/modules/rpe-workflow/component-catalog';
+import { LEGACY_BUNDLE as BUNDLED } from '../../electron/modules/rpe-workflow/component-catalog';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -76,7 +76,7 @@ const provided = process.env.ORIA_VERIFY_RPE_PYTHON;
 const binary = process.platform === 'win32' ? 'oria-engine.exe' : 'bin/oria-engine';
 const bundled =
   provided ?? resolve('runtime/python', process.platform + '-' + process.arch, 'python', binary);
-const wheels = resolve('runtime/rpe-wheels');
+const wheels = resolve('tests/fixtures/rpe-legacy');
 const version = BUNDLED.version;
 const fixtureVersion = version.replace(/\d+$/, (n) => String(Number(n) + 1));
 const wheelPath = join(wheels, 'rpe_harness-' + version + '-py3-none-any.whl');
@@ -181,7 +181,8 @@ site = target / pathlib.Path(sysconfig.get_path("purelib")).relative_to(prefix)
 for line in (wheels / 'requirements.txt').read_text().splitlines():
     package, sha = line.split(' --hash=sha256:')
     name, version = package.split('==')
-    wheel, = wheels.glob(name.replace('-', '_') + '-' + version + '-*.whl')
+    root = wheels if name=='rpe-harness' else wheels.parents[2]/'runtime'/'rpe-wheels'
+    wheel, = root.glob(name.replace('-', '_') + '-' + version + '-*.whl')
     assert hashlib.sha256(wheel.read_bytes()).hexdigest() == sha
     with zipfile.ZipFile(wheel) as archive:
         archive.extractall(site)
@@ -564,6 +565,7 @@ print(json.dumps([schema,rows]))
       const ids = ['pending', 'confirmed', 'bot'].map((label) => seedTask(dbPath, label));
       const start = () =>
         new RpeComponentManager({
+          legacyBase: true,
           basePython,
           dbPath,
           development: false,
@@ -681,7 +683,7 @@ assert api.confirm_task(oid, op['digest'], action)['status'] == 'confirmed'
       confirm: async () => true,
       chooseFile: async () => file,
     };
-    let manager = new RpeComponentManager(options);
+    let manager = new RpeComponentManager({ ...options, legacyBase: true });
     const delivery = async (label: string, expected: string) => {
       const folder = join(home, label);
       await mkdir(folder);
@@ -712,7 +714,7 @@ print(json.dumps([db.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NO
       expect(generation).not.toBe(dbPath);
       runtime = basePython;
       activeDb = dbPath;
-      manager = new RpeComponentManager(options);
+      manager = new RpeComponentManager({ ...options, legacyBase: true });
       expect(await manager.dispatch({ type: 'state' })).toMatchObject({
         problem: null,
         current: { version: nextVersion },
@@ -746,13 +748,13 @@ print(json.dumps([db.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NO
       const persisted = JSON.parse(await readFile(settings, 'utf8'));
       persisted.ledger.id = 'f890a15b-6ade-4dec-a536-c496c7acc408';
       await writeFile(settings, JSON.stringify(persisted));
-      manager = new RpeComponentManager(options);
+      manager = new RpeComponentManager({ ...options, legacyBase: true });
       expect(await manager.dispatch({ type: 'state' })).toMatchObject({
         problem: 'review-required',
       });
       await expect(manager.use(async () => 'unsafe', 'start')).rejects.toThrow();
       await writeFile(settings, '{');
-      manager = new RpeComponentManager(options);
+      manager = new RpeComponentManager({ ...options, legacyBase: true });
       expect(await manager.dispatch({ type: 'state' })).toMatchObject({
         problem: 'review-required',
       });

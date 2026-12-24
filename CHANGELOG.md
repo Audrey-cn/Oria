@@ -1,3 +1,11 @@
+# Oria 1.0.0-beta.15 · 候选版本 / Unreleased
+
+- 内置 RPE 2.5.0。升级时复制当前账本，保留旧版记录。旧审批不能跨版本授权，独立组件渠道不变。
+- 在启用 RPE 后，发送前核对 JSON 文件和目标冲突。预填只更新草稿，撤回引导定位待审核提案，确认和执行仍分开。
+- **Windows 回退须有升级前完整离线备份**。退出应用和网关，分别保存新旧资料，按[回退说明](runtime/rpe-wheels/UPDATES.md)恢复。新版记录不会自动合并到旧版，已交付文件不会被撤销。
+
+Bundled RPE 2.5.0 uses a separate ledger. JSON drafts check the source and destination before sending. Confirmation and execution remain separate. **Windows rollback requires a complete pre-upgrade offline backup.** Preserve the newer profile and follow the [rollback instructions](runtime/rpe-wheels/UPDATES.md). Outputs persist and histories stay separate.
+
 # Oria Beta 1.0 (1.0.0-beta.14)
 
 [最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.14) · 1.0.0-beta.14

@@ -388,7 +388,7 @@ const legacy = newerLedger('release', release);
 try {
   const old = await legacy.service.setEnabled(ownerId, true);
   assert.equal(old.available, true);
-  assert.equal(old.rpeHostVersion, catalog.BUNDLED.version);
+  assert.equal(old.rpeHostVersion, catalog.LEGACY_BUNDLE.version);
   assert.equal(old.capabilities?.scopedJson ?? false, false);
   assert.equal(await config(legacy, 'old-read', 'preview order.json'), null);
   assert.equal(await config(legacy, 'old-copy', 'format order.json as approved.json'), null);
@@ -450,7 +450,7 @@ console.log(
   JSON.stringify(
     {
       schema: 'oria-rpe-host-acceptance/v1',
-      bundledVersion: catalog.BUNDLED.version,
+      bundledVersion: catalog.LEGACY_BUNDLE.version,
       candidateVersion: currentStatus.rpeHostVersion,
       passed: gates.length,
       gates,

@@ -60,6 +60,8 @@ export function useRpeProposalReviews(sessionId: string, language: Language) {
   const zh = language === 'zh';
   return (
     <section
+      tabIndex={-1}
+      data-rpe-review-session={sessionId}
       className="flex flex-col gap-3"
       aria-label={zh ? 'RPE 工作流提案' : 'RPE workflow proposals'}
     >
@@ -278,7 +280,11 @@ function Review({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      tabIndex={-1}
+      data-rpe-withdrawable={canDecide || canCancel ? true : undefined}
+      className="flex flex-col gap-2"
+    >
       <ProposalCard
         proposal={{
           id: review.id,

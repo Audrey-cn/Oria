@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       bundled:
-        description: 'Test the packaged wheel and previous Oria ledger instead of an upstream candidate'
+        description: 'Check the legacy 2.3.2 to 2.4.2 ledger contract (use rehearsal for 2.5.0)'
         type: boolean
         default: false
       version:
@@ -78,7 +78,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx --no-install tsc -b tsconfig.electron.json
       - name: Install pinned base wheels into the disposable interpreter
-        run: python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+        run: python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels --find-links tests/fixtures/rpe-legacy -r tests/fixtures/rpe-legacy/requirements.txt
       - name: Get the previous Oria bundle for ledger compatibility
         if: inputs.bundled
         uses: actions/checkout@v7
@@ -171,7 +171,7 @@ jobs:
       - name: Install independent base and candidate interpreters
         run: |
           set -euo pipefail
-          python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels -r runtime/rpe-wheels/requirements.txt
+          python -m pip install --no-index --require-hashes --no-deps --find-links runtime/rpe-wheels --find-links tests/fixtures/rpe-legacy -r tests/fixtures/rpe-legacy/requirements.txt
           python -m venv .rpe-env
           candidate=.rpe-env/bin/python
           if [[ "$RUNNER_OS" == Windows ]]; then candidate=.rpe-env/Scripts/python.exe; fi
@@ -199,7 +199,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          cp .rpe-staged/* runtime/rpe-wheels/
+          cmp .rpe-staged/requirements.txt runtime/rpe-wheels/requirements.txt
+          cmp .rpe-staged/*.whl runtime/rpe-wheels/rpe_harness-*.whl
           npm run ensure:electron
           npm run oria-core:source:verify
           npm run oria-core:python:prepare:linux-x64

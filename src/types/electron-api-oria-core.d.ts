@@ -2383,6 +2383,9 @@ declare global {
         workbenchContext?: true;
         engineeringStrictMode?: true;
       }) => Promise<{ accepted: true }>;
+      reviewJsonDraft?: (
+        input: import('../../electron/shared/rpe-json-review').JsonReviewRequest
+      ) => Promise<import('../../electron/shared/rpe-json-review').JsonReviewReply>;
       getScopedJsonRecovery?: (
         sessionId: string
       ) => Promise<import('../../electron/shared/rpe-workflow').RpeScopedJsonRecoveryOffer | null>;

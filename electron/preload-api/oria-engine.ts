@@ -1077,6 +1077,9 @@ export interface OriaCoreRendererApi extends OriaCoreGroupApi {
     text: string;
     attachmentIds?: string[];
   }): Promise<{ accepted: true }>;
+  reviewJsonDraft(
+    input: import('../shared/rpe-json-review').JsonReviewRequest
+  ): Promise<import('../shared/rpe-json-review').JsonReviewReply>;
   getScopedJsonRecovery(
     sessionId: string
   ): Promise<import('../shared/rpe-workflow').RpeScopedJsonRecoveryOffer | null>;
@@ -1782,6 +1785,8 @@ export function createOriaCoreRuntimeApi(ipcRenderer: IpcRenderer): OriaCoreRend
         .then(unwrapRecovery),
     submitPrompt: (input) =>
       ipcRenderer.invoke(ch('oria-engine:submit-prompt') satisfies InvokeChannelName, input),
+    reviewJsonDraft: (input) =>
+      ipcRenderer.invoke(ch('oria-engine:review-json-draft') satisfies InvokeChannelName, input),
     getScopedJsonRecovery: (sessionId) =>
       ipcRenderer.invoke(
         ch('oria-engine:get-scoped-json-recovery') satisfies InvokeChannelName,

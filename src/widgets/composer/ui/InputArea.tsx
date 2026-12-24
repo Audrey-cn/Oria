@@ -1,10 +1,9 @@
+import { JsonReviewDraft } from './JsonReviewDraft';
 import {
-  clarificationHint,
   hasExplicitRpeScope,
   isScopedRpeTurn,
   naturalIntent,
   isAttachedDocumentRead,
-  previewDraft,
 } from '../../../../electron/shared/rpe-natural-intent';
 import { FileText, FileUp, Lightbulb, X } from 'lucide-react';
 import {
@@ -1765,7 +1764,8 @@ export function InputArea({
       ? labels.projectPlaceholder
       : labels.placeholder;
   const intent = documentRead(input) ? null : naturalIntent(input);
-  const suggestedFile = intent?.kind === 'clarify' ? previewDraft(input) : null;
+  const reviewEnabled =
+    !hasDraftAttachments && !goalArmed && !isResponding && !isOtherSessionResponding;
   const effectiveSendLabel = goalArmed ? labels.setGoal : labels.send;
   const queuePanel =
     capabilities.runningSubmit === 'queue'
@@ -2017,33 +2017,39 @@ export function InputArea({
                   data-rpe-intent={intent.kind}
                   className="mx-3 mb-1 break-words text-xs text-text-400"
                 >
-                  {intent.kind === 'read'
-                    ? language === 'zh'
-                      ? `只读预览 · ${intent.source} 内容将发给当前模型，不写入文件`
-                      : `Read only · Send ${intent.source} to the current model. No writes.`
-                    : intent.kind === 'copy'
-                      ? language === 'zh'
-                        ? `${intent.style === 'pretty' ? '格式化' : '压缩'}副本 · 需审批 · ${intent.source} → ${intent.target} · 保留原件`
-                        : `${intent.style === 'pretty' ? 'Format' : 'Minify'} · Approval required · ${intent.source} → ${intent.target} · Keep original`
-                      : clarificationHint(input, language === 'zh')}
-                  {suggestedFile && !attachmentPaths.length && !goalArmed && !isResponding && (
-                    <button
-                      type="button"
-                      data-rpe-clarify-preview
-                      className="ml-2 underline"
-                      onClick={() => {
-                        const draft =
-                          language === 'zh' ? '预览 ' + suggestedFile : 'preview ' + suggestedFile;
+                  {intent.kind === 'read' ? (
+                    language === 'zh' ? (
+                      `只读预览 · ${intent.source} 内容将发给当前模型，不写入文件`
+                    ) : (
+                      `Read only · Send ${intent.source} to the current model. No writes.`
+                    )
+                  ) : intent.kind === 'copy' ? (
+                    language === 'zh' ? (
+                      `${intent.style === 'pretty' ? '格式化' : '压缩'}副本 · 需审批 · ${intent.source} → ${intent.target} · 保留原件`
+                    ) : (
+                      `${intent.style === 'pretty' ? 'Format' : 'Minify'} · Approval required · ${intent.source} → ${intent.target} · Keep original`
+                    )
+                  ) : (
+                    <JsonReviewDraft
+                      key={JSON.stringify([
+                        sessionId,
+                        rewriteProfile,
+                        rewriteContext?.workspacePath,
+                        rewriteContext?.gitRevision,
+                        input,
+                        reviewEnabled,
+                      ])}
+                      enabled={reviewEnabled}
+                      zh={language === 'zh'}
+                      sessionId={sessionId}
+                      input={input}
+                      fill={(draft) => {
                         nextTurn.dismiss();
                         onInputChange(draft);
                         setCaretPos(draft.length);
                         textareaRef.current?.focus();
                       }}
-                    >
-                      {language === 'zh'
-                        ? '填入只读预览 · ' + suggestedFile
-                        : 'Draft read-only preview · ' + suggestedFile}
-                    </button>
+                    />
                   )}
                 </div>
               )}

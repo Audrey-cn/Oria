@@ -193,6 +193,7 @@ test('exposes only the fixed Oria Core renderer surface', async () => {
       'retryGroupTask',
       'revalidateConnection',
       'revealEnvVar',
+      'reviewJsonDraft',
       'revokeMessagingPairing',
       'rewriteComposerPrompt',
       'runCurator',

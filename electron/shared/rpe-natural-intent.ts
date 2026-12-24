@@ -1,3 +1,4 @@
+import { instructionInName, planJsonReview, safeBasename } from './rpe-json-review';
 // Whole-turn matching only. Never derive permissions from a quoted filename in
 // attached material, workflow hints or a model-generated paraphrase.
 const file = String.raw`([\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,119}\.json)`;
@@ -23,28 +24,17 @@ const question = new RegExp(
   String.raw`^(?:(?:can|could|would) you (?:please )?(?:preview|summarize|read) |(?:请问)?(?:能|可以)(?:帮我)?(?:预览|看看|查看|看下)\s*)${file}\s*(?:吗)?[?？]?$`,
   'iu'
 );
-export function previewDraft(text: string): string | null {
-  const name = question.exec(text.trim())?.[1];
-  return name?.endsWith('.json') ? name : null;
-}
-
-const missingOutput = new RegExp(
-  String.raw`^(?:(?:请帮我|请|帮我)?(?:把|将)?\s*${file}\s*(?:格式化|压缩)(?:一下)?|(?:please )?(?:format|minify) ${file})[。.!！]?$`,
-  'iu'
-);
 export function clarificationHint(text: string, zh: boolean): string {
-  if (previewDraft(text))
+  const plan = planJsonReview(text);
+  if (plan?.kind === 'draft' || (plan?.kind === 'clarify' && plan.reason === 'reference'))
+    return zh ? '尚未发送。请核对源文件和操作。' : 'Not sent. Check the source and operation.';
+  if (plan?.kind === 'clarify' && plan.reason === 'destination')
     return zh
-      ? '尚未发送。要只读查看这个文件吗？填入后请核对再发送。'
-      : 'Not sent. Preview this file? Review the draft before sending.';
-  const request = missingOutput.exec(text.trim());
-  if (request)
-    return zh
-      ? '尚未发送。请在原句末尾补充「另存为 新文件名.json」，保留原件。'
-      : 'Not sent. Add “as new-name.json” to keep the original.';
+      ? '尚未发送。请指定不同的新文件名，保留原件。'
+      : 'Not sent. Specify a different new filename to keep the original.';
   return zh
-    ? '尚未发送。请写明单个项目文件和操作，例如「预览 a.json」或「把 a.json 格式化另存为 b.json」。'
-    : 'Not sent. Try “preview a.json” or “format a.json as b.json”.';
+    ? '尚未发送。请确认单个文件和完整操作，保留范围、脱敏等限制。'
+    : 'Not sent. Specify one file and operation. Keep any limits or redactions.';
 }
 
 export function hasExplicitRpeScope(text: string): boolean {
@@ -71,7 +61,10 @@ export function naturalIntent(text: string): NaturalIntent | null {
   const value = text.trim();
   if (hasExplicitRpeScope(value)) return null;
   const read = preview.exec(value);
-  if (read && read[1].endsWith('.json')) return { kind: 'read', source: read[1] };
+  if (read && read[1].endsWith('.json')) {
+    if (!safeBasename(read[1]) || instructionInName.test(read[1])) return { kind: 'clarify' };
+    return { kind: 'read', source: read[1] };
+  }
   const zh = copy.exec(value),
     en = english.exec(value);
   if (zh || en) {
@@ -82,8 +75,10 @@ export function naturalIntent(text: string): NaturalIntent | null {
         source
       ) ||
       source.toLowerCase() === target.toLowerCase() ||
-      !source.endsWith('.json') ||
-      !target.endsWith('.json')
+      !safeBasename(source) ||
+      !safeBasename(target) ||
+      instructionInName.test(source) ||
+      instructionInName.test(target)
     )
       return { kind: 'clarify' };
     return {
@@ -119,5 +114,5 @@ export function naturalIntent(text: string): NaturalIntent | null {
     )
   )
     return { kind: 'clarify' };
-  return null;
+  return planJsonReview(text) ? { kind: 'clarify' } : null;
 }

@@ -299,6 +299,22 @@ may follow ordinary chat rules. Do not rely on this grammar for other tasks.
 The development Host must advertise `scoped_json_v1`. Never downgrade a
 scoped request to an unscoped turn if the gateway or Host rejects it.
 
+### Editable JSON drafts
+
+For example, `Could you format order.json as pretty.json?` and
+`请把刚才预览的文件压缩另存为 small.json` can offer an editable command.
+The offer needs an enabled, compatible host and a live session. It checks
+metadata in the current project root only (up to 4096 entries). It rejects
+links, ambiguous names, existing destinations, and previews over 8192 bytes.
+The one-use selection is checked again on fill and before submitting the
+unchanged draft. Filling makes no model request and writes no project file.
+
+An explicit reference can reuse only the source of the immediately preceding
+completed, acknowledged scoped turn in this window and session, for up to
+two minutes. It carries no destination or permission forward. Vague pronouns,
+partial reads, filters, redaction and compound instructions need clarification.
+A manual edit is a new request. All sends still use the existing scope checks.
+
 ### Mismatched model calls and missing authorization
 
 For a named natural-language operation, the desktop additionally supplies

@@ -197,6 +197,21 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
       );
     const show = (id: string) =>
       page.evaluate((operationId) => window.electronAPI.rpeWorkflow!.showTask({ operationId }), id);
+    const checkDraft = async (question: string, expected: string) => {
+      const before = await reviews();
+      await composer.fill(question);
+      const button = page.locator('[data-rpe-review-draft]');
+      await expect(button).toBeVisible({ timeout: 10000 });
+      await button.click();
+      await expect(composer).toHaveValue(expected);
+      expect(await reviews()).toEqual(before);
+      expect(existsSync(path.join(activeWorkspace, 'local.json'))).toBe(false);
+      await composer.fill('');
+    };
+    await checkDraft(
+      'Could you format order.json as local.json?',
+      'format order.json as local.json'
+    );
     const makeDraft = async (name: string) => {
       await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);
       const before = new Set((await reviews()).map((review) => review.operationId));
@@ -255,6 +270,10 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     const panel = page.getByRole('region', { name: /RPE 工作流提案|RPE workflow proposals/u });
     const target = path.join(activeWorkspace, 'approved.json');
     const pending = await makeDraft('approved');
+    await checkDraft(
+      'Can you minify the previous source file into local.json?',
+      'minify order.json as local.json'
+    );
     expect(pending).toMatchObject({
       state: 'awaiting_confirmation',
       operationId: expect.any(String),

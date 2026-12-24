@@ -149,7 +149,11 @@ export function getRpeWorkflowService(): RpeWorkflowService {
           toolCategory: category.success ? category.data : 'other',
         });
       },
-      statePath: path.join(path.dirname(dbPath), 'state.json'),
+      statePath: path.join(path.dirname(dbPath), app.isPackaged ? 'state-v1.json' : 'state.json'),
+      previousStatePath:
+        app.isPackaged && !existsSync(path.join(path.dirname(dbPath), 'desktop-v1'))
+          ? path.join(path.dirname(dbPath), 'state.json')
+          : undefined,
       resolveOwnerIdentity(ownerId) {
         if (ownerId < 0) {
           const registration = botRpeOwner(ownerId);

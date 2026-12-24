@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+  readdir,
+  rename,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -23,9 +32,10 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
   const source = 'Local RPE rehearsal ready';
   const tool = 'mcp__oria_rpe_harness__rpe_start_task';
   const requestPattern =
-    /Format order\.json as (workspace-probe|approved|denied)\.json, keep the original\./u;
+    /(?:Format order\.json as |\[RPE\] pretty order\.json )(workspace-probe|approved|denied)\.json(?:, keep the original\.)?/u;
   const offered: string[] = [];
   const observed: Array<{ phase: string; scopeOffered: boolean; toolReply: boolean }> = [];
+  let fixtureInput: string | undefined;
   const peer = createServer(async (req, res) => {
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
       res.setHeader('Content-Type', 'application/json');
@@ -68,6 +78,12 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
             },
           }
         : null;
+    // A source can disappear after the composer checks it. Simulate that
+    // race at the local model boundary and require the Host's missing receipt.
+    if (call && match?.[1] === 'workspace-probe' && fixtureInput) {
+      await rename(fixtureInput, fixtureInput + '.held');
+      fixtureInput = undefined;
+    }
     if (call && match) offered.push(match[1]);
     const message = call
       ? { role: 'assistant', content: null, tool_calls: [call] }
@@ -169,7 +185,21 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
 
     // The packaged bootstrap owns its projectless workspace. Find it through
     // a genuine negative composer turn before putting any test data there.
+    const send = page.locator('[data-composer-action="send"]:visible').last();
     await composer.fill('Format order.json as workspace-probe.json, keep the original.');
+    await expect(page.locator('[data-rpe-intent]')).toContainText(/Source missing|没有这个源文件/);
+    await expect(send).toBeDisabled();
+    expect(offered).toEqual([]);
+    const dirs = (await readdir(root, { recursive: true })).filter((name) =>
+      /(?:^|\/)\d{4}-\d{2}-\d{2}\/chat-[A-Za-z0-9._-]+\/work$/.test(name.split(path.sep).join('/'))
+    );
+    expect(dirs, 'one isolated projectless workspace').toHaveLength(1);
+    const work = await realpath(path.join(root, dirs[0]));
+    expect(work.startsWith((await realpath(root)) + path.sep)).toBe(true);
+    fixtureInput = path.join(work, 'order.json');
+    await writeFile(fixtureInput, original, { flag: 'wx' });
+    await page.getByRole('button', { name: /^(Check again|重新核对)$/ }).click();
+    await expect(send).toBeEnabled();
     await composer.press('Enter');
     const tasks = () => page.evaluate(() => window.electronAPI.rpeWorkflow!.listTasks());
     await expect
@@ -180,6 +210,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     expect(probe.sessionId).toBe(sessionId);
     expect(probe.runId).toBeNull();
     const activeWorkspace = await realpath(probe.workspace);
+    expect(activeWorkspace).toBe(work);
     const relativeWorkspace = path.relative(await realpath(root), activeWorkspace);
     expect(relativeWorkspace).not.toBe('');
     expect(relativeWorkspace).not.toBe('..');
@@ -212,10 +243,21 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
       'Could you format order.json as local.json?',
       'format order.json as local.json'
     );
+    await checkDraft(
+      '我想把order.json格式化另存为结果.json',
+      '把 order.json 格式化另存为 结果.json'
+    );
+    await composer.fill('帮我写一个读取 package.json 的测试');
+    await expect(page.locator('[data-rpe-intent]')).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    await composer.fill('只展示 order.json 的前两行');
+    await expect(send).toBeDisabled();
+    await composer.fill('');
     const makeDraft = async (name: string) => {
       await expect(page.locator('[data-live-assistant-turn]')).toHaveCount(0);
       const before = new Set((await reviews()).map((review) => review.operationId));
       await composer.fill('Format order.json as ' + name + '.json, keep the original.');
+      await expect(send).toBeEnabled();
       await composer.press('Enter');
       const added = async () =>
         (await reviews()).filter((review) => !before.has(review.operationId));
@@ -287,6 +329,12 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     await expect(approve).toBeVisible();
     await expect(run).toHaveCount(0);
     expect(existsSync(target)).toBe(false);
+    await composer.fill('撤回刚才的授权');
+    await expect(send).toBeDisabled();
+    await page.getByRole('button', { name: /View proposals|查看提案/ }).click();
+    await expect(page.locator('[data-rpe-withdrawable]')).toBeFocused();
+    expect((await show(pending.operationId!)).status).toBe('awaiting_confirmation');
+    await composer.fill('');
     await approve.click();
     await expect
       .poll(() => show(pending.operationId!))

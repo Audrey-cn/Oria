@@ -8,8 +8,18 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import catalog from '../dist/electron/modules/rpe-workflow/component-catalog.js';
 
-const { BUNDLED, MAX_WHEEL, hash, newer, readCatalog, releaseURL, downloadComponent, version } =
-  catalog;
+// The independent v3 channel still serves Beta.14. Never certify a
+// desktop-v1 component using evidence from the legacy interpreter.
+const {
+  LEGACY_BUNDLE: BUNDLED,
+  MAX_WHEEL,
+  hash,
+  newer,
+  readCatalog,
+  releaseURL,
+  downloadComponent,
+  version,
+} = catalog;
 const origin = 'https://api.github.com/repos/Audrey-cn/rpe-harness';
 const destination = path.resolve('dist/rpe-channel');
 const channelFile = 'runtime/rpe-wheels/channel-v3.json';

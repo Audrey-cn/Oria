@@ -16,6 +16,7 @@ import type { RpeBuild, RpeComponentAction, RpeComponentState } from '../../shar
 import { idleRpeEpoch, retainRpeRuntime } from './component-activity';
 import {
   BUNDLED,
+  LEGACY_BUNDLE,
   CHANNEL_URL,
   ComponentFailure,
   MAX_WHEEL,
@@ -41,7 +42,7 @@ import {
 // The previous Oria bundle was built locally and has no signed cache entry.
 const bundled232 = '90abb4bd58ae626da34706a9ce5f0288bf8ff9bbf6c0509bdc87fb175f332a52';
 
-const ledgerRef = z.strictObject({ id: z.string().uuid(), basePresent: z.boolean(), build: sha });
+import { ledgerRef, migrateBundle } from './bundle-ledger';
 // Beta.12 rewrites settings.json when it encounters fields it doesn't know.
 // Keep an independent record of the last *explicit* switch, including rollback.
 const ancestry = z.strictObject({ child: ledgerRef, parent: ledgerRef });
@@ -86,6 +87,7 @@ const portable = z.strictObject({
 });
 export interface ComponentOptions {
   basePython: string;
+  legacyBase?: boolean;
   dbPath: string;
   development: boolean;
   changed: (state: RpeComponentState) => void;
@@ -142,7 +144,8 @@ export class RpeComponentManager {
   private root: string;
   private prefsFile: string;
   private prefs = { ...defaults };
-  private active = BUNDLED;
+  private readonly bundle: RpeBuild;
+  private active: RpeBuild;
   private previous: RpeBuild | null = null;
   private phase: RpeComponentState['phase'] = 'idle';
   private percent: number | null = null;
@@ -153,12 +156,61 @@ export class RpeComponentManager {
   private mutating = false;
   private candidates: Release[] = [];
   constructor(private readonly opts: ComponentOptions) {
-    this.root = path.join(path.dirname(opts.dbPath), 'components');
+    this.bundle = opts.legacyBase ? LEGACY_BUNDLE : BUNDLED;
+    this.active = this.bundle;
+    this.prefs.active = this.bundle.sha256;
+    const previousDb = opts.dbPath;
+    if (!opts.legacyBase && !opts.development)
+      this.opts = {
+        ...opts,
+        dbPath: path.join(path.dirname(previousDb), 'desktop-v1', 'host.sqlite'),
+      };
+    this.root = path.join(path.dirname(this.opts.dbPath), 'components');
     this.prefsFile = path.join(this.root, 'settings.json');
     this.download = opts.download ?? downloadComponent;
-    this.ready = opts.development ? Promise.resolve() : this.initialize();
+    this.ready = opts.development
+      ? Promise.resolve()
+      : opts.legacyBase
+        ? this.initialize()
+        : this.initializeDesktop(previousDb);
   }
 
+  private async initializeDesktop(previousDb: string) {
+    try {
+      await migrateBundle({
+        previousDb,
+        dbPath: this.opts.dbPath,
+        python: this.opts.basePython,
+        parse: (data) => preferences.parse(data),
+        validateCache: (id) => {
+          const cache = path.join(
+            path.dirname(previousDb),
+            'components',
+            sha.parse(id) + '.oria-rpe'
+          );
+          const { build } = this.unpack(cache, LEGACY_BUNDLE);
+          if (
+            build.sha256 !== id ||
+            build.database !== 'isolated-v1' ||
+            (build.version !== '2.5.0rc1' && build.sha256 !== BUNDLED.sha256)
+          )
+            throw new ComponentFailure('incompatible');
+        },
+        savePreferences: (old) => ({
+          ...defaults,
+          channel: old?.channel ?? defaults.channel,
+          pinned: old?.pinned ?? false,
+          autoCheck: old?.autoCheck ?? true,
+        }),
+        confirmResume: () => this.opts.confirm(BUNDLED, 'resume'),
+      });
+      this.opts.activate(this.opts.basePython, this.opts.dbPath);
+      await this.initialize();
+    } catch {
+      this.unavailable = true;
+      this.problem = 'review-required';
+    }
+  }
   private loadCatalog(signed: unknown) {
     return readCatalog(signed, this.opts.publicKey);
   }
@@ -181,13 +233,13 @@ export class RpeComponentManager {
   private cacheFile(digest: string) {
     return path.join(this.root, sha.parse(digest) + '.oria-rpe');
   }
-  private unpack(file: string) {
+  private unpack(file: string, base = this.bundle) {
     const data = portable.parse(readFile(file, 24 * 1024 * 1024));
     const index = this.loadCatalog(data.catalog);
     const build = index.entries.find(
-      (item) => item.sha256 === data.sha256 && item.base === BUNDLED.sha256
+      (item) => item.sha256 === data.sha256 && item.base === base.sha256
     );
-    if (!build || !offers(index, BUNDLED, 'preview').includes(build))
+    if (!build || !offers(index, base, 'preview', base).includes(build))
       throw new ComponentFailure('incompatible');
     const bytes = Buffer.from(data.wheel, 'base64');
     verifyWheel(build, bytes);
@@ -233,7 +285,7 @@ export class RpeComponentManager {
         throw new ComponentFailure('review-required');
       return;
     }
-    if (this.prefs.active !== BUNDLED.sha256 || this.prefs.pinned)
+    if (this.prefs.active !== this.bundle.sha256 || this.prefs.pinned)
       throw new ComponentFailure('review-required');
     const { build } = this.cached(ledger.build);
     if (build.database !== 'isolated-v1' || !lstatSync(this.ledgerPath(ledger.id)).isFile())
@@ -243,7 +295,7 @@ export class RpeComponentManager {
       ...this.prefs,
       active: ledger.build,
       ledger,
-      previous: BUNDLED.sha256,
+      previous: this.bundle.sha256,
       channel: 'preview',
       recoveryHold: false,
       legacyOperations: undefined,
@@ -279,7 +331,7 @@ export class RpeComponentManager {
   private adoptBundle() {
     const recoveryHold = existsSync(this.opts.dbPath);
     this.save({
-      active: BUNDLED.sha256,
+      active: this.bundle.sha256,
       previous: null,
       recoveryHold,
       // Opt in only for a bundle upgrade, never for an untrusted cache fallback.
@@ -314,7 +366,7 @@ export class RpeComponentManager {
       if (
         this.prefs.ledger &&
         (this.prefs.ledger.build !== this.prefs.active ||
-          [BUNDLED.sha256, bundled232].includes(this.prefs.active))
+          [this.bundle.sha256, bundled232].includes(this.prefs.active))
       )
         throw new ComponentFailure('incompatible');
       if (this.prefs.active === bundled232) {
@@ -323,7 +375,7 @@ export class RpeComponentManager {
       }
       if (this.prefs.previous) {
         try {
-          if (this.prefs.previous === BUNDLED.sha256) this.previous = BUNDLED;
+          if (this.prefs.previous === this.bundle.sha256) this.previous = this.bundle;
           else {
             const { build } = this.cached(this.prefs.previous);
             // An older desktop may remember an isolated build after returning to
@@ -334,7 +386,7 @@ export class RpeComponentManager {
           this.previous = null;
         }
       }
-      if (this.prefs.active !== BUNDLED.sha256) {
+      if (this.prefs.active !== this.bundle.sha256) {
         this.phase = 'testing';
         const { build, bytes } = this.cached(this.prefs.active);
         const next = await this.stage(build, bytes);
@@ -367,7 +419,7 @@ export class RpeComponentManager {
       this.problem = 'recovered';
       this.previous = null;
       // Never launch a cached interpreter from settings. Recover from signed bytes only.
-      if (this.prefs.previous && this.prefs.previous !== BUNDLED.sha256) {
+      if (this.prefs.previous && this.prefs.previous !== this.bundle.sha256) {
         try {
           const { build, bytes } = this.cached(this.prefs.previous);
           if (build.database === 'isolated-v1') throw new ComponentFailure('incompatible');
@@ -447,7 +499,7 @@ export class RpeComponentManager {
   }
   private refresh() {
     this.candidates = this.feed
-      ? offers(this.loadCatalog(this.feed), this.active, this.prefs.channel)
+      ? offers(this.loadCatalog(this.feed), this.active, this.prefs.channel, this.bundle)
       : [];
   }
   private verifyingRecovery?: Promise<void>;
@@ -458,6 +510,7 @@ export class RpeComponentManager {
       const result = await (this.opts.snapshot ?? snapshotRpeDatabase)({
         basePython: this.opts.basePython,
         dbPath: this.opts.dbPath,
+        isolated: !this.opts.legacyBase,
         backupPath,
         onPending: this.prefs.legacyOperations
           ? (ids) => {
@@ -603,7 +656,11 @@ export class RpeComponentManager {
       if (!file) return;
       const importedFile = this.unpack(file);
       this.acceptIndex(importedFile.index);
-      if (!offers(importedFile.index, this.active, this.prefs.channel).includes(importedFile.build))
+      if (
+        !offers(importedFile.index, this.active, this.prefs.channel, this.bundle).includes(
+          importedFile.build
+        )
+      )
         throw new ComponentFailure('incompatible');
       target = importedFile.build;
       bytes = importedFile.bytes;
@@ -623,7 +680,7 @@ export class RpeComponentManager {
     } else if (action.type !== 'restore') {
       throw new ComponentFailure('incompatible');
     }
-    const build = target ?? BUNDLED;
+    const build = target ?? this.bundle;
     const isolated = target?.database === 'isolated-v1';
     const currentLedger = this.prefs.ledger;
     const returning = currentLedger && isolated && action.type === 'rollback';
@@ -670,7 +727,7 @@ export class RpeComponentManager {
       const result = await (this.opts.snapshot ?? snapshotRpeDatabase)({
         basePython: this.opts.basePython,
         dbPath: currentLedger ? this.ledgerPath(currentLedger.id) : this.opts.dbPath,
-        isolated: Boolean(currentLedger),
+        isolated: !this.opts.legacyBase || Boolean(currentLedger),
         backupPath,
       });
       if ((currentLedger && result === 'empty') || result === 'busy' || idleRpeEpoch() !== before) {
@@ -701,7 +758,7 @@ export class RpeComponentManager {
           python,
           result === 'ready' ? backupPath : null,
           file,
-          currentLedger ? 1 : 0
+          !this.opts.legacyBase || currentLedger ? 1 : 0
         );
         if (currentLedger)
           atomicWrite(file + '.parent.json', { child: ledger, parent: currentLedger });
@@ -710,6 +767,7 @@ export class RpeComponentManager {
         const base = await snapshotRpeDatabase({
           basePython: this.opts.basePython,
           dbPath: this.opts.dbPath,
+          isolated: !this.opts.legacyBase,
           backupPath: path.join(this.root, 'rollback-' + randomUUID() + '.sqlite'),
         });
         if (base !== (currentLedger.basePresent ? 'ready' : 'empty'))
@@ -717,7 +775,7 @@ export class RpeComponentManager {
       }
       if (idleRpeEpoch() !== before) throw new ComponentFailure('busy');
       // No await between the idle check, durable commit and both transports changing.
-      const previous = returning ? BUNDLED : currentLedger && !isolated ? null : this.active;
+      const previous = returning ? this.bundle : currentLedger && !isolated ? null : this.active;
       // Advance the replay floor even if runtime activation later fails.
       if (imported && signed) this.rememberFeed(signed);
       const original = this.prefs;
@@ -731,7 +789,8 @@ export class RpeComponentManager {
       });
       try {
         if (ledger) this.opts.activate(python, this.ledgerPath(ledger.id));
-        else this.opts.activate(python);
+        else if (this.opts.legacyBase) this.opts.activate(python);
+        else this.opts.activate(python, this.opts.dbPath);
       } catch (error) {
         this.save({ ...original, ledger: original.ledger });
         throw error;

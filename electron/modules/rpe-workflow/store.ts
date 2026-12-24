@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -135,11 +136,13 @@ export type RpeWorkflowState = z.infer<typeof stateSchema>;
 export type RpeMcpReservation = NonNullable<RpeWorkflowState['mcpSessions']>[number];
 export type RpeDurableLinkage = RpeWorkflowState['links'][number];
 
-export function createRpeWorkflowStore(statePath: string) {
+export function createRpeWorkflowStore(statePath: string, previous?: string) {
   let warning: string | undefined;
   function load(): RpeWorkflowState {
     try {
-      return stateSchema.parse(JSON.parse(readFileSync(statePath, 'utf8')));
+      return stateSchema.parse(
+        JSON.parse(readFileSync(previous && !existsSync(statePath) ? previous : statePath, 'utf8'))
+      );
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
         warning =

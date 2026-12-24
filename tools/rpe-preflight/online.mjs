@@ -10,8 +10,15 @@ import catalog from '../../dist/electron/modules/rpe-workflow/component-catalog.
 import manager from '../../dist/electron/modules/rpe-workflow/component-manager.js';
 import sandbox from '../../dist/electron/modules/rpe-workflow/component-sandbox.js';
 
-const { BUNDLED, CHANNEL_URL, RELEASE_URL, downloadComponent, releaseURL, readCatalog, hash } =
-  catalog;
+const {
+  LEGACY_BUNDLE: BUNDLED,
+  CHANNEL_URL,
+  RELEASE_URL,
+  downloadComponent,
+  releaseURL,
+  readCatalog,
+  hash,
+} = catalog;
 const ref = process.env.ORIA_REVIEW_SHA || 'master';
 assert.match(ref, /^(?:master|[a-f0-9]{40})$/);
 const url = CHANNEL_URL.replace('/master/', '/' + ref + '/');
@@ -94,7 +101,7 @@ async function deliver(label, version) {
   mkdirSync(folder);
   await sandbox.verifyProbeDelivery(python, folder, version, ledger, ledger !== dbPath);
 }
-let live = new manager.RpeComponentManager(options);
+let live = new manager.RpeComponentManager({ ...options, legacyBase: true });
 async function run(type, fields = {}) {
   const state = await live.dispatch({ type, ...fields });
   assert.equal(state.problem, null, type + ' failed: ' + state.problem);
@@ -137,7 +144,7 @@ try {
   console.log('GitHub wheel, copied receipts and isolated deliveries passed', entry.sha256);
   python = basePython;
   ledger = dbPath;
-  live = new manager.RpeComponentManager(options);
+  live = new manager.RpeComponentManager({ ...options, legacyBase: true });
   assert.equal((await run('state')).current.version, entry.version);
   assert.equal(ledger, migrated);
   assert.notEqual(python, basePython);
@@ -149,12 +156,12 @@ try {
   consent = false;
   python = basePython;
   ledger = dbPath;
-  live = new manager.RpeComponentManager(options);
+  live = new manager.RpeComponentManager({ ...options, legacyBase: true });
   assert.equal((await live.dispatch({ type: 'state' })).problem, 'review-required');
   await assert.rejects(live.use(async () => true, 'capabilities'));
   assert.equal(ledger, dbPath);
   consent = true;
-  live = new manager.RpeComponentManager(options);
+  live = new manager.RpeComponentManager({ ...options, legacyBase: true });
   assert.equal((await run('state')).current.version, entry.version);
   assert.equal(ledger, migrated);
   assert.deepEqual(receipts(ledger, 1), candidate);
@@ -171,7 +178,7 @@ try {
   assert.deepEqual(prompts, ['upgrade', 'upgrade', 'resume', 'resume', 'restore']);
   assert.equal(downloads, 1);
   assert.deepEqual(ids((await run('channel', { channel: 'verified' })).available), stableIds);
-  live = new manager.RpeComponentManager(options);
+  live = new manager.RpeComponentManager({ ...options, legacyBase: true });
   const final = await run('state');
   assert.equal(final.current.version, BUNDLED.version);
   assert.equal(final.channel, 'verified');

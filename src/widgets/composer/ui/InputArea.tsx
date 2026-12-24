@@ -906,6 +906,20 @@ export function InputArea({
       request,
       attachmentPaths.map((id) => attachmentLabels[id] || getAttachmentName(id))
     );
+  const intent = documentRead(input) ? null : naturalIntent(input);
+  const reviewEnabled =
+    !hasDraftAttachments && !goalArmed && !isResponding && !isOtherSessionResponding;
+  const reviewKey = JSON.stringify([
+    sessionId,
+    rewriteProfile,
+    rewriteContext?.workspacePath,
+    rewriteContext?.gitRevision,
+    input,
+    reviewEnabled,
+  ]);
+  const [checked, setChecked] = useState<string | null>(null);
+  const reviewNeeded =
+    !!intent && (intent.kind === 'clarify' || !reviewEnabled || checked !== reviewKey);
   const submitComposer = async (contentOverride?: string) => {
     if (pendingImports > 0 || attachmentImportRef.current.pending > 0) return;
     if (!canSubmitComposer && !contentOverride?.trim()) return;
@@ -925,7 +939,7 @@ export function InputArea({
       return;
     }
     const fileIntent = attached ? null : naturalIntent(request);
-    if (fileIntent?.kind === 'clarify') {
+    if (fileIntent?.kind === 'clarify' || (fileIntent && reviewNeeded)) {
       textareaRef.current?.focus();
       return;
     }
@@ -1653,7 +1667,8 @@ export function InputArea({
   const isControlsCompact = composerWidth > 0 && composerWidth < 560;
   const isControlsTight = composerWidth > 0 && composerWidth < 420;
   const isControlsIconOnly = composerWidth > 0 && composerWidth < 300;
-  const canSend = canSubmitComposer && !isOtherSessionResponding && pendingImports === 0;
+  const canSend =
+    !reviewNeeded && canSubmitComposer && !isOtherSessionResponding && pendingImports === 0;
   // A fresh conversation uses a smaller placeholder and a lighter resting border.
   const isEmptyState = !hasMessages && !goalArmed && input === '';
 
@@ -1763,9 +1778,6 @@ export function InputArea({
     : selectedProjectName
       ? labels.projectPlaceholder
       : labels.placeholder;
-  const intent = documentRead(input) ? null : naturalIntent(input);
-  const reviewEnabled =
-    !hasDraftAttachments && !goalArmed && !isResponding && !isOtherSessionResponding;
   const effectiveSendLabel = goalArmed ? labels.setGoal : labels.send;
   const queuePanel =
     capabilities.runningSubmit === 'queue'
@@ -2017,40 +2029,21 @@ export function InputArea({
                   data-rpe-intent={intent.kind}
                   className="mx-3 mb-1 break-words text-xs text-text-400"
                 >
-                  {intent.kind === 'read' ? (
-                    language === 'zh' ? (
-                      `只读预览 · ${intent.source} 内容将发给当前模型，不写入文件`
-                    ) : (
-                      `Read only · Send ${intent.source} to the current model. No writes.`
-                    )
-                  ) : intent.kind === 'copy' ? (
-                    language === 'zh' ? (
-                      `${intent.style === 'pretty' ? '格式化' : '压缩'}副本 · 需审批 · ${intent.source} → ${intent.target} · 保留原件`
-                    ) : (
-                      `${intent.style === 'pretty' ? 'Format' : 'Minify'} · Approval required · ${intent.source} → ${intent.target} · Keep original`
-                    )
-                  ) : (
-                    <JsonReviewDraft
-                      key={JSON.stringify([
-                        sessionId,
-                        rewriteProfile,
-                        rewriteContext?.workspacePath,
-                        rewriteContext?.gitRevision,
-                        input,
-                        reviewEnabled,
-                      ])}
-                      enabled={reviewEnabled}
-                      zh={language === 'zh'}
-                      sessionId={sessionId}
-                      input={input}
-                      fill={(draft) => {
-                        nextTurn.dismiss();
-                        onInputChange(draft);
-                        setCaretPos(draft.length);
-                        textareaRef.current?.focus();
-                      }}
-                    />
-                  )}
+                  <JsonReviewDraft
+                    key={reviewKey}
+                    identity={reviewKey}
+                    verified={setChecked}
+                    enabled={reviewEnabled}
+                    zh={language === 'zh'}
+                    sessionId={sessionId}
+                    input={input}
+                    fill={(draft) => {
+                      nextTurn.dismiss();
+                      onInputChange(draft);
+                      setCaretPos(draft.length);
+                      textareaRef.current?.focus();
+                    }}
+                  />
                 </div>
               )}
               <div className="obsidian-composer-textarea-row relative">

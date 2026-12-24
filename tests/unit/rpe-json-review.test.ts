@@ -1,4 +1,8 @@
-import { naturalIntent } from '../../electron/shared/rpe-natural-intent';
+import {
+  naturalIntent,
+  resolveJsonTurn,
+  withdrawalRequest,
+} from '../../electron/shared/rpe-natural-intent';
 import { link, mkdtemp, realpath, rename, rm, symlink, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -195,4 +199,47 @@ it('does not extend the previous selection lifetime by inspecting it again', asy
   const req = await ready(previous);
   now += 1100;
   expect((await review.review(scope(), req)).kind).toBe('clarify');
+});
+
+it('keeps programming questions in chat and limits withdrawal to guidance', () => {
+  for (const text of ['帮我写一个读取 package.json 的测试', 'Write a test that reads package.json'])
+    expect(naturalIntent(text)).toBeNull();
+  for (const text of ['撤回刚才的授权', 'Cancel the previous proposal']) {
+    expect(withdrawalRequest(text)).toBe(true);
+    expect(resolveJsonTurn(text)).toEqual({ intent: { kind: 'clarify' }, plan: null });
+  }
+});
+it('keeps the Chinese lead outside the source and only fills after selection', async () => {
+  await writeFile(join(root, '订单.json'), '{}');
+  const text = '我想把订单.json格式化另存为结果.json';
+  const result = await review.review(scope(), inspect(text));
+  expect(result).toMatchObject({
+    kind: 'ready',
+    draft: { source: '订单.json', target: '结果.json' },
+  });
+  if (result.kind !== 'ready') throw new Error('Missing offer');
+  const reply = await review.review(scope(), apply(result.ticket));
+  expect(reply).toMatchObject({ kind: 'applied', text: '把 订单.json 格式化另存为 结果.json' });
+  if (reply.kind === 'applied')
+    expect(naturalIntent(reply.text)).toMatchObject({
+      kind: 'copy',
+      source: '订单.json',
+      target: '结果.json',
+    });
+  expect(await readdir(root)).not.toContain('结果.json');
+});
+it('preflights direct commands and rechecks before submission', async () => {
+  const text = 'minify stock.json as small.json';
+  expect(await review.review(scope(), inspect('preview missing.json'))).toMatchObject({
+    reason: 'missing',
+  });
+  expect(await review.review(scope(), inspect(text))).toMatchObject({ kind: 'ready' });
+  await writeFile(file, '[]');
+  await expect(review.begin(scope())(text, copy)).rejects.toThrow(/changed/);
+  await writeFile(join(root, 'small.json'), '{}');
+  expect(await review.review(scope(), inspect(text))).toMatchObject({ reason: 'exists' });
+  await writeFile(file, ' '.repeat(8193));
+  expect(await review.review(scope(), inspect('preview stock.json'))).toMatchObject({
+    reason: 'too-large',
+  });
 });

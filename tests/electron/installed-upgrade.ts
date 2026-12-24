@@ -27,7 +27,10 @@ export async function verifyInstalledUpgrade(
     const component = await page.evaluate(() =>
       window.electronAPI.rpeWorkflow!.component!({ type: 'state' })
     );
-    expect(component.current).toMatchObject({ version: '2.4.2', track: 'bundled' });
+    expect(component.current).toMatchObject({
+      version: process.env.ORIA_UPGRADE_CANDIDATE === 'true' ? '2.5.0' : '2.4.2',
+      track: 'bundled',
+    });
     expect(component.problem).not.toBe('review-required');
     const state = await page.evaluate(async (seed) => {
       const core = window.electronAPI.oriaCore;

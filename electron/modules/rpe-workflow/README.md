@@ -366,4 +366,14 @@ authorize recovery. The renderer sends only the session and one-use ticket.
 The main process checks the original scope again before invoking the built-in
 tool. Recovery may return untrusted text or create a pending proposal. It cannot
 confirm or execute one. An uncertain result is never retried automatically.
-The bundled 2.4.2 component does not support this scoped path.
+Beta.15 bundles 2.5.0. Fresh installs and migrations use desktop-v1/host.sqlite
+and state-v1.json. Startup validates the old selection, snapshots an idle ledger,
+checks receipts and database integrity in staging, then promotes the directory.
+The previous desktop keeps its own profile state. Version pinning, pending approvals
+and inconsistent metadata require review. A changed old ledger requires consent to
+resume the new one. Never combine the generations. See the [rollback guide](../../../runtime/rpe-wheels/UPDATES.md).
+
+Natural JSON requests use a shared interpretation for direct and suggested text.
+A file preflight checks existence, identity, preview limits and destination collisions.
+A suggestion edits only the composer. Withdrawal guidance focuses a review without
+mutating it. The Host still requires separate confirmation and execution.

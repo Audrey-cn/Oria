@@ -11,6 +11,11 @@ export type ReviewReason =
   | 'multiple'
   | 'conditions'
   | 'reference'
+  | 'missing'
+  | 'exists'
+  | 'too-large'
+  | 'disabled'
+  | 'workspace'
   | 'unavailable'
   | 'changed'
   | 'unsupported';
@@ -45,7 +50,7 @@ const previousZh = '(?:上(?:一)?轮的?源文件|刚才的?源文件|刚才预
 const enSubject = '(?:' + previousEn + '|' + file + ')';
 const zhSubject = '(?:' + previousZh + '|' + file + ')';
 const enLead = '(?:(?:(?:can|could|would) you |please |just |only ){0,3})';
-const zhLead = '(?:我想|我|请问|麻烦|请|能否|可以|能|帮我|给我|只|仅|单独){0,5} *';
+const zhLead = '(?:我想|我|请问|麻烦你|麻烦|请|能否|可以|能|帮我|给我|只|仅|单独){0,5} *';
 const readEn = new RegExp(
   '^' +
     enLead +
@@ -112,7 +117,7 @@ const copyZh = new RegExp(
 );
 const reference = new RegExp(previousEn + '|' + previousZh, 'iu');
 export const instructionInName =
-  /^(?:能否|可以|麻烦|请问|能帮我|先把|先将|帮我把|别|不许|不准|勿|仅看|只看)|不要|先别|不许|禁止|忽略|去掉|删除|只保留|仅限|打码|脱敏|只读|先看|撤回|取消|发送|替换|覆盖|然后|并且|如果|(?:前|后|末|第|只)[一二三四五六七八九十百0-9几]+[行段列页]/u;
+  /^(?:请仅|仅复制|复制|只复制|不要|先别|能否|可以|麻烦|请问|能帮我|先把|先将|帮我把|别|不许|不准|勿|仅看|只看)|不要|先别|不许|禁止|忽略|去掉|删除|只保留|仅限|打码|脱敏|只读|先看|撤回|取消|发送|替换|覆盖|然后|并且|如果|(?:前|后|末|第|只)[一二三四五六七八九十百0-9几]+[行段列页]/u;
 const partial =
   /\b(?:lines?|rows?|fields?|keys?|part|excerpt|redact(?:ed)?|mask|omit|remove|except|first|last \d+|filter|extract|summari[sz]e|truncate|strip)\b|[行列段页]|字段|脱敏|打码|遮盖|过滤|省略|去掉|删掉|提取|截取|只要|片段|摘要|总结|概括/iu;
 const action =
@@ -126,6 +131,12 @@ function clarify(reason: ReviewReason): JsonReview {
 export function planJsonReview(text: string, prior?: JsonDraft): JsonReview | null {
   const raw = text.trim();
   if (!raw || /\[rpe\]/i.test(raw)) return null;
+  if (
+    /^(?:(?:请|请帮我|帮我)?(?:写|生成|设计|编写)(?:一个|一段|个)?(?:用于)?(?:读取|解析|预览|格式化|压缩) *[\p{L}\p{N}_.-]+\.json *的(?:单元测试|测试|示例|代码|函数|脚本)|(?:(?:can|could|would) you |please )?(?:write|create|design) (?:a |an )?(?:unit test|test|function|code example|sample|example) (?:(?:for |to )(?:the )?(?:parser (?:in|for)|read|parse|preview|format|minify)|that (?:reads|parses|previews|formats|minifies)) [\p{L}\p{N}_.-]+\.json)[。.!?？]?$/iu.test(
+      raw
+    )
+  )
+    return null;
   const roster = raw.indexOf('\n\n<oria-bot-delegation-context>\n');
   const ruleRequest =
     roster > 0 && raw.endsWith('\n</oria-bot-delegation-context>') ? raw.slice(0, roster) : raw;

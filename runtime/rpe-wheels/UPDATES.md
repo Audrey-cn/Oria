@@ -1,5 +1,17 @@
 # RPE 独立组件更新
 
+## Beta.15 桌面升级 / Desktop upgrade
+
+Beta.15 内置 2.5.0。独立组件的签名渠道不变。升级前完成或取消旧任务，在原版解除旧版本固定，完全退出应用和网关，备份整个用户数据目录和工作区。原本关闭的连接器仍然关闭。受限 JSON 操作需在连接器中启用 RPE，并在会话工作区使用。预填只改输入框，预览会在发送后向当前模型提供文件内容。
+
+新桌面从原版当前选中的账本复制，在 `rpe-workflow/desktop-v1` 使用独立的新版库。原账本、版本选择和关联索引保留。固定旧版、待处理审批或无法核实的记录会暂停工作流。回到原版处理后重启，切勿改名覆盖数据库。回退不会撤销已写出的文件。再次升级如检测到旧账本变化，会询问是否继续使用已保存的新版账本，两边记录不会自动合并或重放。
+
+**Windows** 请先完全退出应用和网关，另存升级后的完整资料，再将升级前的离线备份恢复到原路径并使用原版。不要在旧版直接打开新版资料。没有升级前备份请保留新版。macOS 和 Linux 也建议先备份再切换。
+
+Beta.15 bundles 2.5.0. The separate signed channels are unchanged. Finish or cancel old tasks, unpin the older build, exit Oria and its gateway and back up the entire profile and workspace. The new desktop copies the selected ledger to a separate generation. It preserves the original ledger, selection and links. If the old ledger changes later, resuming the newer copy requires confirmation. Records stay separate and output files persist. On Windows, save the upgraded profile separately and restore the complete pre-upgrade offline backup at its original path before running the previous app. Stay on the newer version if the backup is unavailable.
+
+The independent component rehearsal below targets the Beta.14 base. The installer rehearsal checks the Beta.15 embedded runtime separately.
+
 ## 在 Oria 里选择版本
 
 在安装版的连接器列表打开 **RPE-Harness → 详情**。打开「版本管理」可以选择渠道、固定当前版本、回退上一个版本、恢复应用内置版，或用系统文件选择器导入已签名的 `.oria-rpe` 文件。开发环境继续使用本地配置，禁止通过此入口换包。

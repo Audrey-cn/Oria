@@ -503,6 +503,10 @@ def _latched_stop_cause(authority, session_id, generation):
 
 def _with_stop_cause(accepted, worker):
     """The wire result carries no interruption cause; the owner recorded which stop it sent."""
+    if accepted.get('oria_rpe_no_dispatch') is True and worker.stop.is_set():
+        # A Stop may arrive after the result frame and before the worker's finished frame.
+        accepted = dict(accepted)
+        accepted.pop('oria_rpe_no_dispatch')
     if accepted.get('interrupted') and worker.stop_cause:
         return {**accepted, 'interrupt_message': worker.stop_cause}
     return accepted
@@ -740,6 +744,8 @@ async def execute_managed(authority, ref, row, policy):
                 with suppress(subprocess.TimeoutExpired):
                     await asyncio.to_thread(process.wait, 10)
                 accepted = _with_stop_cause(accepted, worker)
+                if accepted.get('session_id') != scope['session_id']:
+                    accepted.pop('oria_rpe_no_dispatch', None)
                 # Like in-process execution, settlement belongs to the drain's stream lock.
                 authority.pending_results[row['admission_id']] = {
                     'result': {**accepted, 'local_viewer': True}, 'usage': usage,

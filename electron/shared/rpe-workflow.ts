@@ -140,7 +140,17 @@ export interface RpeConfirmTaskInput extends RpeShowTaskInput {
   digest: string;
   generation: number;
 }
+export interface RpeReviewBinding {
+  sessionId: string;
+  reviewId: string;
+  proposalId: string;
+  digest: string;
+  confirmationId: string | null;
+}
+
 export interface RpeCancelTaskInput extends RpeShowTaskInput {
+  /** Internal Host clients may cancel by operation. Desktop IPC always requires the reviewed version. */
+  reviewBinding?: RpeReviewBinding;
   expectedGeneration: number;
   reason?: string;
 }
@@ -166,6 +176,7 @@ export interface RpeRuleSharing {
 }
 
 export interface RpeProposalReview {
+  hostProposalId?: string;
   canWithdrawRule?: boolean;
   canShareRule?: boolean;
   sharedRule?: boolean;
@@ -253,3 +264,27 @@ export type RpeComponentAction =
   | { type: 'channel'; channel: RpeChannel }
   | { type: 'pin' | 'autoCheck'; value: boolean }
   | { type: 'install'; sha256: string };
+
+export const RPE_SCOPED_JSON_RECOVERY_OFFERED = 'rpe.scoped-json-recovery-offered';
+
+export interface RpeScopedJsonRecoveryRef {
+  sessionId: string;
+  recoveryId: string;
+}
+
+export type RpeScopedJsonRecoveryDiscard = Pick<RpeScopedJsonRecoveryRef, 'sessionId'> &
+  Partial<Pick<RpeScopedJsonRecoveryRef, 'recoveryId'>>;
+
+export interface RpeScopedJsonRecoveryOffer extends RpeScopedJsonRecoveryRef {
+  expiresAt: number;
+  originalPrompt: string;
+  plan:
+    | { kind: 'read'; source: string }
+    | { kind: 'copy'; source: string; target: string; style: 'pretty' | 'minify' };
+}
+
+export type RpeScopedJsonRecoveryResult =
+  | { kind: 'preview'; text: string }
+  | { kind: 'pending-review' }
+  | { kind: 'unavailable' }
+  | { kind: 'unconfirmed' };

@@ -62,7 +62,7 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
               arguments: JSON.stringify({
                 task: match[0],
                 input_path: 'order.json',
-                output_path: match[1] + '.json',
+                output_path: match[1] === 'denied' ? 'unrequested.json' : match[1] + '.json',
                 style: 'pretty',
               }),
             },
@@ -208,6 +208,24 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
         await expect
           .poll(() => offered.filter((phase) => phase === name), { timeout: 20_000 })
           .toEqual([name]);
+        if (name === 'denied') {
+          // The local peer changed the destination. Only the user's original plan may resume.
+          const resume = page.getByRole('button', {
+            name: /^(Create proposal only|仅创建待审核提案)$/u,
+          });
+          await expect(resume).toBeVisible({ timeout: 30000 });
+          expect(await added()).toEqual([]);
+          expect(existsSync(path.join(activeWorkspace, 'unrequested.json'))).toBe(false);
+          expect(existsSync(path.join(activeWorkspace, 'denied.json'))).toBe(false);
+          const button = await resume.boundingBox();
+          const editor = await composer.boundingBox();
+          expect(
+            button && editor && button.y + button.height <= editor.y,
+            'Recovery must sit above the input'
+          ).toBe(true);
+          await resume.click({ timeout: 10000 });
+          await expect(page.getByText(/Proposal awaiting review|提案等待审核/)).toBeVisible();
+        }
         await expect
           .poll(async () => (await added()).map(({ state, status }) => ({ state, status })), {
             timeout: 30_000,
@@ -267,11 +285,19 @@ test('packaged composer submits scoped RPE proposals with separate review and ex
     const deniedPath = path.join(activeWorkspace, 'denied.json');
     const denied = await makeDraft('denied');
     expect(denied.state).toBe('awaiting_confirmation');
+    expect(existsSync(path.join(activeWorkspace, 'unrequested.json'))).toBe(false);
     const reject = panel
       .getByRole('button', { name: /^(Reject proposal|拒绝提案)$/u })
       .and(panel.locator('button:enabled'));
     await expect(reject).toHaveCount(1);
     await reject.click();
+    await expect(panel.getByText(denied.operationId!, { exact: false }).last()).toBeVisible();
+    expect(await show(denied.operationId!)).toMatchObject({
+      status: 'awaiting_confirmation',
+      runId: null,
+    });
+    expect(existsSync(deniedPath)).toBe(false);
+    await panel.getByRole('button', { name: /^(Confirm withdrawal|确认撤回)$/u }).click();
     await expect
       .poll(() => show(denied.operationId!))
       .toMatchObject({ status: 'cancelled', runId: null });

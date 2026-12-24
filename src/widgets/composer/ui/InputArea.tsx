@@ -107,6 +107,8 @@ interface InputAreaProps {
   selectedProjectName?: string;
   language: AppSettings['language'];
   hasMessages: boolean;
+  /** Reserve measured space for interactive notices outside the submit form. */
+  composerNotice?: ReactNode;
   chatMaxWidth?: string;
   rightInset?: number;
   agentStatus: 'configured' | 'preview' | 'error';
@@ -240,6 +242,7 @@ export function InputArea({
   selectedProjectName,
   language,
   hasMessages,
+  composerNotice,
   chatMaxWidth = 'var(--thread-content-max-width)',
   rightInset = 0,
   agentStatus,
@@ -1784,6 +1787,7 @@ export function InputArea({
       className="pointer-events-none absolute bottom-0 left-0 right-0 z-panel"
       style={{ right: rightInset || undefined }}
     >
+      {composerNotice}
       <form
         className="obsidian-composer-form pointer-events-auto mx-auto w-full pb-3"
         style={{ boxSizing: 'border-box', maxWidth: chatMaxWidth }}

@@ -28,6 +28,15 @@ const cancelSchema = z
   .object({
     operationId: identifierSchema,
     expectedGeneration: generationSchema,
+    reviewBinding: z
+      .object({
+        sessionId: identifierSchema,
+        reviewId: identifierSchema,
+        proposalId: identifierSchema,
+        digest: identifierSchema,
+        confirmationId: identifierSchema.nullable(),
+      })
+      .strict(),
     reason: z
       .string()
       .max(4096)

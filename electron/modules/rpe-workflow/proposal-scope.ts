@@ -21,3 +21,35 @@ export function proposalScope(text: string): string | null {
   if (!parts || parts[2].toLowerCase() === parts[3].toLowerCase()) return 'preview';
   return createHash('sha256').update(request, 'utf8').digest('hex');
 }
+
+export type TrustedRpeJsonPlan = Readonly<
+  | { kind: 'read'; scope: string; parameters: Readonly<{ input_path: string }> }
+  | {
+      kind: 'copy';
+      scope: string;
+      parameters: Readonly<{
+        task: string;
+        input_path: string;
+        output_path: string;
+        style: 'pretty' | 'minify';
+      }>;
+    }
+>;
+
+export function recoveryPlan(text: string): TrustedRpeJsonPlan | null {
+  const intent = naturalIntent(text.trim());
+  const scope = proposalScope(text);
+  if (!scope || !intent || intent.kind === 'clarify') return null;
+  return intent.kind === 'read'
+    ? { kind: 'read', scope, parameters: { input_path: intent.source } }
+    : {
+        kind: 'copy',
+        scope,
+        parameters: {
+          task: text.trim(),
+          input_path: intent.source,
+          output_path: intent.target,
+          style: intent.style,
+        },
+      };
+}

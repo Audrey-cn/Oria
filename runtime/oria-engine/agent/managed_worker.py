@@ -33,7 +33,8 @@ RESULT_FIELDS = ('final_response', 'failed', 'interrupted', 'completed', 'partia
                  'cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens',
                  'estimated_cost_usd', 'cost_status', 'cost_source', 'service_tier', 'failure_reason',
                  'session_id', 'requested_model', 'served_model', '_turn_input_tokens', '_turn_output_tokens',
-                 'failure_retryable', 'failure_resets_at', 'billing_block', 'free_tier', 'usage_window_message')
+                 'failure_retryable', 'failure_resets_at', 'billing_block', 'free_tier', 'usage_window_message',
+                 'oria_rpe_no_dispatch')
 # The structured fields and their allowed keys: ``billing_block`` (``agent/billing_links.BillingBlock``
 # plus ``unverified``) and ``free_tier`` (``agent/turn_recovery._stamp_free_tier``). With
 # ``failure_reason``, ``failure_retryable`` and ``failure_resets_at`` they are what
@@ -68,6 +69,8 @@ def accept_result(result):
             or any(result.get(key) is not None and not _structured(key, result[key]) for key in STRUCTURED_FIELDS)
             or any(not _scalar(value) for key, value in result.items()
                    if key != 'final_response' and key not in STRUCTURED_FIELDS)):
+        raise ValueError('invalid_worker_result')
+    if 'oria_rpe_no_dispatch' in result and result['oria_rpe_no_dispatch'] is not True:
         raise ValueError('invalid_worker_result')
     accepted = dict(result)
     for key in STRUCTURED_FIELDS:

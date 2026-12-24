@@ -1782,6 +1782,10 @@ def _run_conversation_turn(
         max_compression_attempts=getattr(agent, "max_compression_attempts", 3),
         **{f.name: getattr(_ctx, f.name.lstrip("_")) for f in fields(_LoopState) if f.name in _CTX_FIELDS},
     )
+    # The direct app-server path and a scripted prelude can run tools before the local guard.
+    # MoA is also outside this single-response evidence contract.
+    recovery_possible = prelude is None and moa_config is None and getattr(agent, "api_mode", None) != "codex_app_server"
+    recovery_no_dispatch = False
     if (early_result := _turn_without_loop(agent, s, _ctx.plugin_block_message)) is not None:
         return early_result
 
@@ -1819,13 +1823,33 @@ def _run_conversation_turn(
             continue
 
         try:
-            _ri = _run_phase(normalize_model_response, agent, s)
-            if _ri.action == "return":
-                return _ri.result
-            if _ri.action == "continue":
-                continue
-            from agent.scoped_json_turn import guard_response
-            guard_response(s.assistant_message, getattr(agent, 'valid_tool_names', ()), s.finish_reason)
+            from agent.scoped_json_turn import (
+                guard_response, scoped_json_active, scoped_json_no_dispatch,
+            )
+            if scoped_json_active() and s.finish_reason not in ("stop", "tool_calls"):
+                # Incomplete output must not reach the generic provider resend path.
+                from agent.transports.types import NormalizedResponse
+                s.assistant_message = NormalizedResponse(None, None, s.finish_reason)
+            else:
+                _ri = _run_phase(normalize_model_response, agent, s)
+                if _ri.action == "return":
+                    return _ri.result
+                if _ri.action == "continue":
+                    continue
+            cancelled = getattr(agent, "_interrupt_requested", False) is True
+            current = not (cancelled or getattr(agent, "_turn_user_intervened", False) is True)
+            if guard_response(
+                s.assistant_message, getattr(agent, "valid_tool_names", ()), s.finish_reason,
+                current=current,
+            ):
+                # This is the local outcome, not another model or tool round.
+                s.final_response = s.assistant_message.content
+                s._turn_exit_reason = "text_response(scoped_json_stopped)"
+                s.interrupted = cancelled
+                recovery_no_dispatch = recovery_possible and scoped_json_no_dispatch(
+                    s.messages, s.current_turn_user_idx, s.response,
+                )
+                break
             _v = _run_phase(
                 run_tool_round if s.assistant_message.tool_calls else finish_text_response, agent, s
             )
@@ -1840,6 +1864,11 @@ def _run_conversation_turn(
                 break
 
     result = _finalize_from_state(agent, s)
+    if (recovery_no_dispatch and result.get("completed") is True
+            and not any(result.get(key) for key in ("failed", "partial", "interrupted", "error"))
+            and getattr(agent, "_interrupt_requested", False) is not True
+            and getattr(agent, "_turn_user_intervened", False) is not True):
+        result["oria_rpe_no_dispatch"] = True
     if s._compression_timeout_exhausted:
         # Reuse the gateway's context-recovery contract: transcript stays intact while
         # future input can move to a clean session (#98722).

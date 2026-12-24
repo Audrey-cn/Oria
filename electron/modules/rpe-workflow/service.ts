@@ -949,6 +949,20 @@ export function createRpeWorkflowService(options: ServiceOptions) {
           (review): review is RpeProposalReview =>
             review !== null && operationIds.has(review.operationId)
         );
+      // A ledger card has its own ID. Match it to the actual Host proposal separately.
+      for (const row of projected) {
+        const link = ownedLink(ownerId, row.operationId);
+        if (
+          link?.proposalId &&
+          link.sessionId === sessionId &&
+          link.digest === row.digest &&
+          link.generation === row.generation &&
+          link.confirmationId === row.confirmationId &&
+          link.status === row.state &&
+          link.runId === row.runId
+        )
+          row.hostProposalId = link.proposalId;
+      }
       const currentByProfile = new Map<string, Set<string>>();
       for (const review of projected) {
         const link = durableLinks.get(review.operationId);
@@ -1457,6 +1471,85 @@ export function createRpeWorkflowService(options: ServiceOptions) {
   }
 
   async function cancelTask(ownerId: number, input: RpeCancelTaskInput): Promise<RpeTaskView> {
+    const binding = input.reviewBinding;
+    if (binding) {
+      const { operationId, expectedGeneration } = input;
+      const { sessionId, reviewId, proposalId, digest, confirmationId } = binding;
+      const unavailable = () =>
+        new Error('Review changed or unavailable. Check the latest receipt.');
+      const hostOwner = owner(ownerId);
+      const initial = ownedLink(ownerId, operationId);
+      if (!initial || initial.sessionId !== sessionId || !enabledOwners.has(ownerId))
+        throw unavailable();
+      const scope = await currentReservation(ownerId, sessionId);
+      const state = confirmationId === null ? 'awaiting_confirmation' : 'confirmed';
+      const rows = await listReviews(ownerId, sessionId);
+      const matches = rows.filter(
+        (row) =>
+          row.operationId === operationId ||
+          row.id === reviewId ||
+          row.hostProposalId === proposalId
+      );
+      const row = matches[0];
+      if (
+        matches.length !== 1 ||
+        row.id !== reviewId ||
+        row.operationId !== operationId ||
+        row.hostProposalId !== proposalId ||
+        row.digest !== digest ||
+        row.generation !== expectedGeneration ||
+        row.state !== state ||
+        row.status !== (confirmationId === null ? 'pending' : 'approved') ||
+        row.confirmationId !== confirmationId ||
+        row.runId !== null
+      )
+        throw unavailable();
+      const link = ownedLink(ownerId, operationId);
+      if (!link || link.workspace !== initial.workspace || link.sessionId !== sessionId)
+        throw unavailable();
+      // Do not project a stale read into the cache while another window may be acting.
+      const raw = await options.runner.runHostCommand(args('show', operationId, ownerId));
+      const view = project(ownerId, raw, operationId);
+      const durable = durableLinks.get(operationId);
+      const context = record(raw.host_context);
+      const current = await currentReservation(ownerId, sessionId);
+      // A successful concurrent show replaces the cache entry, even if only
+      // updatedAt changed. Bind the job and all decision fields, not the object.
+      const latest = ownedLink(ownerId, operationId);
+      if (
+        disposed ||
+        !enabledOwners.has(ownerId) ||
+        owner(ownerId) !== hostOwner ||
+        !latest ||
+        latest.jobId !== link.jobId ||
+        latest.operationId !== operationId ||
+        latest.sessionId !== sessionId ||
+        latest.workspace !== link.workspace ||
+        latest.proposalId !== proposalId ||
+        latest.digest !== digest ||
+        latest.generation !== expectedGeneration ||
+        latest.confirmationId !== confirmationId ||
+        latest.runId !== null ||
+        latest.status !== state ||
+        scope?.reservation !== current?.reservation ||
+        (durable?.reviewSessionId &&
+          (!current ||
+            current.reservation.sessionId !== durable.sessionId ||
+            current.workspace !== link.workspace)) ||
+        raw.owner !== hostOwner ||
+        raw.operation_id !== operationId ||
+        context?.session_id !== (durable?.sessionId ?? sessionId) ||
+        context.workspace !== link.workspace ||
+        view.proposalId !== proposalId ||
+        view.digest !== digest ||
+        view.generation !== expectedGeneration ||
+        view.confirmationId !== confirmationId ||
+        view.runId !== null ||
+        view.status !== state
+      )
+        throw unavailable();
+      // The Host checks this generation again inside its cancellation transaction.
+    }
     const command = [
       'cancel',
       input.operationId,

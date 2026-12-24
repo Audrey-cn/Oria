@@ -65,6 +65,15 @@ def completion_payload(row, settled, response, captured):
     # Only the agent's reuse site sets this (never inferred from equal text): the
     # final repeats a reply the viewer already painted, so it settles in place.
     captured_result = (captured or {}).get('result') or {}
+    if captured_result.get('oria_rpe_no_dispatch') is True:
+        spec = (row.get('payload', {}).get('surface_v1') or {}).get('oria_rpe_stdio') or {}
+        submission = row.get('request_id')
+        if (complete['status'] == 'complete' and not settled.get('tool_warning')
+                and captured_result.get('completed') is True
+                and not any(captured_result.get(key) for key in ('failed', 'partial', 'interrupted', 'error'))
+                and spec.get('deterministic_recovery') is True and isinstance(submission, str) and submission):
+            complete['oria_rpe_no_dispatch'] = True
+            complete['oria_rpe_submission_id'] = submission
     if (complete['status'] == 'error' and captured_result.get('partial') is True
             and isinstance(response, str) and response.strip()
             and response.strip() != str(captured_result.get('error') or '').strip()

@@ -1,7 +1,7 @@
 import { recoveryReply } from './ipc-recovery';
 import { BrowserWindow, ipcMain, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import {
   OriaCoreTurnQueueConflictError,
@@ -178,6 +178,9 @@ export const ORIA_CORE_RUNTIME_CHANNELS = {
   getPromptReceipt: 'oria-engine:get-prompt-receipt',
   resolveUnknownPrompt: 'oria-engine:resolve-unknown-prompt',
   submitPrompt: 'oria-engine:submit-prompt',
+  getScopedJsonRecovery: 'oria-engine:get-scoped-json-recovery',
+  continueScopedJsonRecovery: 'oria-engine:continue-scoped-json-recovery',
+  discardScopedJsonRecovery: 'oria-engine:discard-scoped-json-recovery',
   getGoalStatus: 'oria-engine:get-goal-status',
   setGoal: 'oria-engine:set-goal',
   draftGoal: 'oria-engine:draft-goal',
@@ -761,6 +764,26 @@ export function registerOriaCoreRuntimeIpc(
       invalidInput('prompt', input, promptSubmitSchema) as z.infer<typeof promptSubmitSchema>
     )
   );
+  ipcMain.handle(ORIA_CORE_RUNTIME_CHANNELS.getScopedJsonRecovery, (event, sessionId) => {
+    const id = z.string().min(1).max(512).parse(sessionId);
+    const ownerId = requireAuthorizedSession(event, id);
+    return readForOwner(event, () => service.getScopedJsonRecovery(ownerId, id));
+  });
+  const rpeRecoverySchema = z
+    .object({
+      sessionId: z.string().min(1).max(512),
+      recoveryId: z.string().uuid(),
+    })
+    .strict();
+  ipcMain.handle(ORIA_CORE_RUNTIME_CHANNELS.continueScopedJsonRecovery, (event, input) => {
+    const ref = rpeRecoverySchema.parse(input);
+    const ownerId = requireAuthorizedSession(event, ref.sessionId);
+    return readForOwner(event, () => service.continueScopedJsonRecovery(ownerId, ref));
+  });
+  ipcMain.handle(ORIA_CORE_RUNTIME_CHANNELS.discardScopedJsonRecovery, (event, input) => {
+    const ref = rpeRecoverySchema.partial({ recoveryId: true }).parse(input);
+    return service.discardScopedJsonRecovery(requireAuthorizedSession(event, ref.sessionId), ref);
+  });
   ipcMain.handle(ORIA_CORE_RUNTIME_CHANNELS.getGoalStatus, (event, input) => {
     const parsed = invalidInput('goal status input', input, goalSessionSchema) as z.infer<
       typeof goalSessionSchema

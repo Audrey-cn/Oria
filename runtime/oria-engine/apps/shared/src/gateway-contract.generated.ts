@@ -7948,6 +7948,8 @@ export interface MessageCompletePayload {
   text?: string | unknown
   usage?: Usage | null
   status?: TurnStatus | null
+  oria_rpe_no_dispatch?: boolean | null
+  oria_rpe_submission_id?: string | null
   reasoning?: string | null
   warning?: string | null
   response_previewed?: boolean | null

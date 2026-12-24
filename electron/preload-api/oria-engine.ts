@@ -1077,6 +1077,15 @@ export interface OriaCoreRendererApi extends OriaCoreGroupApi {
     text: string;
     attachmentIds?: string[];
   }): Promise<{ accepted: true }>;
+  getScopedJsonRecovery(
+    sessionId: string
+  ): Promise<import('../shared/rpe-workflow').RpeScopedJsonRecoveryOffer | null>;
+  continueScopedJsonRecovery(
+    input: import('../shared/rpe-workflow').RpeScopedJsonRecoveryRef
+  ): Promise<import('../shared/rpe-workflow').RpeScopedJsonRecoveryResult>;
+  discardScopedJsonRecovery(
+    input: import('../shared/rpe-workflow').RpeScopedJsonRecoveryDiscard
+  ): Promise<boolean>;
   getGoalStatus(input: { sessionId: string }): Promise<OriaCoreGoalCommandReceipt>;
   setGoal(input: { sessionId: string; objective: string }): Promise<OriaCoreGoalSetReceipt>;
   draftGoal(input: { sessionId: string; objective: string }): Promise<OriaCoreGoalSetReceipt>;
@@ -1773,6 +1782,21 @@ export function createOriaCoreRuntimeApi(ipcRenderer: IpcRenderer): OriaCoreRend
         .then(unwrapRecovery),
     submitPrompt: (input) =>
       ipcRenderer.invoke(ch('oria-engine:submit-prompt') satisfies InvokeChannelName, input),
+    getScopedJsonRecovery: (sessionId) =>
+      ipcRenderer.invoke(
+        ch('oria-engine:get-scoped-json-recovery') satisfies InvokeChannelName,
+        sessionId
+      ),
+    continueScopedJsonRecovery: (input) =>
+      ipcRenderer.invoke(
+        ch('oria-engine:continue-scoped-json-recovery') satisfies InvokeChannelName,
+        input
+      ),
+    discardScopedJsonRecovery: (input) =>
+      ipcRenderer.invoke(
+        ch('oria-engine:discard-scoped-json-recovery') satisfies InvokeChannelName,
+        input
+      ),
     getGoalStatus: (input) =>
       ipcRenderer.invoke(ch('oria-engine:get-goal-status') satisfies InvokeChannelName, input),
     setGoal: (input) =>

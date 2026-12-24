@@ -9,6 +9,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import ledger from '../../dist/electron/modules/proposal-ledger/service.js';
+import recovery from '../../dist/electron/modules/rpe-workflow/scoped-json-recovery.js';
+import scope from '../../dist/electron/modules/rpe-workflow/proposal-scope.js';
 import service from '../../dist/electron/modules/rpe-workflow/service.js';
 import runner from '../../dist/electron/modules/rpe-workflow/runner.js';
 import connector from '../../dist/electron/modules/rpe-workflow/mcp-connector.js';
@@ -38,8 +41,22 @@ function newerLedger(name, pythonPath) {
   writeFileSync(source, sourceBytes, { flag: 'wx' });
   const dbPath = join(dir, 'host.sqlite3');
   const statePath = join(dir, 'host-state.json');
+  const host = createRpeHostCliRunner({ managedDbPath: dbPath, pythonPath });
+  let duringRead;
   const service = createRpeWorkflowService({
-    runner: createRpeHostCliRunner({ managedDbPath: dbPath, pythonPath }),
+    reviewLedger: ledger.createProposalLedgerService({ rootPath: join(dir, 'reviews') }),
+    runner: {
+      ...host,
+      async runHostCommand(args) {
+        const result = await host.runHostCommand(args);
+        if (args[0] === 'show' && duringRead) {
+          const callback = duringRead;
+          duringRead = undefined;
+          await callback();
+        }
+        return result;
+      },
+    },
     bundledOriaCoreVersion: 'synthetic-repro',
     dbPath,
     statePath,
@@ -49,7 +66,15 @@ function newerLedger(name, pythonPath) {
     assert.deepEqual(readdirSync(workspace).sort(), ['order.json', ...names].sort());
     assert.deepEqual(readFileSync(source), sourceBytes);
   };
-  return { service, workspace, dbPath, filesAre };
+  return {
+    service,
+    workspace,
+    dbPath,
+    filesAre,
+    onNextRead(callback) {
+      duringRead = callback;
+    },
+  };
 }
 
 function callMcp(config, cwd, expectedTool, args, outsideScope) {
@@ -112,6 +137,24 @@ try {
       return existsSync(file) ? readFileSync(file) : null;
     });
   const beforeRead = ledgerBytes();
+  const plan = scope.recoveryPlan('preview order.json');
+  let validated = 0;
+  let dispatched = 0;
+  const recovered = await recovery.callScopedRpeJsonPlan(
+    readConfig,
+    plan,
+    async () => {
+      assert.deepEqual(await config(current, 'preview-session', 'preview order.json'), readConfig);
+      validated++;
+    },
+    () => {
+      dispatched++;
+    }
+  );
+  assert.equal(validated, 2);
+  assert.equal(dispatched, 1);
+  assert.equal(recovered?.kind, 'preview');
+  assert.deepEqual(JSON.parse(recovered.text), JSON.parse(sourceBytes.toString()));
   const preview = callMcp(
     readConfig,
     current.workspace,
@@ -175,11 +218,49 @@ try {
 
   const declined = await propose('decline-session', 'declined.json');
   pass('copy_pending', { receipt: declined.status, digestReadBack: true, outputAbsent: true });
+  const [card] = await current.service.listReviews(ownerId, 'decline-session');
+  assert.ok(card?.hostProposalId && card?.id);
+  const reviewBinding = {
+    sessionId: 'decline-session',
+    reviewId: card.id,
+    proposalId: card.hostProposalId,
+    digest: card.digest,
+    confirmationId: null,
+  };
+  for (const field of Object.keys(reviewBinding)) {
+    await assert.rejects(
+      current.service.cancelTask(ownerId, {
+        operationId: declined.operationId,
+        expectedGeneration: declined.generation,
+        reviewBinding: { ...reviewBinding, [field]: 'stale' },
+      }),
+      /Review changed/
+    );
+  }
+  await assert.rejects(
+    current.service.cancelTask(ownerId, {
+      operationId: declined.operationId,
+      expectedGeneration: declined.generation + 1,
+      reviewBinding,
+    }),
+    /Review changed/
+  );
+  // The review UI may poll the same operation while the Host read is in flight.
+  let refreshed = false;
+  current.onNextRead(async () => {
+    const concurrent = await current.service.showTask(ownerId, {
+      operationId: declined.operationId,
+    });
+    assert.equal(concurrent.status, 'awaiting_confirmation');
+    refreshed = true;
+  });
   const cancellation = await current.service.cancelTask(ownerId, {
     operationId: declined.operationId,
     expectedGeneration: declined.generation,
+    reviewBinding,
     reason: 'Declined by the synthetic reviewer',
   });
+  assert.equal(refreshed, true);
   assert.equal(cancellation.status, 'cancelled');
   const declinedReadback = await current.service.showTask(ownerId, {
     operationId: declined.operationId,
@@ -189,6 +270,60 @@ try {
   assert.equal(declinedReadback.runId, null);
   current.filesAre();
   pass('declined_no_write', { receipt: declinedReadback.status, outputAbsent: true });
+
+  // A recovered copy must stop at review. Check withdrawal after confirmation,
+  // including a stale reference to the very same operation before confirmation.
+  const sessionId = 'resume-session';
+  const prompt = 'format order.json as resumed.json';
+  const configForCopy = await config(current, sessionId, prompt);
+  const copyPlan = scope.recoveryPlan(prompt);
+  const recoveredCopy = await recovery.callScopedRpeJsonPlan(
+    configForCopy,
+    copyPlan,
+    async () => {
+      assert.deepEqual(await config(current, sessionId, prompt), configForCopy);
+    },
+    () => {}
+  );
+  assert.equal(recoveredCopy?.kind, 'proposal');
+  const operationId = recoveredCopy.operationId;
+  const pending = await current.service.adoptMcpTask(ownerId, {
+    operationId,
+    sessionId,
+    workspace: current.workspace,
+    profile,
+  });
+  assert.equal(pending?.status, 'awaiting_confirmation');
+  assert.equal(pending.confirmationId, null);
+  assert.equal(pending.runId, null);
+  current.filesAre();
+  const [original] = await current.service.listReviews(ownerId, sessionId);
+  const ref = (row) => ({
+    operationId,
+    expectedGeneration: row.generation,
+    reviewBinding: {
+      sessionId,
+      reviewId: row.id,
+      proposalId: row.hostProposalId,
+      digest: row.digest,
+      confirmationId: row.confirmationId,
+    },
+  });
+  const stale = ref(original);
+  const accepted = await current.service.confirmTask(ownerId, {
+    operationId,
+    digest: pending.digest,
+    generation: pending.generation,
+  });
+  assert.equal(accepted.status, 'confirmed');
+  await assert.rejects(current.service.cancelTask(ownerId, stale), /Review changed/);
+  const [latest] = await current.service.listReviews(ownerId, sessionId);
+  assert.ok(latest.confirmationId);
+  assert.equal(latest.confirmationId, accepted.confirmationId);
+  assert.equal((await current.service.cancelTask(ownerId, ref(latest))).status, 'cancelled');
+  assert.equal((await current.service.showTask(ownerId, { operationId })).runId, null);
+  current.filesAre();
+  pass('scoped_recovery_and_bound_withdrawal', { oldReviewRejected: true, outputAbsent: true });
 
   const approvalInput = await propose('approval-session', 'approved.json');
   assert.notEqual(approvalInput.operationId, declined.operationId);

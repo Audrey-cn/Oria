@@ -131,16 +131,32 @@ it('can cancel a confirmed workflow without running it after an engine upgrade',
   const listReviews = vi
     .fn()
     .mockResolvedValueOnce([
-      { ...delivered, status: 'approved', state: 'confirmed', generation: 3, runId: null },
+      {
+        ...delivered,
+        hostProposalId: 'host-proposal',
+        status: 'approved',
+        state: 'confirmed',
+        generation: 3,
+        runId: null,
+      },
     ])
     .mockResolvedValue([]);
   vi.stubGlobal('electronAPI', { rpeWorkflow: { listReviews, cancelTask, executeOperation } });
   render(<Reviews />);
   fireEvent.click(await screen.findByRole('button', { name: '取消工作流' }));
+  expect(cancelTask).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '确认撤回' }));
   await waitFor(() =>
     expect(cancelTask).toHaveBeenCalledExactlyOnceWith({
       operationId: 'operation',
       expectedGeneration: 3,
+      reviewBinding: {
+        sessionId: 'session',
+        reviewId: 'review',
+        proposalId: 'host-proposal',
+        digest: 'digest',
+        confirmationId: 'confirmation',
+      },
       reason: undefined,
     })
   );

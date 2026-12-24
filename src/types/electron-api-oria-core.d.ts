@@ -2383,6 +2383,15 @@ declare global {
         workbenchContext?: true;
         engineeringStrictMode?: true;
       }) => Promise<{ accepted: true }>;
+      getScopedJsonRecovery?: (
+        sessionId: string
+      ) => Promise<import('../../electron/shared/rpe-workflow').RpeScopedJsonRecoveryOffer | null>;
+      continueScopedJsonRecovery?: (
+        input: import('../../electron/shared/rpe-workflow').RpeScopedJsonRecoveryRef
+      ) => Promise<import('../../electron/shared/rpe-workflow').RpeScopedJsonRecoveryResult>;
+      discardScopedJsonRecovery?: (
+        input: import('../../electron/shared/rpe-workflow').RpeScopedJsonRecoveryDiscard
+      ) => Promise<boolean>;
       getGoalStatus: (input: { sessionId: string }) => Promise<PublicOriaCoreGoalCommandReceipt>;
       setGoal: (input: {
         sessionId: string;

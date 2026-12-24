@@ -308,6 +308,7 @@ it('submits plan approval and revisions through the chat projection', async () =
 
 describe('RPE proposal reviews', () => {
   const proposal: RpeProposalReview = {
+    hostProposalId: 'host-release',
     id: 'release-review',
     title: 'Release workflow',
     summary: 'Review the release',
@@ -322,11 +323,18 @@ describe('RPE proposal reviews', () => {
     errors: [],
   };
 
+  const reviewBinding = {
+    sessionId: 'release-session',
+    reviewId: 'release-review',
+    proposalId: 'host-release',
+    digest: 'release-digest',
+    confirmationId: null,
+  };
   function Reviews() {
     return useRpeProposalReviews('release-session', 'en');
   }
 
-  it('rejects a pending proposal directly', async () => {
+  it('rejects only after the reviewer confirms the identified pending proposal', async () => {
     const cancelTask = vi.fn(async () => ({ status: 'cancelled' }));
     const listReviews = vi
       .fn()
@@ -336,11 +344,15 @@ describe('RPE proposal reviews', () => {
     render(<Reviews />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Reject proposal' }));
+    expect(cancelTask).not.toHaveBeenCalled();
+    expect(screen.getByText(/release-operation/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm withdrawal' }));
 
     await screen.findByText('Changes requested');
     expect(cancelTask).toHaveBeenCalledExactlyOnceWith({
       operationId: 'release-operation',
       expectedGeneration: 2,
+      reviewBinding,
       reason: undefined,
     });
     expect(screen.queryByRole('button', { name: 'Reject proposal' })).toBeNull();
@@ -370,6 +382,7 @@ describe('RPE proposal reviews', () => {
     expect(cancelTask).toHaveBeenCalledExactlyOnceWith({
       operationId: 'release-operation',
       expectedGeneration: 2,
+      reviewBinding,
       reason:
         'Document feedback: Release workflow\n\n1.\n> Deploy the release.\n\nStart with a canary.',
     });

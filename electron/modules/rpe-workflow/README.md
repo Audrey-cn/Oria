@@ -334,3 +334,20 @@ real installer launches, unchanged bundled receipts and separate RC1 → 2.5.0
 chains with a disposable catalog and pinned public wheel. It produces no channel
 signature. Run component compatibility with explicit version 2.5.0 on the final
 commit and review all three reports before a separate signing decision.
+
+### Withdrawing a review and resuming a scoped request
+
+A withdrawal from a review card carries both the local ledger ID and the Host
+proposal ID. The main process checks the owner, live session, workspace, digest,
+confirmation, operation and generation against a fresh Host read. A stale card
+must be refreshed. The Host still enforces the generation in its transaction.
+
+For a supported desktop JSON request, Core can reject a mismatched tool call
+before dispatch. A live start and completion for the same generation, submission
+and admission must corroborate the original request before the desktop offers
+a choice for two minutes. A timeout, replay or model response alone cannot
+authorize recovery. The renderer sends only the session and one-use ticket.
+The main process checks the original scope again before invoking the built-in
+tool. Recovery may return untrusted text or create a pending proposal. It cannot
+confirm or execute one. An uncertain result is never retried automatically.
+The bundled 2.4.2 component does not support this scoped path.

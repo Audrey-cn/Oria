@@ -87,6 +87,7 @@ export interface OriaCoreRuntimeStatus {
   /** Present only for a ready peer that advertised its application protocol. */
   wire?: {
     version: number;
+    scopedRpeDeterministicRecovery?: boolean;
     fastPing: boolean;
     sessionEventsSince?: boolean;
     receiptByInput?: boolean;
@@ -129,6 +130,10 @@ function selectGatewayWire(
   if (receipts && (typeof scope !== 'string' || !/^[0-9a-f]{64}$/.test(scope))) return null;
   return {
     version: GATEWAY_WIRE_VERSION,
+    ...(canonical &&
+      features.includes('oria.rpe.deterministic_recovery') && {
+        scopedRpeDeterministicRecovery: true,
+      }),
     fastPing: websocket && features.includes('gateway.ping'),
     ...(canonical && features.includes('session.events.since') && { sessionEventsSince: true }),
     ...(receipts && typeof scope === 'string' && { receiptByInput: true, receiptScope: scope }),

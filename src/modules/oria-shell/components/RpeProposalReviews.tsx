@@ -68,7 +68,18 @@ export function useRpeProposalReviews(sessionId: string, language: Language) {
       </h3>
       {reviews.map((review) => (
         <Review
-          key={JSON.stringify([sessionId, review.id, review.operationId, review.runId])}
+          key={JSON.stringify([
+            sessionId,
+            review.id,
+            review.operationId,
+            review.hostProposalId,
+            review.generation,
+            review.digest,
+            review.state,
+            review.confirmationId,
+            review.runId,
+          ])}
+          sessionId={sessionId}
           review={review}
           language={language}
           refresh={() => setRevision((value) => value + 1)}
@@ -89,16 +100,19 @@ export function useRpeProposalReviews(sessionId: string, language: Language) {
 }
 
 function Review({
+  sessionId,
   review,
   language,
   refresh,
 }: {
+  sessionId: string;
   review: RpeProposalReview;
   language: Language;
   refresh: () => void;
 }) {
   const zh = language === 'zh';
   const api = window.electronAPI?.rpeWorkflow;
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState('');
@@ -201,7 +215,16 @@ function Review({
         if (receipt.status !== 'confirmed' || !receipt.confirmationId) throw receiptError(receipt);
         return 'approved';
       }
+      if (!review.hostProposalId || review.runId)
+        throw new Error(zh ? '回执已变化，请重新核对。' : 'Review the current receipt first.');
       const receipt = await api.cancelTask({
+        reviewBinding: {
+          sessionId,
+          reviewId: review.id,
+          proposalId: review.hostProposalId,
+          digest: review.digest,
+          confirmationId: review.confirmationId,
+        },
         operationId: review.operationId,
         expectedGeneration: review.generation,
         reason: details?.comments?.trim() || undefined,
@@ -273,27 +296,47 @@ function Review({
         onReviewDecision={decide}
       />
       <div className="flex flex-wrap items-center gap-2 px-2 text-xs text-text-400">
-        {(canDecide || canCancel) && (
+        {checking && (
+          <span className="break-all">
+            {zh ? '请确认撤回这项提案' : 'Confirm withdrawal'} · {review.summary} ·{' '}
+            {review.operationId}
+          </span>
+        )}
+        {checking && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setChecking(false)}>
+            {zh ? '保留' : 'Keep'}
+          </Button>
+        )}
+        {(canDecide || canCancel) && review.hostProposalId && (
           <Button
             size="sm"
             variant="danger"
             disabled={busy}
             onClick={() => {
+              if (!checking) {
+                setChecking(true);
+                return;
+              }
+              setChecking(false);
               void decide('rejected').catch((cause: unknown) => {
                 setError(cause instanceof Error ? cause.message : String(cause));
               });
             }}
           >
-            {canCancel
+            {checking
               ? zh
-                ? '取消工作流'
-                : 'Cancel workflow'
-              : zh
-                ? '拒绝提案'
-                : 'Reject proposal'}
+                ? '确认撤回'
+                : 'Confirm withdrawal'
+              : canCancel
+                ? zh
+                  ? '取消工作流'
+                  : 'Cancel workflow'
+                : zh
+                  ? '拒绝提案'
+                  : 'Reject proposal'}
           </Button>
         )}
-        {readyToRun && api?.executeOperation ? (
+        {!checking && readyToRun && api?.executeOperation ? (
           <button
             type="button"
             className="h-7 rounded-md bg-accent px-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"

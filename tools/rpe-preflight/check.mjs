@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import review from '../../dist/electron/modules/oria-engine/json-review.js';
 import ledger from '../../dist/electron/modules/proposal-ledger/service.js';
 import recovery from '../../dist/electron/modules/rpe-workflow/scoped-json-recovery.js';
 import scope from '../../dist/electron/modules/rpe-workflow/proposal-scope.js';
@@ -126,6 +127,38 @@ const currentStatus = await current.service.setEnabled(ownerId, true);
 assert.equal(currentStatus.available, true);
 assert.equal(currentStatus.rpeHostVersion, expectedVersion);
 assert.equal(currentStatus.capabilities?.scopedJson, true);
+{
+  const drafts = review.createJsonReview();
+  const sessionId = 'review-session';
+  const context = {
+    ownerId,
+    sessionId,
+    workspace: realpathSync(current.workspace),
+    assertCurrent() {},
+  };
+  const inspect = (original) => drafts.review(context, { action: 'inspect', sessionId, original });
+  const offer = await inspect('Could you format order.json as local.json?');
+  assert.equal(offer.kind, 'ready');
+  const applied = await drafts.review(context, {
+    sessionId,
+    action: 'apply',
+    ticket: offer.ticket,
+  });
+  assert.deepEqual(applied, { kind: 'applied', text: 'format order.json as local.json' });
+  const ack = await drafts.begin(context)(applied.text, offer.draft);
+  drafts.start(sessionId, 1);
+  ack('review-turn');
+  drafts.complete(
+    sessionId,
+    { admission_id: 'review-turn', status: 'complete', outcome: 'completed' },
+    1
+  );
+  const next = await inspect('Preview the previous source file');
+  assert.equal(next.previous, true);
+  assert.deepEqual(next.draft, { action: 'preview', source: 'order.json' });
+  assert.equal((await inspect('Preview just the first two lines of order.json')).kind, 'clarify');
+  current.filesAre();
+}
 const config = (ledger, sessionId, text) =>
   ledger.service.getMcpServerConfig(ownerId, sessionId, ledger.workspace, { profile, text });
 

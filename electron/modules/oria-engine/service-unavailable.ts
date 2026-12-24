@@ -108,6 +108,7 @@ export function createInvalidOriaCoreRuntimeService(
     getPromptReceipt: unavailable,
     resolveUnknownPrompt: unavailable,
     submitPrompt: unavailable,
+    reviewJsonDraft: async () => ({ kind: 'clarify', reason: 'unavailable' }),
     getScopedJsonRecovery: async () => null,
     continueScopedJsonRecovery: async () => ({ kind: 'unavailable' }),
     discardScopedJsonRecovery: async () => false,

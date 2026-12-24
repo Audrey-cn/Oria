@@ -4322,6 +4322,7 @@ describe('Hermes runtime preload', () => {
       'retryGroupTask',
       'revalidateConnection',
       'revealEnvVar',
+      'reviewJsonDraft',
       'revokeMessagingPairing',
       'rewriteComposerPrompt',
       'runCurator',

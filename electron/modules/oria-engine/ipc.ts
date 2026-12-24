@@ -1,3 +1,4 @@
+import { jsonReviewSchema } from './json-review';
 import { recoveryReply } from './ipc-recovery';
 import { BrowserWindow, ipcMain, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
@@ -178,6 +179,7 @@ export const ORIA_CORE_RUNTIME_CHANNELS = {
   getPromptReceipt: 'oria-engine:get-prompt-receipt',
   resolveUnknownPrompt: 'oria-engine:resolve-unknown-prompt',
   submitPrompt: 'oria-engine:submit-prompt',
+  reviewJsonDraft: 'oria-engine:review-json-draft',
   getScopedJsonRecovery: 'oria-engine:get-scoped-json-recovery',
   continueScopedJsonRecovery: 'oria-engine:continue-scoped-json-recovery',
   discardScopedJsonRecovery: 'oria-engine:discard-scoped-json-recovery',
@@ -764,6 +766,11 @@ export function registerOriaCoreRuntimeIpc(
       invalidInput('prompt', input, promptSubmitSchema) as z.infer<typeof promptSubmitSchema>
     )
   );
+  ipcMain.handle(ORIA_CORE_RUNTIME_CHANNELS.reviewJsonDraft, (event, input) => {
+    const parsed = jsonReviewSchema.parse(input);
+    const ownerId = requireAuthorizedSession(event, parsed.sessionId);
+    return readForOwner(event, () => service.reviewJsonDraft(ownerId, parsed));
+  });
   ipcMain.handle(ORIA_CORE_RUNTIME_CHANNELS.getScopedJsonRecovery, (event, sessionId) => {
     const id = z.string().min(1).max(512).parse(sessionId);
     const ownerId = requireAuthorizedSession(event, id);

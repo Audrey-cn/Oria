@@ -1708,6 +1708,10 @@ export interface OriaCoreRuntimeService extends OriaCoreGroupApi {
       engineeringStrictMode?: true;
     }
   ): Promise<{ accepted: true }>;
+  reviewJsonDraft(
+    ownerId: number,
+    input: import('../../shared/rpe-json-review').JsonReviewRequest
+  ): Promise<import('../../shared/rpe-json-review').JsonReviewReply>;
   getScopedJsonRecovery(
     ownerId: number,
     sessionId: string

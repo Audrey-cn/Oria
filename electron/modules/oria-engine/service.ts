@@ -1,3 +1,4 @@
+import { createJsonReview } from './json-review';
 import {
   hasExplicitRpeScope,
   isScopedRpeTurn,
@@ -214,7 +215,8 @@ export function createOriaCoreRuntimeService(
     string | { text: string; record?: (turn: VaultInjectionTurn) => Promise<void> }
   >,
   taskRouting?: RoutedCliService,
-  getRpeWorkflow?: () => Pick<RpeWorkflowService, 'getMcpServerConfig' | 'adoptMcpTask'>
+  getRpeWorkflow?: () => Pick<RpeWorkflowService, 'getMcpServerConfig' | 'adoptMcpTask'> &
+    Partial<Pick<RpeWorkflowService, 'getStatus'>>
 ): RuntimeServiceWithLifecycleHooks {
   const hubRest = createOriaCoreHubRestRequest(restBackend);
   const channelSetup = createMessagingOnboarding(supervisor);
@@ -448,7 +450,9 @@ export function createOriaCoreRuntimeService(
       payload: {},
     });
   });
+  const jsonReview = createJsonReview();
   const selectRecovery = (ownerId: number, sessionId: string) => {
+    if (recoverySelection.get(ownerId)?.sessionId !== sessionId) jsonReview.clearOwner(ownerId);
     recovery.clearOwner(ownerId, sessionId);
     const token = { sessionId };
     recoverySelection.set(ownerId, token);
@@ -460,6 +464,7 @@ export function createOriaCoreRuntimeService(
   // the live bindings. A later resume can only restore verified metadata.
   supervisor.onStatus((status) => {
     if (status.state === 'ready') return;
+    jsonReview.reset();
     recovery.reset();
     recoverySelection.clear();
     for (const key of owners.keys()) clearSessionToolWrittenPaths(key);
@@ -581,9 +586,11 @@ export function createOriaCoreRuntimeService(
         recordTurn(admission);
     },
     onMessageStart(sessionId, generation) {
+      jsonReview.start(sessionId, generation);
       recovery.start(sessionId, generation);
     },
     onMessageComplete(sessionId, payload, generation) {
+      jsonReview.complete(sessionId, payload, generation);
       recovery.complete(sessionId, payload, generation);
 
       const admission = payload.admission_id;
@@ -814,6 +821,7 @@ export function createOriaCoreRuntimeService(
     liveSessionTargets.delete(sessionId);
     modelSessionFences.delete(sessionId);
     modelConfirmations.delete(sessionId);
+    jsonReview.clearSession(sessionId);
     recovery.clear(sessionId);
     activeTurns.delete(sessionId);
     endDreamTurn(liveId);
@@ -1216,6 +1224,33 @@ export function createOriaCoreRuntimeService(
       session.assertCurrent();
       return result;
     },
+    async reviewJsonDraft(ownerId, input) {
+      const { sessionId } = input;
+      requireOwner(ownerId, sessionId);
+      const session = capturePromptSession(ownerId, sessionId);
+      const selection = recoverySelection.get(ownerId);
+      const inactive = () =>
+        ownerId <= 0 ||
+        !session.workspace ||
+        activeTurns.has(sessionId) ||
+        (selection && selection.sessionId !== sessionId) ||
+        recoverySelection.get(ownerId) !== selection;
+      if (inactive()) return { kind: 'clarify', reason: 'unavailable' };
+      const status = await getRpeWorkflow?.().getStatus?.(ownerId, true);
+      session.assertCurrent();
+      if (
+        inactive() ||
+        !status?.enabled ||
+        !status.available ||
+        status.capabilities?.scopedJson !== true ||
+        status.capabilities.mcpStdio === false
+      )
+        return { kind: 'clarify', reason: 'unsupported' };
+      return jsonReview.review(
+        { ownerId, sessionId, workspace: session.workspace!, assertCurrent: session.assertCurrent },
+        input
+      );
+    },
     async getScopedJsonRecovery(ownerId, sessionId) {
       return hasOwner(sessionId, ownerId) && !activeTurns.has(sessionId)
         ? recovery.offer(ownerId, sessionId)
@@ -1294,6 +1329,7 @@ export function createOriaCoreRuntimeService(
       requireOwner(ownerId, input.sessionId);
       recovery.clear(input.sessionId);
       const selection = selectRecovery(ownerId, input.sessionId);
+      let acceptSource: ((id: string) => void) | undefined;
       let tracked: ReturnType<typeof recovery.begin> | undefined;
       let acknowledged = false;
       const endSubmission = beginDreamSensitiveTurn();
@@ -1301,6 +1337,12 @@ export function createOriaCoreRuntimeService(
       try {
         const session = capturePromptSession(ownerId, input.sessionId);
         const { sessionId } = session;
+        const bindSource = jsonReview.begin({
+          ownerId,
+          sessionId: input.sessionId,
+          workspace: session.workspace ?? '',
+          assertCurrent: session.assertCurrent,
+        });
         let text = input.text;
         const ponytail = /^\/ponytail(?:\s+([\s\S]*))?$/i.exec(text.trim());
         if (ponytail) {
@@ -1353,6 +1395,27 @@ export function createOriaCoreRuntimeService(
                     ...surface,
                   };
                   if (!stdio) return supervisor.request('prompt.submit', params);
+                  if (
+                    ownerId > 0 &&
+                    stdio.recovery &&
+                    text === input.text &&
+                    !input.attachmentIds?.length
+                  ) {
+                    const intent = naturalIntent(text);
+                    if (intent?.kind === 'read' || intent?.kind === 'copy') {
+                      acceptSource = await bindSource(
+                        text,
+                        intent.kind === 'read'
+                          ? { action: 'preview', source: intent.source }
+                          : {
+                              action: 'copy',
+                              source: intent.source,
+                              target: intent.target,
+                              style: intent.style,
+                            }
+                      );
+                    }
+                  }
                   const plan = ownerId > 0 && stdio.recovery && recoveryPlan(input.text);
                   if (
                     plan &&
@@ -1436,6 +1499,7 @@ export function createOriaCoreRuntimeService(
             if (typeof admission !== 'string' || !admission)
               throw new Error('ORIA_CORE_ADMISSION_UNKNOWN');
             if (outcome !== 'completed') throw new Error('ORIA_CORE_ADMISSION_ENDED');
+            if (input.submissionId) acceptSource?.(admission);
             tracked?.acknowledge(admission);
             acknowledged = true;
             return { accepted: true, admissionId: admission, receipt: { status, outcome } };
@@ -1457,6 +1521,7 @@ export function createOriaCoreRuntimeService(
         )
           activeTurns.add(input.sessionId);
         if (response.accepted !== false && typeof admission === 'string' && admission) {
+          if (input.submissionId) acceptSource?.(admission);
           tracked?.acknowledge(admission);
           acknowledged = true;
         }
@@ -1491,7 +1556,10 @@ export function createOriaCoreRuntimeService(
       liveSessionProfileParams,
     }),
     async interrupt(ownerId, sessionId) {
-      if (hasOwner(sessionId, ownerId)) recovery.clear(sessionId);
+      if (hasOwner(sessionId, ownerId)) {
+        jsonReview.clearSession(sessionId);
+        recovery.clear(sessionId);
+      }
       requireOwner(ownerId, sessionId);
       const target = ownedDurableSessionTarget(ownerId, sessionId);
       const liveId = liveSessionId(sessionId);
@@ -1538,7 +1606,10 @@ export function createOriaCoreRuntimeService(
       } satisfies OriaCoreTurnControlReceipt;
     },
     async steer(ownerId, input) {
-      if (hasOwner(input.sessionId, ownerId)) recovery.clear(input.sessionId);
+      if (hasOwner(input.sessionId, ownerId)) {
+        jsonReview.clearSession(input.sessionId);
+        recovery.clear(input.sessionId);
+      }
       requireOwner(ownerId, input.sessionId);
       if (ownerId > 0 && isScopedRpeTurn(input.text))
         throw new Error('Send a scoped JSON request as a separate turn.');
@@ -1693,7 +1764,10 @@ export function createOriaCoreRuntimeService(
       });
     },
     async closeSession(ownerId, sessionId) {
-      if (hasOwner(sessionId, ownerId)) recovery.clear(sessionId);
+      if (hasOwner(sessionId, ownerId)) {
+        jsonReview.clearSession(sessionId);
+        recovery.clear(sessionId);
+      }
       requireOwner(ownerId, sessionId);
       flushPendingEvents(sessionId);
       const liveId = liveSessionId(sessionId);
@@ -1758,6 +1832,7 @@ export function createOriaCoreRuntimeService(
       sessionCwds,
     }),
     async releaseOwner(ownerId) {
+      jsonReview.clearOwner(ownerId);
       recovery.clearOwner(ownerId);
       recoverySelection.delete(ownerId);
       flushPendingEvents();

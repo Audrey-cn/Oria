@@ -819,6 +819,7 @@ export const INVOKE_CHANNELS = {
   'oria-engine:resolve-unknown-prompt': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:get-prompt-receipt': { type: 'invoke' as const, preloadParamCount: 2 },
   'oria-engine:submit-prompt': { type: 'invoke' as const, preloadParamCount: 1 },
+  'oria-engine:review-json-draft': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:get-scoped-json-recovery': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:continue-scoped-json-recovery': { type: 'invoke' as const, preloadParamCount: 1 },
   'oria-engine:discard-scoped-json-recovery': { type: 'invoke' as const, preloadParamCount: 1 },

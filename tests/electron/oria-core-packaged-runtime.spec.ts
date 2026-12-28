@@ -16,14 +16,34 @@ import { packagedSkipReason, resolvePackagedExecutable } from './packaged-test-g
 test('boots the real packaged Oria Core Gateway and renderer shell', async () => {
   const installed = process.env.ORIA_INSTALLED_EXE;
   if (process.env.ORIA_UPGRADE_PROFILE) {
-    test.setTimeout(210000);
+    const translatedCold =
+      process.platform === 'darwin' &&
+      process.arch === 'arm64' &&
+      process.env.RUNNER_ENVIRONMENT === 'github-hosted' &&
+      process.env.ORIA_UPGRADE_TRANSLATED_COLD === '1';
+    // Rosetta also cold-starts the bundled Python runtime during first setup.
+    // Advance only on an observed endpoint and a confirmed fresh initialization.
+    // A stalled phase cannot renew its budget. Existing checks keep their limits.
+    const started = performance.now();
+    let endpointSeen = false;
+    test.setTimeout(translatedCold ? 250_000 : 210_000);
     if (!installed || !process.env.ORIA_UPGRADE_VERSION)
       throw new Error('Missing installation target');
     await verifyInstalledUpgrade(
       installed,
       process.env.ORIA_UPGRADE_PROFILE,
       process.env.ORIA_UPGRADE_VERSION,
-      process.env.ORIA_UPGRADE_SEED === 'true'
+      process.env.ORIA_UPGRADE_SEED === 'true',
+      (elapsedMs) => {
+        if (!translatedCold || endpointSeen) return;
+        endpointSeen = true;
+        test.setTimeout(210_000 + Math.min(240_000, elapsedMs));
+      },
+      () => {
+        if (!translatedCold || !endpointSeen) return;
+        endpointSeen = false;
+        test.setTimeout(Math.min(600_000, Math.ceil(performance.now() - started) + 150_000));
+      }
     );
     return;
   }

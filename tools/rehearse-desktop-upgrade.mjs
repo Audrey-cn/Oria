@@ -36,7 +36,18 @@ assert.match(version, /^\d+\.\d+\.\d+-beta\.\d+$/);
 assert.notEqual(version, previous);
 const win = process.platform === 'win32',
   mac = process.platform === 'darwin';
-const arch = mac && process.argv.includes('--intel') ? 'x64' : process.arch;
+const intel = process.argv.includes('--intel');
+const arch = mac && intel ? 'x64' : process.arch;
+const translated = mac && intel && process.arch === 'arm64';
+if (translated) {
+  const result = execFileSync(
+    '/usr/bin/arch',
+    ['-x86_64', '/usr/sbin/sysctl', '-in', 'sysctl.proc_translated'],
+    { encoding: 'utf8', timeout: 15_000 }
+  );
+  assert.equal(result.trim(), '1', 'Rosetta could not run an Intel process on this host');
+  console.log('Verified Rosetta translation on Apple silicon');
+}
 const suffix = win ? '.exe' : mac ? '-' + arch + '.zip' : '.AppImage';
 const name = (v) => (win ? 'Oria-Setup-' : 'Oria-') + v + suffix;
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oria-upgrade-')));
@@ -139,7 +150,11 @@ function installedPython(executable) {
     win ? 'oria-engine.exe' : 'bin/oria-engine'
   );
 }
+// Both ZIPs are extracted once. Restores and fresh profiles reuse the same binaries.
+const launchedExecutables = new Set();
 function launch(executable, profile, v, seed) {
+  const translatedCold = translated && !launchedExecutables.has(executable);
+  launchedExecutables.add(executable);
   run(
     process.execPath,
     [
@@ -151,9 +166,11 @@ function launch(executable, profile, v, seed) {
       '--reporter=list',
     ],
     {
+      timeout: translatedCold ? 630000 : 240000,
       env: {
         ...process.env,
         ORIA_INSTALLED_EXE: executable,
+        ORIA_UPGRADE_TRANSLATED_COLD: translatedCold ? '1' : '0',
         ORIA_UPGRADE_PROFILE: profile,
         ORIA_UPGRADE_VERSION: v,
         ORIA_UPGRADE_CANDIDATE: String(v === version),
@@ -213,6 +230,14 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
   const executable = mount(v === previous ? baseline : candidate);
   assert(existsSync(executable));
   if (mac) run('lipo', [executable, '-verify_arch', arch === 'x64' ? 'x86_64' : 'arm64']);
+  if (translated) {
+    const slices = execFileSync('lipo', ['-archs', executable], { encoding: 'utf8' });
+    assert.equal(
+      slices.trim(),
+      'x86_64',
+      'A universal binary could run natively instead of under Rosetta'
+    );
+  }
   launch(executable, profile, v, index === 0);
   const python = installedPython(executable);
   if (index === 0) {

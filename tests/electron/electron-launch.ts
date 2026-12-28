@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'path';
 import { resolveOriaCoreRuntimePaths } from '../../electron/modules/oria-engine/paths';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { completeOriaCoreFirstRun } from './oria-core-first-run';
 
@@ -236,12 +236,114 @@ export async function getRendererWindow(app: Pick<ElectronApplication, 'windows'
   throw new Error('Electron renderer window was not created.');
 }
 
+export function classifyMacStartup(report: string) {
+  const graph = report.split('Call graph:')[1]?.split('\n\n')[0] ?? '';
+  const main =
+    graph
+      .split(/\n\s*\d+ Thread_/u)
+      .find((stack) => /Main Thread|com\.apple\.main-thread/u.test(stack.split('\n')[0])) ?? '';
+  // Normal Electron stacks also have a bottom "start (in dyld)" frame.
+  // Neither that nor the process-level "Translated" flag proves a cold start.
+  if (!main.includes('ElectronMain')) {
+    if (/\b_dyld_start\b|dyld4::prepare\(/u.test(main)) return 'loader';
+    if (
+      /^Code Type:.*Translated/imu.test(report) &&
+      /\(in (?:runtime|rosetta|libRosettaRuntime|liboah)\b/iu.test(main)
+    )
+      return 'translation';
+  }
+  return /\bmach_msg\w*\b/u.test(main) ? 'mach-wait' : 'unknown';
+}
+
+const ENDPOINT_LIMIT_MS = 60_000;
+const COLD_PROBE_MS = 52_000;
+
+// Rosetta can move from dyld into active translation while sample itself stalls.
+// Check only this child's scheduler state. CPU use alone is not a loader signal.
+export function macLoaderProgress(early: string, status: string) {
+  const [state, cpu] = status.trim().split(/\s+/u);
+  return (
+    (early === 'loader' || early === 'translation') &&
+    state.startsWith('R') &&
+    Number.isFinite(Number(cpu)) &&
+    Number(cpu) > 0
+  );
+}
+
+// Only a recent, late sample of a live, silent, translated launch may
+// extend CDP discovery. The first grace period expires at 135 seconds.
+export function macStartupGraceMs(state: {
+  translatedCold: boolean;
+  alive: boolean;
+  stderr: boolean;
+  phase: string;
+  sampledAt: number;
+  elapsed: number;
+}) {
+  if (
+    !state.translatedCold ||
+    !state.alive ||
+    state.stderr ||
+    !['loader', 'translation', 'active-after-loader'].includes(state.phase) ||
+    state.sampledAt < COLD_PROBE_MS ||
+    state.sampledAt > state.elapsed ||
+    state.elapsed - state.sampledAt > 10_000 ||
+    state.elapsed < ENDPOINT_LIMIT_MS
+  )
+    return 0;
+  return Math.max(0, ENDPOINT_LIMIT_MS + 75_000 - Math.ceil(state.elapsed));
+}
+
+// dyld can still be sleeping at the first observation. Require a valid
+// baseline, a runnable child using CPU now, and growth of the resident set.
+export function macTranslationProgress(before: string, after: string) {
+  const [state, cpu] = before.trim().split(/\s+/u);
+  if (!/^[RSU]/u.test(state) || !Number.isFinite(Number(cpu)) || Number(cpu) < 0) return false;
+  if (!macLoaderProgress('loader', after)) return false;
+  const rss = (s: string) => Number(s.trim().split(/\s+/u)[2]);
+  return rss(before) > 0 && Number.isFinite(rss(after)) && rss(after) > rss(before) + 1024;
+}
+
+async function macProcessStatus(pid: number) {
+  return promisify(execFile)('/bin/ps', ['-p', String(pid), '-o', 'state=,pcpu=,rss='], {
+    timeout: 1_000,
+    env: { ...process.env, LC_ALL: 'C' },
+  })
+    .then(({ stdout }) => stdout.trim())
+    .catch(() => '');
+}
+
+// A translated process can spend its first minute in the system loader, before
+// Electron has a chance to publish CDP. Never print the sample or its paths.
+async function macStartupPhase(pid: number) {
+  const dir = await mkdtemp(join(tmpdir(), 'oria-boot-'));
+  try {
+    const file = join(dir, 'sample.txt');
+    await promisify(execFile)('/usr/bin/sample', [String(pid), '1', '20', '-file', file], {
+      timeout: 4_000,
+    });
+    return classifyMacStartup(await readFile(file, 'utf8'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function launchPackagedRenderer(
   executable: string,
   root: string,
-  env: NodeJS.ProcessEnv = {}
+  env: NodeJS.ProcessEnv = {},
+  onEndpoint?: (elapsedMs: number) => void
 ) {
   // Release builds disable the Node inspector. The renderer exposes its own loopback CDP endpoint.
+  const hostedMac =
+    process.platform === 'darwin' &&
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.RUNNER_ENVIRONMENT === 'github-hosted' &&
+    process.env.ORIA_INSTALLED_EXE === executable &&
+    process.env.ORIA_UPGRADE_PROFILE === root;
+  const translatedCold =
+    hostedMac && process.arch === 'arm64' && process.env.ORIA_UPGRADE_TRANSLATED_COLD === '1';
+  const started = performance.now();
   const child = spawn(
     executable,
     [
@@ -295,12 +397,85 @@ export async function launchPackagedRenderer(
       child.stderr.destroy();
     }
   };
-  const deadline = setTimeout(
-    () => endpoint.reject(new Error(`No renderer endpoint: ${diagnostics}`)),
-    60_000
-  );
+  const alive = () => child.exitCode === null && child.signalCode === null;
+  let phase = 'unobserved';
+  let sampledAt = 0;
+  let early = 'unobserved';
+  const late: string[] = [];
+  const probes = translatedCold
+    ? [15_000, COLD_PROBE_MS, 95_000, 130_000].map((delay) =>
+        setTimeout(async () => {
+          if (!child.pid || !alive() || diagnostics) return;
+          if (delay > COLD_PROBE_MS) {
+            const status = await macProcessStatus(child.pid);
+            late.push(status);
+            console.log('Installed Mac process at', delay, 'ms', status);
+            return;
+          }
+          phase = 'unavailable';
+          if (delay === COLD_PROBE_MS) {
+            const status = await macProcessStatus(child.pid);
+            if (macLoaderProgress(early, status)) phase = 'active-after-loader';
+          }
+          if (phase !== 'active-after-loader') {
+            phase = await macStartupPhase(child.pid).catch(() => 'unavailable');
+          }
+          // If sampling stalls as Rosetta leaves dyld, check the same child's
+          // activity again. The early loader evidence is still mandatory.
+          if (delay === COLD_PROBE_MS && phase === 'unavailable' && alive() && !diagnostics) {
+            const status = await macProcessStatus(child.pid);
+            if (macLoaderProgress(early, status)) phase = 'active-after-loader';
+          }
+          if (delay !== COLD_PROBE_MS) early = phase;
+          sampledAt = performance.now() - started;
+          console.log('Installed Mac startup sample', Math.round(sampledAt), 'ms', phase);
+        }, delay)
+      )
+    : [];
+  const fail = () =>
+    endpoint.reject(new Error(`No renderer endpoint: ${hostedMac ? phase : diagnostics}`));
+  let deadline = setTimeout(() => {
+    if (hostedMac)
+      console.warn(
+        'No installed Mac endpoint at 60s',
+        phase,
+        'stderr observed',
+        Boolean(diagnostics)
+      );
+    const grace = macStartupGraceMs({
+      translatedCold,
+      alive: alive(),
+      stderr: Boolean(diagnostics),
+      phase,
+      sampledAt,
+      elapsed: performance.now() - started,
+    });
+    if (grace > 0) {
+      console.warn('Waiting for system startup, extra ms', grace);
+      deadline = setTimeout(() => {
+        const left = 240_000 - Math.ceil(performance.now() - started);
+        if (
+          alive() &&
+          !diagnostics &&
+          left > 0 &&
+          late.length === 2 &&
+          macTranslationProgress(late[0], late[1])
+        ) {
+          console.warn('Waiting for system translation, remaining ms', left);
+          deadline = setTimeout(fail, left);
+        } else fail();
+      }, grace);
+    } else {
+      fail();
+    }
+  }, ENDPOINT_LIMIT_MS);
   try {
     const url = new URL(await endpoint.promise);
+    if (hostedMac)
+      console.log('Installed Mac endpoint ready', Math.round(performance.now() - started), 'ms');
+    clearTimeout(deadline);
+    probes.forEach(clearTimeout);
+    if (translatedCold) onEndpoint?.(Math.ceil(performance.now() - started));
     // Subscribe after Electron publishes its main page, including on installed Windows builds.
     await expect
       .poll(
@@ -314,11 +489,17 @@ export async function launchPackagedRenderer(
         { timeout: 85_000, message: 'The installed app did not expose its main renderer' }
       )
       .toBe(true);
+    if (hostedMac)
+      console.log('Installed Mac main page found', Math.round(performance.now() - started), 'ms');
     const browser = await chromium.connectOverCDP(url.href, { timeout: 20_000 });
+    if (hostedMac)
+      console.log('Installed Mac CDP connected', Math.round(performance.now() - started), 'ms');
     const page = await getRendererWindow({
       windows: () => browser.contexts().flatMap((context) => context.pages()),
     });
     await page.waitForFunction(() => typeof window.electronAPI?.oriaCore?.getStatus === 'function');
+    if (hostedMac)
+      console.log('Installed Mac preload ready', Math.round(performance.now() - started), 'ms');
     return {
       page,
       async cleanup() {
@@ -331,6 +512,7 @@ export async function launchPackagedRenderer(
     throw error;
   } finally {
     clearTimeout(deadline);
+    probes.forEach(clearTimeout);
   }
 }
 

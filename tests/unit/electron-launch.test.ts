@@ -3,7 +3,85 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } 
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
-import { buildElectronLaunchArgs, launchElectronApp } from '../electron/electron-launch';
+import {
+  buildElectronLaunchArgs,
+  launchElectronApp,
+  classifyMacStartup,
+  macLoaderProgress,
+  macTranslationProgress,
+  macStartupGraceMs,
+} from '../electron/electron-launch';
+
+describe('translated macOS first launch', () => {
+  function sample(stack: string, thread = 'Main Thread') {
+    return 'Code Type: X86-64 (Translated)\nCall graph:\n    48 Thread_7: ' + thread + '\n' + stack;
+  }
+
+  it('distinguishes active translation from an ordinary Electron or Mach stack', () => {
+    expect(classifyMacStartup(sample('48 _dyld_start (in dyld)'))).toBe('loader');
+    expect(classifyMacStartup(sample('48 translate (in runtime)'))).toBe('translation');
+    expect(
+      classifyMacStartup(
+        sample('48 start (in dyld)\n48 ElectronMain\n48 mach_msg2_trap', 'com.apple.main-thread')
+      )
+    ).toBe('mach-wait');
+    expect(
+      classifyMacStartup(sample('48 start (in dyld)\n48 ElectronMain\n48 f (in runtime)'))
+    ).toBe('unknown');
+    expect(classifyMacStartup(sample('48 _dyld_start (in dyld)', 'Worker'))).toBe('unknown');
+    expect(classifyMacStartup('')).toBe('unknown');
+  });
+
+  it('requires both a loader sample and an active translated process for the fallback', () => {
+    expect(classifyMacStartup(sample('48 dyld4::prepare(...) (in dyld)'))).toBe('loader');
+    expect(macLoaderProgress('loader', 'R<   81.1')).toBe(true);
+    expect(macLoaderProgress('translation', 'R 92.5')).toBe(true);
+    for (const status of ['', 'S< 0.0', 'R 0', 'R unknown', 'Z 51.2'])
+      expect(macLoaderProgress('loader', status)).toBe(false);
+    expect(macLoaderProgress('unknown', 'R 93.2')).toBe(false);
+    expect(macLoaderProgress('mach-wait', 'R 93.2')).toBe(false);
+  });
+
+  it('requires growth and a currently active process even after a sleeping baseline', () => {
+    expect(macTranslationProgress('S< 0.0 464', 'R< 111.0 154804')).toBe(true);
+    for (const before of ['Z 0.0 464', 'S< invalid 464', 'S< -1 464', 'S< 0.0 0'])
+      expect(macTranslationProgress(before, 'R< 111.0 154804')).toBe(false);
+    const earlier = 'R< 81.1 53888';
+    expect(macTranslationProgress(earlier, 'R< 96.2 190488')).toBe(true);
+    for (const s of ['', 'R< 82.1 53888', 'R 0 141620', 'S 87.2 141620', 'R 87.2 bad'])
+      expect(macTranslationProgress(earlier, s)).toBe(false);
+    expect(macTranslationProgress('', 'R< 96.2 190488')).toBe(false);
+  });
+
+  it('only extends a cold, live, silent translation using the late probe', () => {
+    const state = {
+      translatedCold: true,
+      alive: true,
+      stderr: false,
+      phase: 'loader',
+      sampledAt: 53_000,
+      elapsed: 60_000,
+    };
+    expect(macStartupGraceMs(state)).toBe(75_000);
+    expect(macStartupGraceMs({ ...state, phase: 'active-after-loader' })).toBe(75_000);
+    expect(macStartupGraceMs({ ...state, phase: 'translation', elapsed: 60_001 })).toBe(74_999);
+    for (const override of [
+      { translatedCold: false },
+      { alive: false },
+      { stderr: true },
+      { phase: 'unknown' },
+      { phase: 'mach-wait' },
+      { phase: 'unavailable' },
+      { sampledAt: 0 },
+      { sampledAt: 15_000 },
+      { sampledAt: 61_000 },
+      { elapsed: 59_999 },
+      { elapsed: 64_000 },
+      { elapsed: 135_000, sampledAt: 134_000 },
+    ])
+      expect(macStartupGraceMs({ ...state, ...override })).toBe(0);
+  });
+});
 
 it('removes only launcher-owned profiles when Electron cannot start', async () => {
   const root = mkdtempSync(join(tmpdir(), 'oria-startup-failure-'));

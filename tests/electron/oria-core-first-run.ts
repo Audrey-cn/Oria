@@ -6,6 +6,8 @@ export interface CompleteOriaCoreFirstRunOptions {
   deferred?: boolean;
   /** waitReady 的轮询上限（毫秒），默认 60_000；不动全局超时门禁。 */
   timeoutMs?: number;
+  /** Confirm a fresh initialization before the installed renderer reloads. */
+  onInitialized?: () => void;
 }
 
 /**
@@ -69,6 +71,7 @@ export async function completeOriaCoreFirstRun(
   }
 
   if (!outcome.noop) {
+    options.onInitialized?.();
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
     await page.waitForFunction(

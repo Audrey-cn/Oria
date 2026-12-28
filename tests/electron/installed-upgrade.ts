@@ -9,21 +9,43 @@ export async function verifyInstalledUpgrade(
   executable: string,
   profile: string,
   version: string,
-  first: boolean
+  first: boolean,
+  onEndpoint?: (elapsedMs: number) => void,
+  onInitialized?: () => void
 ) {
-  const launched = await launchPackagedRenderer(executable, profile, {
-    NEW_CC_ORIA_CORE_REQUIRE_REAL: '1',
-  });
+  const started = performance.now();
+  const stage = (label: string) => {
+    if (process.env.ORIA_UPGRADE_TRANSLATED_COLD === '1')
+      console.log('Installed Mac', label, Math.round(performance.now() - started), 'ms');
+  };
+  const launched = await launchPackagedRenderer(
+    executable,
+    profile,
+    {
+      NEW_CC_ORIA_CORE_REQUIRE_REAL: '1',
+    },
+    onEndpoint
+  );
   const { page } = launched;
   try {
     expect(await page.evaluate(() => window.electronAPI.getAppVersion!())).toBe(version);
+    stage('version');
     if (!first) {
       expect(
         await page.evaluate(() => window.electronAPI.oriaCoreInitialization.status())
       ).toMatchObject({ initialized: true });
     }
-    await completeOriaCoreFirstRun(page, { waitReady: true });
+    stage('initializing');
+    await completeOriaCoreFirstRun(page, {
+      waitReady: true,
+      onInitialized: () => {
+        stage('initialized before reload');
+        onInitialized?.();
+      },
+    });
+    stage('gateway ready');
     await expect(page.locator('[data-oria-core-chat-shell]')).toBeVisible({ timeout: 60000 });
+    stage('shell visible');
     const component = await page.evaluate(() =>
       window.electronAPI.rpeWorkflow!.component!({ type: 'state' })
     );
@@ -34,6 +56,7 @@ export async function verifyInstalledUpgrade(
       track: 'bundled',
     });
     expect(component.problem).not.toBe('review-required');
+    stage('component checked');
     const state = await page.evaluate(async (seed) => {
       const core = window.electronAPI.oriaCore;
       const name = 'Upgrade rehearsal';
@@ -69,7 +92,9 @@ export async function verifyInstalledUpgrade(
       version
     );
   } finally {
+    stage('cleanup');
     await launched.cleanup();
+    stage('gateway shutdown');
     await stopIsolatedStandardGateway(join(profile, 'oria-core'), executable);
   }
 }

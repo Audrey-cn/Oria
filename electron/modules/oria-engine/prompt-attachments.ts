@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { inspectAttachment } from '../../shared/attachment-inspection';
 import { getLocalAttachmentStore, isLocalAttachmentId } from '../attachments/service';
+import { PromptAttachmentUnavailableError } from './prompt-attachment-error';
 
 const IMAGE_EXTENSIONS = new Map([
   ['image/png', '.png'],
@@ -110,10 +111,15 @@ export async function withOriaCorePromptAttachments<T>(
   try {
     for (const id of ids) {
       if (!isLocalAttachmentId(id)) throw new Error('Invalid local attachment.');
-      const ref = await store.get(id);
-      const bytes = await store.getBytes(id);
+      let ref, bytes;
+      try {
+        ref = await store.get(id);
+        bytes = await store.getBytes(id);
+      } catch (cause) {
+        throw new PromptAttachmentUnavailableError({ cause });
+      }
       if (!ref || !bytes || `sha256:${createHash('sha256').update(bytes).digest('hex')}` !== id) {
-        throw new Error('A selected attachment is unavailable. Select it again.');
+        throw new PromptAttachmentUnavailableError();
       }
       const { mime, kind } = inspectAttachment(bytes);
       const name = JSON.stringify(ref.filename?.split(/[\\/]/u).at(-1) || 'attachment');

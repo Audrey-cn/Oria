@@ -1,7 +1,11 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const windowHarness = vi.hoisted(() => ({
   instances: [] as Array<{
+    options: { icon?: string };
     webContents: { id: number; on: ReturnType<typeof vi.fn> };
     loadURL: ReturnType<typeof vi.fn>;
     show: ReturnType<typeof vi.fn>;
@@ -11,6 +15,8 @@ const windowHarness = vi.hoisted(() => ({
   }>,
   nextWebContentsId: 100,
   appReady: false,
+  appPath: '/tmp/newcc-app',
+  packaged: false,
 }));
 
 const registryHarness = vi.hoisted(() => ({
@@ -19,7 +25,10 @@ const registryHarness = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   app: {
-    getAppPath: vi.fn(() => '/tmp/newcc-app'),
+    getAppPath: vi.fn(() => windowHarness.appPath),
+    get isPackaged() {
+      return windowHarness.packaged;
+    },
     isReady: vi.fn(() => windowHarness.appReady),
   },
   BrowserWindow: class MockBrowserWindow {
@@ -41,7 +50,7 @@ vi.mock('electron', () => ({
     readonly on = vi.fn();
     readonly isDestroyed = vi.fn(() => false);
 
-    constructor(_options: unknown) {
+    constructor(readonly options: { icon?: string }) {
       windowHarness.instances.push(this);
     }
   },
@@ -83,6 +92,47 @@ describe('thread window session ownership', () => {
     windowHarness.instances = [];
     windowHarness.nextWebContentsId = 100;
     windowHarness.appReady = false;
+    windowHarness.appPath = '/tmp/newcc-app';
+    windowHarness.packaged = false;
+  });
+
+  it.each([
+    ['linux', 'appimage', true],
+    ['linux', 'development', true],
+    ['linux', 'out/main', true],
+    ['linux', 'missing', false],
+    ['darwin', 'appimage', false],
+    ['win32', 'appimage', false],
+  ] as const)('chooses the taskbar icon for %s / %s', async (platform, layout, expected) => {
+    const root = mkdtempSync(join(tmpdir(), 'oria-window-icon-'));
+    try {
+      const resourcesPath = join(root, 'resources');
+      windowHarness.packaged = layout === 'appimage' || layout === 'missing';
+      windowHarness.appPath = windowHarness.packaged
+        ? join(resourcesPath, 'app.asar')
+        : join(root, layout === 'out/main' ? layout : '.');
+      const icon = windowHarness.packaged ? join(root, 'oria.png') : join(root, 'build/icon.png');
+      mkdirSync(join(root, 'build'));
+      if (layout !== 'missing') writeFileSync(icon, 'test fixture');
+      vi.stubGlobal(
+        'process',
+        Object.create(process, {
+          platform: { value: platform },
+          resourcesPath: { value: resourcesPath },
+        })
+      );
+      const { createMainWindow, createThreadWindow } = await import('@electron/app/main-window');
+      createMainWindow();
+      createThreadWindow('icon-session');
+      expect(windowHarness.instances).toHaveLength(2);
+      for (const { options } of windowHarness.instances) {
+        if (expected) expect(options.icon).toBe(icon);
+        else expect(options).not.toHaveProperty('icon');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('guards compat webview attachments before loading either chat window', async () => {

@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
+import { closeRpeClient, removeRpeWorkspace } from './helpers/rpe-mcp-cleanup';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -177,10 +178,10 @@ it.skipIf(!existsSync(path.join(sourceRoot, 'rpe_harness', 'mcp_server.py')))(
         if (stderr) throw new Error(stderr, { cause: error });
         throw error;
       } finally {
-        await transport.close();
+        await closeRpeClient(client);
       }
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeRpeWorkspace(directory);
     }
   },
   60_000

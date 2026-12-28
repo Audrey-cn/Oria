@@ -1,7 +1,8 @@
 import { Client } from '@modelcontextprotocol/client';
+import { closeRpeClient, removeRpeWorkspace } from './helpers/rpe-mcp-cleanup';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
@@ -131,9 +132,12 @@ it.skipIf(packagedPython === undefined && !existsSync(siblingPython))(
         runId: receipt.runId,
       });
     } finally {
-      await client.close();
-      service.dispose();
-      await rm(workspace, { recursive: true, force: true });
+      try {
+        await closeRpeClient(client);
+      } finally {
+        service.dispose();
+      }
+      await removeRpeWorkspace(workspace);
     }
   },
   60_000

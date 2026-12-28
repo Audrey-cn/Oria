@@ -373,9 +373,14 @@ async function mount() {
   return view;
 }
 async function send(text: string) {
-  fireEvent.change(screen.getByRole('textbox', { name: '消息' }), { target: { value: text } });
+  const input = screen.getByRole('textbox', { name: '消息' });
+  act(() => input.focus());
+  fireEvent.change(input, { target: { value: text } });
+  // Model keyboard navigation to Send. Blur clears the composer's typing timer.
+  const submit = screen.getByRole('button', { name: '发送' });
   await act(async () => {
-    fireEvent.submit(screen.getByRole('textbox', { name: '消息' }).closest('form')!);
+    submit.focus();
+    fireEvent.click(submit);
   });
 }
 async function sendAs(mode: 'long-running' | 'overnight', text: string) {
@@ -386,12 +391,29 @@ async function sendAs(mode: 'long-running' | 'overnight', text: string) {
     fireEvent.click(screen.getByRole('button', { name: '开始托管' }));
   });
 }
+// The runner serializes disk commits. Wait for the matching published state
+// in the renderer, then verify the ledger independently without polling its queue.
+const taskUpdateTimeout = 4_000;
+async function expectPublishedTask(
+  runtime: Runtime,
+  taskId: string,
+  check: (record: BotTaskRecord | undefined) => void
+) {
+  await waitFor(() => check(tasks.tasks.find((task) => task.id === taskId)), {
+    timeout: taskUpdateTimeout,
+  });
+  // The live custody card's elapsed timer can tick during a slow ledger read.
+  check(await act(() => runtime.ledger.getTask(taskId)));
+}
 async function runningTask(runtime: Runtime, index = 0) {
-  await waitFor(() => expect(backend.executions.length).toBeGreaterThan(index));
+  await waitFor(() => expect(backend.executions.length).toBeGreaterThan(index), {
+    timeout: taskUpdateTimeout,
+  });
   const execution = backend.executions[index];
-  await waitFor(async () =>
-    expect((await runtime.ledger.getTask(execution.task.id))?.status).toBe('running')
-  );
+  // The runner commits 'running' before start/resume, even before a remount.
+  expect(execution.task.status).toBe('running');
+  const persisted = await act(() => runtime.ledger.getTask(execution.task.id));
+  expect(persisted?.status).toBe('running');
   return execution;
 }
 async function openTasks() {
@@ -402,7 +424,7 @@ async function openTasks() {
   expect(document.querySelector('[data-bot-task-panel]')).toBeTruthy();
 }
 async function diskTask(taskId: string) {
-  const disk = JSON.parse(await readFile(join(rootDir, 'tasks.json'), 'utf8'));
+  const disk = JSON.parse(await act(() => readFile(join(rootDir, 'tasks.json'), 'utf8')));
   return disk.tasks[taskId] as BotTaskRecord;
 }
 
@@ -572,10 +594,10 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
           diffStats: { additions: 24, deletions: 9, filesChanged: 2, branch: 'bot/refactor' },
         },
       });
-      await vi.waitFor(async () =>
-        expect((await runtime.ledger.getTask(execution.task.id))?.status).toBe('completed')
-      );
     });
+    await expectPublishedTask(runtime, execution.task.id, (task) =>
+      expect(task?.status).toBe('completed')
+    );
     expect(await diskTask(execution.task.id)).toMatchObject({
       checkpoint: { phase: 1, lastArtifact: 'reports/refactor.md' },
       delivery: {
@@ -602,10 +624,8 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
     await act(async () => {
       fireEvent.click(within(card).getByRole('button', { name: '标为已收到' }));
     });
-    await waitFor(async () =>
-      expect(
-        (await runtime.ledger.getTask(execution.task.id))?.delivery?.acknowledgedAt
-      ).toBeTypeOf('number')
+    await expectPublishedTask(runtime, execution.task.id, (task) =>
+      expect(task?.delivery?.acknowledgedAt).toBeTypeOf('number')
     );
     await waitFor(() => expect(screen.getByLabelText('未读任务').textContent).toBe('0'));
     expect((await diskTask(execution.task.id)).delivery?.acknowledgedAt).toBeGreaterThan(0);
@@ -658,11 +678,13 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
     const prompt = '今晚挂一晚帮我把所有模块都做完深度审计，明早收结果';
     expect(classifyBotPromptTier(prompt).tier).toBe('overnight');
     await sendAs('overnight', prompt);
-    await waitFor(() => expect(backend.executions).toHaveLength(1));
+    await waitFor(() => expect(backend.executions).toHaveLength(1), {
+      timeout: taskUpdateTimeout,
+    });
     const initial = backend.executions[0];
     expect(initial.task.tier).toBe('overnight');
-    await waitFor(async () =>
-      expect((await firstRuntime.ledger.getTask(initial.task.id))?.status).toBe('awaiting_approval')
+    await expectPublishedTask(firstRuntime, initial.task.id, (task) =>
+      expect(task?.status).toBe('awaiting_approval')
     );
     // The guard was acquired while running and released while waiting for consent.
     expect(powerSequence).toBeGreaterThan(0);
@@ -681,11 +703,11 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
       );
       expect(await approved.promise).toBe('approved');
     });
-    await waitFor(async () =>
-      expect((await firstRuntime.ledger.getTask(initial.task.id))?.checkpoint?.phase).toBe(2)
+    await expectPublishedTask(firstRuntime, initial.task.id, (task) =>
+      expect(task?.checkpoint?.phase).toBe(2)
     );
     expect(activeLocks.size).toBe(1);
-    const beforeRestart = await firstRuntime.ledger.getTaskEvents(initial.task.id);
+    const beforeRestart = await act(() => firstRuntime.ledger.getTaskEvents(initial.task.id));
     view.unmount();
     expect(firstRuntime.subscriptions.size).toBe(0);
     await firstRuntime.runner.shutdownForRestart();
@@ -723,8 +745,8 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
     await act(async () => {
       finishResumed.resolve();
     });
-    await waitFor(async () =>
-      expect((await nextRuntime.ledger.getTask(initial.task.id))?.status).toBe('completed')
+    await expectPublishedTask(nextRuntime, initial.task.id, (task) =>
+      expect(task?.status).toBe('completed')
     );
     await openTasks();
     const sidebarRow = document.querySelector<HTMLElement>('[data-compact-sidebar-task]')!;
@@ -763,10 +785,8 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
     await act(async () => {
       fireEvent.click(within(card).getByRole('button', { name: '标为已收到' }));
     });
-    await waitFor(async () =>
-      expect(
-        (await nextRuntime.ledger.getTask(initial.task.id))?.delivery?.acknowledgedAt
-      ).toBeGreaterThan(0)
+    await expectPublishedTask(nextRuntime, initial.task.id, (task) =>
+      expect(task?.delivery?.acknowledgedAt).toBeGreaterThan(0)
     );
     expect(screen.getByLabelText('未读任务').textContent).toBe('0');
     expect(activeLocks.size).toBe(0);
@@ -899,13 +919,17 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
           },
         });
       });
-      await waitFor(async () =>
-        expect((await runtime.ledger.getTask(execution.task.id))?.status).toBe('completed')
+      // The board exposes acceptance only after the persisted delivery reaches the renderer.
+      const accept = await screen.findByRole(
+        'button',
+        { name: `验收阶段: ${stage.title}` },
+        { timeout: taskUpdateTimeout }
       );
+      expect((await runtime.ledger.getTask(execution.task.id))?.status).toBe('completed');
       // Executor completion alone cannot declare the goal stage accepted.
       expect(readGroupGoal(room.room_id)?.stages[index].status).toBe('in_progress');
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: `验收阶段: ${stage.title}` }));
+        fireEvent.click(accept);
       });
       expect(readGroupGoal(room.room_id)?.stages[index]).toMatchObject({
         status: 'done',
@@ -929,10 +953,10 @@ describe('full Bot lifecycle through real UI, hooks, runner and disk ledger', ()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '签收团队成果' }));
     });
-    await waitFor(async () =>
-      expect(await runtime.ledger.listTasks({ unacknowledgedOnly: true })).toEqual([])
-    );
-    expect(screen.getByLabelText('未读任务').textContent).toBe('0');
+    await waitFor(() => expect(screen.getByLabelText('未读任务').textContent).toBe('0'), {
+      timeout: taskUpdateTimeout,
+    });
+    expect(await runtime.ledger.listTasks({ unacknowledgedOnly: true })).toEqual([]);
     view.unmount();
     await runtime.runner.shutdownForRestart();
     const recoveredRuntime = createRuntime();

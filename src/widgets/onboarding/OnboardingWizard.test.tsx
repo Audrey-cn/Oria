@@ -365,6 +365,55 @@ it('lists the models the provider actually returns and lets the user switch betw
   expect(setModel.mock.calls[0][0].confirmExpensiveModel).toBeUndefined();
 });
 
+it('keeps the latest candidate when the earlier connection check finishes late', async () => {
+  const { diagnose, setModel, saveModelProviderKey } = stubOnboardingApi();
+  await openModelStep();
+  const connect = screen.getByRole('button', { name: '连接并继续' });
+  await act(async () => fireEvent.click(connect));
+  const group = screen.getByRole('group', { name: '可用模型' });
+  const [first, second] = within(group).getAllByRole('button');
+  fireEvent.click(first);
+  let finish!: (result: Awaited<ReturnType<typeof diagnose>>) => void;
+  diagnose.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  fireEvent.click(connect);
+  fireEvent.click(second);
+  expect(second.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => finish({ ok: true, models: [{ id: 'gpt-4o-mini' }] }));
+  expect(screen.queryByRole('button', { name: '进入工作台' })).toBeNull();
+  expect(screen.getByText('该模型价格较高')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: '我已阅读这条提醒' }));
+  await act(async () => fireEvent.click(connect));
+  expect(screen.getByText(/使用模型 gpt-4o。/)).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '进入工作台' })));
+  expect(saveModelProviderKey).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '保存密钥' })));
+  expect(setModel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: 'gpt-4o' }));
+});
+
+it('asks for a new acknowledgement if the selected model warning changes during a probe', async () => {
+  const { diagnose, setModel } = stubOnboardingApi();
+  await openModelStep();
+  const connect = screen.getByRole('button', { name: '连接并继续' });
+  await act(async () => fireEvent.click(connect));
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '可用模型' })).getAllByRole('button')[1]
+  );
+  fireEvent.click(screen.getByRole('checkbox', { name: '我已阅读这条提醒' }));
+  diagnose.mockResolvedValueOnce({ ok: true, models: [{ id: 'gpt-4o', warning: '新提醒' }] });
+  await act(async () => fireEvent.click(connect));
+  expect(screen.getByText('新提醒')).toBeTruthy();
+  expect(
+    (screen.getByRole('checkbox', { name: '我已阅读这条提醒' }) as HTMLInputElement).checked
+  ).toBe(false);
+  expect(screen.queryByRole('button', { name: '进入工作台' })).toBeNull();
+  expect(setModel).not.toHaveBeenCalled();
+});
+
 it('asks before saving the key, then never answers the kernel reminder for the user', async () => {
   const { setModel, saveModelProviderKey } = stubOnboardingApi();
   setModel.mockResolvedValue({

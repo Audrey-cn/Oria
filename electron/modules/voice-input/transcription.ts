@@ -5,7 +5,10 @@
  * 端点来自 AppSettings.voiceTranscriptionEndpoint；留空时回退到平台原生识别。
  */
 
-import { isLoopbackTranscriptionEndpoint } from '../../shared/voiceTranscriptionEndpoint';
+import {
+  EMPTY_TRANSCRIPT,
+  isLoopbackTranscriptionEndpoint,
+} from '../../shared/voiceTranscriptionEndpoint';
 import { isLoopbackHost, validateExternalNavigationUrl } from '../../shared/url-safety';
 
 export interface TranscribeResult {
@@ -105,7 +108,7 @@ export async function transcribeAudio(
     }
 
     const transcript = (await response.text()).trim();
-    if (!transcript) return { ok: false, error: 'Empty transcript returned.' };
+    if (!transcript) return { ok: false, error: EMPTY_TRANSCRIPT };
     return { ok: true, transcript };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

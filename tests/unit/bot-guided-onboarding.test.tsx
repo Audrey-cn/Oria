@@ -111,6 +111,12 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
     const createHubCronJob = vi.fn(async () => ({ id: 'cron-1' }));
     Object.assign(window.electronAPI, {
       oriaCoreRuntime: {
+        getTerminalBackends: vi.fn(async () => ({
+          active: 'local',
+          backends: [{ name: 'local', active: true, status: 'ready' }],
+        })),
+        selectTerminalBackend: vi.fn(async () => ({ ok: true, backend: 'local' })),
+        getWorkspaceConfig: vi.fn(async () => ({ profile: null, values: {} })),
         describeProfile,
         configureProfile,
         createHubCronJob,
@@ -160,10 +166,10 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
     expect(
       (screen.getByRole('radio', { name: /留在当前本机运行/ }) as HTMLInputElement).checked
     ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '确认并继续' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认使用本机终端' }));
 
     await waitFor(() => expect(screen.getByText('初始配置 4 / 4')).toBeTruthy());
-    expect(screen.getByText('运行环境：本机运行')).toBeTruthy();
+    expect(screen.getByText('终端已设为本机')).toBeTruthy();
 
     // Step 4 / 4: open prefilled routine modal, cancel preserves Step 4, then choose Not right now
     fireEvent.click(screen.getByText('每天早上整理重点与待办'));
@@ -191,7 +197,7 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
     expect(within(starters).getAllByRole('button')).toHaveLength(3);
   });
 
-  it('opens CompanionDeviceModal from Step 3, keeps Step 3 on cancel, and advances to Step 4 on save', async () => {
+  it('opens CompanionDeviceModal from Step 3, keeps Step 3 on cancel and never treats a saved device as a terminal switch', async () => {
     writeBotGuidedOnboarding({
       version: 1,
       step: 'environment',
@@ -225,7 +231,7 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
         }
       ),
       getTerminalBackends: vi.fn(async () => ({
-        active: savedHost ? 'ssh' : 'local',
+        active: 'local',
         backends: [
           { name: 'local', status: 'ready' },
           { name: 'ssh', status: 'ready' },
@@ -261,7 +267,7 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('初始配置 3 / 4')).toBeTruthy();
 
-    // Open again and save a remote host -> should advance to Step 4.
+    // Saving a device should not promise that the terminal has switched.
     fireEvent.click(screen.getByRole('button', { name: '打开设备设置' }));
     const dialog2 = await screen.findByRole('dialog');
     const hostInput = await within(dialog2).findByLabelText('主机');
@@ -271,8 +277,10 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
     });
     fireEvent.click(within(dialog2).getByRole('button', { name: '保存' }));
 
-    await waitFor(() => expect(screen.getByText('初始配置 4 / 4')).toBeTruthy());
-    expect(screen.getByText('运行环境：远程主机 实验室主机')).toBeTruthy();
+    expect(await screen.findByText(/已保存设备 实验室主机/)).toBeTruthy();
+    expect(screen.getByText('初始配置 3 / 4')).toBeTruthy();
+    expect(await screen.findByRole('radio', { name: /使用已配置主机 实验室主机/ })).toBeTruthy();
+    expect(oriaCoreRuntime.selectTerminalBackend).not.toHaveBeenCalled();
   });
 
   it('advances from Step 4 to completion when a routine is actually created', async () => {
@@ -309,40 +317,235 @@ describe('BotGuidedOnboarding 4-step progressive FSM', () => {
     expect(screen.getByText('定时巡检：每周五汇总本周产出与复盘')).toBeTruthy();
   });
 
-  it('surfaces an existing configured remote host in Step 3 as the selectable default', async () => {
+  function startEnvironment(active: string = 'local', sshUser = 'tester') {
     writeBotGuidedOnboarding({
       version: 1,
       step: 'environment',
       started: true,
       dismissed: false,
-      receipts: [
-        { step: 'team', status: 'skipped', label: '已跳过组建团队' },
-        { step: 'style', status: 'skipped', label: '已跳过协作风格设置' },
-      ],
+      receipts: [],
       createdTeamNames: [],
     });
-    Object.assign(window.electronAPI, {
-      oriaCoreRuntime: {
-        getWorkspaceConfig: vi.fn(async () => ({
-          profile: null,
-          values: {
-            deviceAlias: 'Mac Mini',
-            sshHost: '192.168.1.88',
-            sshUser: 'audrey',
-            sshPort: 22,
-          },
-        })),
-      },
+    const fixture = {
+      active,
+      status: 'ready',
+      host: 'lab.test',
+      target: 'lab.test',
+      omitTarget: false,
+      unknown: false,
+    };
+    const oriaCoreRuntime = {
+      getWorkspaceConfig: vi.fn(async () => ({
+        profile: null,
+        values: { deviceAlias: 'Lab', sshHost: fixture.host, sshUser, sshPort: 2222 },
+      })),
+      saveWorkspaceConfig: vi.fn(),
+      getTerminalBackends: vi.fn(async () => {
+        if (fixture.unknown) throw new Error('offline');
+        return {
+          active: fixture.active,
+          backends: [
+            { name: 'local', status: 'ready', active: fixture.active === 'local' },
+            {
+              name: 'ssh',
+              // Core does not probe inactive SSH hosts or expose an unverified target.
+              status: fixture.active === 'ssh' ? fixture.status : 'needs_setup',
+              active: fixture.active === 'ssh',
+              sshTarget:
+                fixture.active === 'ssh' && fixture.status === 'ready' && !fixture.omitTarget
+                  ? { host: fixture.target, user: 'tester', port: 2222 }
+                  : undefined,
+            },
+          ],
+        };
+      }),
+      selectTerminalBackend: vi.fn(async ({ backend }: { backend: string }) => {
+        fixture.active = backend;
+        return { ok: true, backend };
+      }),
+    };
+    Object.assign(window.electronAPI, { oriaCoreRuntime });
+    const controller = createChiefController();
+    const view = render(<BotConversationPane language="zh" controller={controller} />);
+    return { view, fixture, controller, ...oriaCoreRuntime };
+  }
+
+  it.each(['ssh', 'local'])(
+    'offers the actual terminal and changes to %s only after confirmation',
+    async (backend) => {
+      const remote = backend === 'ssh';
+      const api = startEnvironment(remote ? 'local' : 'ssh');
+      const configured = (await screen.findByRole('radio', {
+        name: /使用已配置主机 Lab/,
+      })) as HTMLInputElement;
+      const local = screen.getByRole('radio', { name: /留在当前本机运行/ }) as HTMLInputElement;
+      expect(local.checked).toBe(remote);
+      expect(configured.checked).toBe(!remote);
+      fireEvent.click(remote ? configured : local);
+      expect(api.selectTerminalBackend).not.toHaveBeenCalled();
+      const confirm = screen.getByRole('button', {
+        name: remote ? '确认使用远程终端' : '确认使用本机终端',
+      });
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+      await screen.findByText('初始配置 4 / 4');
+      expect(api.selectTerminalBackend).toHaveBeenCalledExactlyOnceWith({ profile: null, backend });
+      expect(api.getTerminalBackends.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+        api.selectTerminalBackend.mock.invocationCallOrder[0]
+      );
+      expect(api.saveWorkspaceConfig).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(remote ? '终端已设为 Lab，已核对 SSH 目标' : '终端已设为本机')
+      ).toBeTruthy();
+    }
+  );
+
+  it.each([
+    ['needs_setup', /终端仍需配置/],
+    ['unavailable', /终端暂不可用/],
+    ['changed', /主机与终端目标不一致/],
+    ['missing-target', /主机与终端目标不一致/],
+    ['wrong-backend', /终端未切换到所选位置/],
+    ['offline', /无法核实终端/],
+    ['rejected', /未能确认终端设置/],
+  ] as const)('keeps the step open on %s after a terminal selection', async (mode, hint) => {
+    const api = startEnvironment();
+    api.selectTerminalBackend.mockImplementationOnce(async ({ backend }) => {
+      if (mode === 'rejected') throw new Error('failure');
+      if (mode !== 'wrong-backend') api.fixture.active = backend;
+      if (mode === 'changed') api.fixture.target = 'different.test';
+      if (mode === 'missing-target') api.fixture.omitTarget = true;
+      if (mode === 'offline') api.fixture.unknown = true;
+      if (mode === 'needs_setup' || mode === 'unavailable') api.fixture.status = mode;
+      return { ok: true, backend };
     });
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    expect(await screen.findByText(hint)).toBeTruthy();
+    const restore = mode === 'needs_setup' || mode === 'unavailable';
+    expect(api.selectTerminalBackend).toHaveBeenCalledTimes(restore ? 2 : 1);
+    expect(readBotGuidedOnboarding().step).toBe('environment');
+    expect(readBotGuidedOnboarding().receipts).toHaveLength(0);
+    expect(api.saveWorkspaceConfig).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '重新检查终端' })).toBeTruthy();
+    if (mode === 'offline') {
+      api.fixture.unknown = false;
+      fireEvent.click(screen.getByRole('button', { name: '重新检查终端' }));
+      expect(await screen.findByText('当前终端：Lab')).toBeTruthy();
+      expect(api.selectTerminalBackend).toHaveBeenCalledOnce();
+      expect(readBotGuidedOnboarding().step).toBe('environment');
+    }
+    if (restore) {
+      expect(api.selectTerminalBackend).toHaveBeenLastCalledWith({
+        profile: null,
+        backend: 'local',
+      });
+      expect(screen.getByText('当前终端：本机')).toBeTruthy();
+    }
+  });
 
-    render(<BotConversationPane language="zh" controller={createChiefController()} />);
+  it('does not accept an active SSH backend which still needs setup', async () => {
+    const api = startEnvironment('ssh');
+    api.fixture.status = 'needs_setup';
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    expect(await screen.findByText(/终端仍需配置/)).toBeTruthy();
+    expect(api.selectTerminalBackend).not.toHaveBeenCalled();
+    expect(readBotGuidedOnboarding().step).toBe('environment');
+  });
 
-    const existingRadio = await screen.findByRole('radio', { name: /使用已配置主机 Mac Mini/ });
-    expect((existingRadio as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '确认并继续' }));
+  it('offers device settings instead of switching to an inactive host without an SSH user', async () => {
+    const api = startEnvironment('local', '');
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    expect(screen.getByText(/请先在设备设置中填写 SSH 用户/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '打开设备设置' }));
+    expect(api.controller.setDrawerTab).toHaveBeenCalledWith('tasks');
+    api.view.rerender(
+      <BotConversationPane language="zh" controller={{ ...api.controller, drawerTab: 'tasks' }} />
+    );
+    const dialog = await screen.findByRole('dialog');
+    const user = await within(dialog).findByLabelText('SSH 用户（可选）');
+    fireEvent.change(user, { target: { value: 'tester' } });
+    expect((user as HTMLInputElement).value).toBe('tester');
+    expect(api.selectTerminalBackend).not.toHaveBeenCalled();
+    expect(api.saveWorkspaceConfig).not.toHaveBeenCalled();
+    expect(readBotGuidedOnboarding().receipts).toHaveLength(0);
+  });
 
-    await waitFor(() => expect(screen.getByText('初始配置 4 / 4')).toBeTruthy());
-    expect(screen.getByText('运行环境：远程主机 Mac Mini')).toBeTruthy();
+  it('keeps an inactive SSH host local if the binding cannot be read again', async () => {
+    const api = startEnvironment();
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    api.getWorkspaceConfig.mockRejectedValueOnce(new Error('unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    expect(await screen.findByText(/无法核实终端/)).toBeTruthy();
+    expect(api.selectTerminalBackend).not.toHaveBeenCalled();
+    expect(readBotGuidedOnboarding().receipts).toHaveLength(0);
+  });
+
+  it('refuses to select a device changed since the choice was presented', async () => {
+    const api = startEnvironment();
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    api.fixture.host = 'changed.test';
+    api.fixture.target = 'changed.test';
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    expect(await screen.findByText(/主机与终端目标不一致/)).toBeTruthy();
+    expect(api.selectTerminalBackend).not.toHaveBeenCalled();
+    expect(readBotGuidedOnboarding().step).toBe('environment');
+  });
+
+  it('does not probe or overwrite a host rebound while the SSH setting was being saved', async () => {
+    const api = startEnvironment();
+    api.selectTerminalBackend.mockImplementationOnce(async ({ backend }) => {
+      api.fixture.active = backend;
+      api.fixture.host = 'other.test';
+      return { ok: true, backend };
+    });
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    expect(await screen.findByText(/主机与终端目标不一致/)).toBeTruthy();
+    expect(api.getTerminalBackends.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      api.selectTerminalBackend.mock.invocationCallOrder[0]
+    );
+    expect(api.selectTerminalBackend).toHaveBeenCalledOnce();
+    expect(readBotGuidedOnboarding().receipts).toHaveLength(0);
+  });
+
+  it('reports an unverified terminal if restoring the local backend fails', async () => {
+    const api = startEnvironment();
+    api.selectTerminalBackend
+      .mockImplementationOnce(async ({ backend }) => {
+        api.fixture.active = backend;
+        api.fixture.status = 'unavailable';
+        return { ok: true, backend };
+      })
+      .mockRejectedValueOnce(new Error('cannot restore'));
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    expect(await screen.findByText(/无法核实终端/)).toBeTruthy();
+    expect(api.selectTerminalBackend).toHaveBeenLastCalledWith({ profile: null, backend: 'local' });
+    expect(screen.getByText('当前终端：SSH（不可用）')).toBeTruthy();
+    expect(readBotGuidedOnboarding().receipts).toHaveLength(0);
+  });
+
+  it('cannot acknowledge a pending terminal change after the user has left the conversation', async () => {
+    const api = startEnvironment();
+    fireEvent.click(await screen.findByRole('radio', { name: /使用已配置主机 Lab/ }));
+    let finish!: () => void;
+    api.selectTerminalBackend.mockImplementationOnce(
+      ({ backend }) =>
+        new Promise((resolve) => {
+          finish = () => {
+            api.fixture.active = backend;
+            resolve({ ok: true, backend });
+          };
+        })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '确认使用远程终端' }));
+    await waitFor(() => expect(api.selectTerminalBackend).toHaveBeenCalledOnce());
+    api.view.unmount();
+    await act(async () => finish());
+    expect(readBotGuidedOnboarding().step).toBe('environment');
+    expect(readBotGuidedOnboarding().receipts).toHaveLength(0);
   });
 
   it('keeps Step 1 open with an error alert when bot creation fails instead of faking completion', async () => {

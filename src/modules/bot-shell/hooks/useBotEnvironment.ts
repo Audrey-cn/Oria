@@ -24,20 +24,27 @@ export interface BotSshConfigInput {
   remoteVncPort: number;
 }
 
-export function verifiedCommandRoute(
-  terminal: TerminalState | null | undefined,
+function matchesTerminalTarget(
+  target: TerminalState['backends'][number]['sshTarget'],
   config: Pick<BotSshConfigInput, 'sshHost' | 'sshUser' | 'sshPort'>
 ) {
-  const row = terminal?.backends?.find((entry) => entry.name === terminal.active);
-  const target = row?.sshTarget;
-  const matches = Boolean(
-    terminal?.active === 'ssh' &&
-    row?.status === 'ready' &&
+  return Boolean(
     target &&
     target.host.toLowerCase() === config.sshHost.toLowerCase() &&
     target.user === (config.sshUser || '') &&
     target.port === config.sshPort
   );
+}
+
+export function verifiedCommandRoute(
+  terminal: TerminalState | null | undefined,
+  config: Pick<BotSshConfigInput, 'sshHost' | 'sshUser' | 'sshPort'>
+) {
+  const row = terminal?.backends?.find((entry) => entry.name === terminal.active);
+  const matches =
+    terminal?.active === 'ssh' &&
+    row?.status === 'ready' &&
+    matchesTerminalTarget(row.sshTarget, config);
   return {
     terminalRoutedToSsh: matches,
     commandTarget: matches
@@ -324,6 +331,45 @@ type EnvironmentSnapshot = Pick<
   EnvironmentState,
   'terminal' | 'ownConfig' | 'defaultConfig' | 'workspaceCwd' | 'configLoaded' | 'readError'
 >;
+
+export type TerminalSelectionResult =
+  'ready' | 'needs_setup' | 'unavailable' | 'unverified' | 'changed' | 'different' | 'failed';
+
+function checkTerminal(
+  snapshot: EnvironmentSnapshot | undefined,
+  route: Route,
+  expected: BotSshConfigInput,
+  afterSelection: boolean
+): TerminalSelectionResult {
+  if (route === 'ssh') {
+    if (!snapshot?.configLoaded) return 'unverified';
+    if (!matchesCompanionConfig(snapshot.ownConfig, expected)) return 'changed';
+  }
+  const terminal = snapshot?.terminal;
+  if (!terminal) return 'unverified';
+  const row = terminal.backends.find((backend) => backend.name === route);
+  if (afterSelection && terminal.active !== route) return 'different';
+  if (!row || row.status === 'unavailable') return 'unavailable';
+  if (row.status === 'needs_setup') {
+    // Core intentionally leaves an inactive SSH target unprobed. Only a
+    // confirmed, explicitly bound profile may activate it for a real check.
+    if (
+      !afterSelection &&
+      route === 'ssh' &&
+      terminal.active !== 'ssh' &&
+      !row.active &&
+      !row.sshTarget &&
+      validSshHost(expected.sshHost) &&
+      validSshUser(expected.sshUser) &&
+      validPort(expected.sshPort)
+    )
+      return 'ready';
+    return 'needs_setup';
+  }
+  if (row.status !== 'ready') return 'unverified';
+  if (route === 'ssh' && !matchesTerminalTarget(row.sshTarget, expected)) return 'changed';
+  return 'ready';
+}
 const environmentSnapshots = new WeakMap<OriaCoreApi, Map<string | null, EnvironmentSnapshot>>();
 
 // Another surface (Settings "Use for a Bot") can rebind a Bot's host; drop stale caches.
@@ -360,6 +406,7 @@ type EnvironmentMutation = {
   removing?: boolean;
   detached?: boolean;
   shared?: { patch: BotSshConfigInput; routing: boolean | null };
+  expectedSsh?: BotSshConfigInput;
 };
 
 export function useBotEnvironment(profile: string | null, enabled = true) {
@@ -399,54 +446,70 @@ export function useBotEnvironment(profile: string | null, enabled = true) {
     [scope]
   );
 
-  const read = useCallback(async () => {
-    if (!scope.live) return;
-    const request = ++scope.read;
-    if (!oriaCore) {
-      update({ ...INITIAL, loading: false, readError: 'runtimeUnavailable' });
-      return;
-    }
-    update({ loading: true });
-    const pending = pendingWrites.get(profileKey);
-    if (pending) {
-      await pending;
+  const read = useCallback(
+    async (expectedSsh?: BotSshConfigInput) => {
+      if (!scope.live) return;
+      const request = ++scope.read;
+      if (!oriaCore) {
+        update({ ...INITIAL, loading: false, readError: 'runtimeUnavailable' });
+        return;
+      }
+      update({ loading: true });
+      const pending = pendingWrites.get(profileKey);
+      if (pending) {
+        await pending;
+        if (!scope.live || request !== scope.read) return;
+      }
+      const binding = readWorkspaceBinding(oriaCore, profile);
+      const inventoryRequest = async () => {
+        // Listing an active SSH backend contacts the host. Recheck its profile
+        // binding before probing, including immediately after the selection PUT.
+        if (expectedSsh) {
+          const current = await binding;
+          if (!current || !matchesCompanionConfig(readSshConfig(current.values), expectedSsh))
+            return null;
+        }
+        if (!scope.live || request !== scope.read) return null;
+        return oriaCore.getTerminalBackends?.({ profile });
+      };
+      const [terminal, workspace, shared] = await Promise.allSettled([
+        inventoryRequest(),
+        binding,
+        isDefaultProfile
+          ? undefined
+          : Promise.resolve().then(() => readCompanionConfig(oriaCore, null)),
+      ]);
       if (!scope.live || request !== scope.read) return;
-    }
-    const [terminal, workspace, shared] = await Promise.allSettled([
-      Promise.resolve().then(() => oriaCore.getTerminalBackends?.({ profile })),
-      readWorkspaceBinding(oriaCore, profile),
-      isDefaultProfile
-        ? undefined
-        : Promise.resolve().then(() => readCompanionConfig(oriaCore, null)),
-    ]);
-    if (!scope.live || request !== scope.read) return;
 
-    const inventory = terminal.status === 'fulfilled' ? terminal.value : null;
-    const backends = Array.isArray(inventory?.backends) ? inventory : null;
-    const result = workspace.status === 'fulfilled' ? workspace.value : undefined;
-    const values = result?.values;
-    const sharedConfig = shared.status === 'fulfilled' ? shared.value : undefined;
-    const previous = scope.state;
-    const ownConfig = values
-      ? readSshConfig(values)
-      : (getCachedCompanionConfig(profile) ?? DEFAULT_CONFIG);
-    const next: EnvironmentSnapshot = {
-      terminal: backends,
-      ownConfig,
-      defaultConfig: isDefaultProfile
-        ? ownConfig
-        : (sharedConfig ?? getCachedCompanionConfig(null) ?? DEFAULT_CONFIG),
-      workspaceCwd: values ? (values.terminalCwd ?? '') : previous.workspaceCwd,
-      configLoaded: Boolean(values),
-      readError: !backends ? 'runtimeUnavailable' : values ? null : 'configUnavailable',
-    };
-    if (next.terminal || next.configLoaded) {
-      let snapshots = environmentSnapshots.get(oriaCore);
-      if (!snapshots) environmentSnapshots.set(oriaCore, (snapshots = new Map()));
-      snapshots.set(profile, next);
-    }
-    update({ ...next, loading: false });
-  }, [oriaCore, isDefaultProfile, profile, profileKey, scope, update]);
+      const inventory = terminal.status === 'fulfilled' ? terminal.value : null;
+      const backends = Array.isArray(inventory?.backends) ? inventory : null;
+      const result = workspace.status === 'fulfilled' ? workspace.value : undefined;
+      const values = result?.values;
+      const sharedConfig = shared.status === 'fulfilled' ? shared.value : undefined;
+      const previous = scope.state;
+      const ownConfig = values
+        ? readSshConfig(values)
+        : (getCachedCompanionConfig(profile) ?? DEFAULT_CONFIG);
+      const next: EnvironmentSnapshot = {
+        terminal: backends,
+        ownConfig,
+        defaultConfig: isDefaultProfile
+          ? ownConfig
+          : (sharedConfig ?? getCachedCompanionConfig(null) ?? DEFAULT_CONFIG),
+        workspaceCwd: values ? (values.terminalCwd ?? '') : previous.workspaceCwd,
+        configLoaded: Boolean(values),
+        readError: !backends ? 'runtimeUnavailable' : values ? null : 'configUnavailable',
+      };
+      if (next.terminal || next.configLoaded) {
+        let snapshots = environmentSnapshots.get(oriaCore);
+        if (!snapshots) environmentSnapshots.set(oriaCore, (snapshots = new Map()));
+        snapshots.set(profile, next);
+      }
+      update({ ...next, loading: false });
+      return next;
+    },
+    [oriaCore, isDefaultProfile, profile, profileKey, scope, update]
+  );
 
   useLayoutEffect(() => {
     if (!scope.enabled) return;
@@ -542,7 +605,14 @@ export function useBotEnvironment(profile: string | null, enabled = true) {
     (!state.configLoaded ||
       (!isDefaultProfile && !effective.detached && !getCachedCompanionConfig(null)));
 
-  async function mutate({ patch, route, removing = false, detached, shared }: EnvironmentMutation) {
+  async function mutate({
+    patch,
+    route,
+    removing = false,
+    detached,
+    shared,
+    expectedSsh,
+  }: EnvironmentMutation) {
     if (
       !scope.live ||
       scope.state.saving ||
@@ -604,6 +674,7 @@ export function useBotEnvironment(profile: string | null, enabled = true) {
         if (!clearing && route) {
           failure = patch ? 'savedButNotSelected' : 'selectFailed';
           await select(profile, route);
+          ownChanged = true;
         }
         if (shared && shared.routing !== null) {
           failure = 'savedButNotSelected';
@@ -637,12 +708,43 @@ export function useBotEnvironment(profile: string | null, enabled = true) {
     } finally {
       pendingWrites.delete(profileKey);
       if (shared) pendingWrites.delete('default');
+      const result = await read(expectedSsh);
       if (sharedChanged) window.dispatchEvent(new Event(DEFAULT_COMPANION_CHANGED_EVENT));
-      else if (ownChanged)
+      else if (ownChanged && (!expectedSsh || result?.terminal))
         window.dispatchEvent(new CustomEvent(BOT_COMPANION_CHANGED_EVENT, { detail: profileKey }));
-      await read();
       update({ saving: false });
     }
+  }
+
+  // A persisted backend can still be unconfigured. Verify both the choice
+  // shown to the user and the post-write inventory, without changing bindings.
+  async function confirmTerminal(route: Route): Promise<TerminalSelectionResult> {
+    if (!scope.live || scope.state.saving || scope.state.loading) return 'unverified';
+    const expected = effective.config;
+    const expectedSsh = route === 'ssh' ? expected : undefined;
+    const before = await read(expectedSsh);
+    const status = checkTerminal(before, route, expected, false);
+    if (status !== 'ready') return status;
+    if (!scope.live || before?.terminal?.active !== state.terminal?.active) return 'unverified';
+    if (!(await mutate({ route, expectedSsh }))) return 'failed';
+    // mutate awaits read() in its finally block, including after a failed PUT.
+    if (!scope.live || scope.state.loading) return 'unverified';
+    const result = checkTerminal(scope.state, route, expected, true);
+    if (
+      route === 'ssh' &&
+      before?.terminal?.active === 'local' &&
+      scope.state.terminal?.active === 'ssh' &&
+      (result === 'unavailable' || result === 'needs_setup')
+    ) {
+      // A failed probe of our own switch should not strand a local Bot on
+      // SSH. Never restore over another selection or a changed binding.
+      if (
+        !(await mutate({ route: 'local' })) ||
+        checkTerminal(scope.state, 'local', expected, true) !== 'ready'
+      )
+        return 'unverified';
+    }
+    return result;
   }
 
   function validatedConfig(input: BotSshConfigInput) {
@@ -735,6 +837,7 @@ export function useBotEnvironment(profile: string | null, enabled = true) {
     remove,
     applyAsDefault,
     followDefault,
+    confirmTerminal,
     setRouting: (enabled: boolean) => mutate({ route: enabled ? 'ssh' : 'local' }),
     refresh: () => {
       if (scope.state.saving) return;

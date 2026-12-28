@@ -26,11 +26,7 @@ import {
 } from '../../electron/modules/rsi/dream-evolve';
 import { registerRsiIpc } from '../../electron/modules/rsi/ipc';
 import { recordRsiRpeSignal } from '../../electron/modules/rsi/rpe-evolve';
-import {
-  readRsiArchiveEntries,
-  readRsiOutcomes,
-  type RsiOutcome,
-} from '../../electron/modules/rsi/telemetry-archive';
+import * as telemetry from '../../electron/modules/rsi/telemetry-archive';
 
 import type { RpeWorkflowStatus } from '../../electron/shared/rpe-workflow';
 import { createRpeWorkflowService } from '../../electron/modules/rpe-workflow/service';
@@ -70,7 +66,24 @@ describe('Wave K3 RSI closed loop', () => {
     rsiIpc.handlers.clear();
   });
 
-  afterEach(async () => rm(userData, { recursive: true, force: true }));
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(userData, { recursive: true, force: true });
+  });
+
+  // Route telemetry writes are serialized off the request's completion path.
+  // Observe the real final write instead of polling the disk on a one-second timer.
+  function observeOutcomeWrites(expected: number) {
+    const stored = Promise.withResolvers<void>();
+    const write = telemetry.recordRsiOutcome;
+    let count = 0;
+    vi.spyOn(telemetry, 'recordRsiOutcome').mockImplementation((directory, outcome) => {
+      const pending = write(directory, outcome);
+      if (++count === expected) stored.resolve(pending);
+      return pending;
+    });
+    return stored.promise;
+  }
 
   it('records the failed CLI and the native fallback in the configured vault', async () => {
     const task: BotTaskRecord = {
@@ -121,25 +134,25 @@ describe('Wave K3 RSI closed loop', () => {
       () => now
     );
 
+    const stored = observeOutcomeWrites(2);
     await executor.start(task, sink);
-    await vi.waitFor(async () => {
-      expect(await readRsiOutcomes(vaultDir)).toMatchObject([
-        {
-          slot: 'frontend',
-          target: 'cli:codex-cli',
-          latencyMs: 18,
-          succeeded: false,
-          retried: false,
-        },
-        {
-          slot: 'frontend',
-          target: 'api:openrouter/vendor/model',
-          latencyMs: 23,
-          succeeded: true,
-          retried: true,
-        },
-      ]);
-    });
+    await stored;
+    expect(await telemetry.readRsiOutcomes(vaultDir)).toMatchObject([
+      {
+        slot: 'frontend',
+        target: 'cli:codex-cli',
+        latencyMs: 18,
+        succeeded: false,
+        retried: false,
+      },
+      {
+        slot: 'frontend',
+        target: 'api:openrouter/vendor/model',
+        latencyMs: 23,
+        succeeded: true,
+        retried: true,
+      },
+    ]);
     expect(sink.settled).toHaveBeenCalledTimes(1);
     expect(await readFile(join(vaultDir, 'rsi-outcomes.jsonl'), 'utf-8')).not.toContain(
       task.prompt
@@ -176,6 +189,7 @@ describe('Wave K3 RSI closed loop', () => {
       liveSessionId: vi.fn(),
       resolveModelSession: vi.fn(),
     });
+    const stored = observeOutcomeWrites(1);
     await expect(
       service.rewriteComposerPrompt({
         requestId: 'rewrite-1',
@@ -184,21 +198,23 @@ describe('Wave K3 RSI closed loop', () => {
         language: 'en',
       })
     ).resolves.toEqual({ suggestion: null, error: 'request_failed' });
-    await vi.waitFor(async () => {
-      expect(await readRsiOutcomes(vaultDir)).toMatchObject([
-        {
-          slot: 'fast_utility',
-          target: 'api:openrouter/vendor/fast-model',
-          latencyMs: expect.any(Number),
-          succeeded: false,
-          retried: false,
-        },
-      ]);
-    });
+    await stored;
+    expect(await telemetry.readRsiOutcomes(vaultDir)).toMatchObject([
+      {
+        slot: 'fast_utility',
+        target: 'api:openrouter/vendor/fast-model',
+        latencyMs: expect.any(Number),
+        succeeded: false,
+        retried: false,
+      },
+    ]);
+    expect(await readFile(join(vaultDir, 'rsi-outcomes.jsonl'), 'utf-8')).not.toContain(
+      'Private draft'
+    );
   });
 
   async function saveReviewFixtures() {
-    const outcomes: RsiOutcome[] = Array.from({ length: 5 }, () => ({
+    const outcomes: telemetry.RsiOutcome[] = Array.from({ length: 5 }, () => ({
       slot: 'coding',
       target: 'oria-default',
       latencyMs: 100,
@@ -225,7 +241,7 @@ describe('Wave K3 RSI closed loop', () => {
     const rulesPath = join(vaultDir, 'accepted-workflow-rules.json');
     const accept = () => resolveRsiProposal(vaultDir, store, workflow.id, 'accept');
     expect(await Promise.all([accept(), accept()])).toEqual([{ ok: true }, { ok: true }]);
-    const [accepted] = await readRsiArchiveEntries(vaultDir);
+    const [accepted] = await telemetry.readRsiArchiveEntries(vaultDir);
     expect(accepted).toMatchObject({ proposalId: workflow.id, action: 'accept' });
     expect(JSON.parse(await readFile(rulesPath, 'utf-8'))).toMatchObject([
       { id: workflow.id, status: 'accepted', archiveId: accepted.id },
@@ -235,7 +251,7 @@ describe('Wave K3 RSI closed loop', () => {
       ok: true,
     });
     expect(JSON.parse(await readFile(rulesPath, 'utf-8'))).toEqual([]);
-    expect(await readRsiArchiveEntries(vaultDir)).toMatchObject([
+    expect(await telemetry.readRsiArchiveEntries(vaultDir)).toMatchObject([
       { id: accepted.id, action: 'accept' },
       { parentId: accepted.id, proposalId: workflow.id, action: 'rollback' },
     ]);
@@ -253,7 +269,7 @@ describe('Wave K3 RSI closed loop', () => {
     );
     expect(draft).toContain('status: draft');
     expect(draft).toContain(patch.rationale);
-    expect(await readRsiArchiveEntries(vaultDir)).toMatchObject([
+    expect(await telemetry.readRsiArchiveEntries(vaultDir)).toMatchObject([
       { proposalId: patch.id, action: 'accept' },
     ]);
   });

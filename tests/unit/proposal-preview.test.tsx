@@ -63,6 +63,10 @@ describe('proposal previews', () => {
     );
     expect(screen.getByRole('table').textContent).toContain('Canary');
     expect(document.querySelector('del')?.textContent).toBe('obsolete');
+    // Wait for the actual lazy import before querying the rendered diagram.
+    await act(async () => {
+      await import('../../src/shared/ui/MermaidDiagram');
+    });
     await screen.findByText('Start to Finish diagram');
     fireEvent.click(screen.getByRole('link', { name: 'Docs' }));
     expect(external).toHaveBeenCalledWith('https://example.com/docs');

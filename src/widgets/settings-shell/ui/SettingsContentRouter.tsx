@@ -405,7 +405,14 @@ function SettingsSubsection({
   );
 }
 
-const DRAFT_PARTS = ['agents', 'models', 'chat', 'maintenance', 'environment'] as const;
+const DRAFT_PARTS = [
+  'agents',
+  'models',
+  'chat',
+  'maintenance',
+  'environment',
+  'projectDir',
+] as const;
 
 export function SettingsContentRouter({
   view,
@@ -726,7 +733,10 @@ export function SettingsContentRouter({
           className="flex min-w-0 flex-col gap-[var(--settings-section-gap)]"
         >
           {availability.projectsWorkspaces ? (
-            <WorkspaceSettingsSection language={settings.language} />
+            <WorkspaceSettingsSection
+              language={settings.language}
+              onDirtyChange={draftCallbacks.projectDir}
+            />
           ) : null}
           {availability.environments ? (
             <SettingsSubsection

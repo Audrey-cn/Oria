@@ -3,9 +3,9 @@ import { Check, Minus } from 'lucide-react';
 import { ObjectCompanion } from '@/shared/ui/ObjectCompanion';
 import type { BotShellController } from '../hooks/useBotShell';
 import {
-  DEFAULT_COMPANION_CHANGED_EVENT,
-  getCachedCompanionConfig,
-  readCompanionConfig,
+  useBotEnvironment,
+  verifiedCommandRoute,
+  type TerminalSelectionResult,
   type BotSshConfigInput,
 } from '../hooks/useBotEnvironment';
 import { getBotAppearance } from '../model/botAppearance';
@@ -49,6 +49,30 @@ function formatHostSummary(config: BotSshConfigInput): { label: string; address:
   const portSuffix = config.sshPort && config.sshPort !== 22 ? `:${config.sshPort}` : '';
   return { label, address: `${userPrefix}${host}${portSuffix}` };
 }
+
+const terminalErrors: Record<Exclude<TerminalSelectionResult, 'ready'>, [string, string]> = {
+  unverified: ['无法核实终端，请重新检查。', 'Could not verify the terminal. Check again.'],
+  needs_setup: [
+    '终端仍需配置，请检查设备设置。',
+    'The terminal still needs setup. Check device settings.',
+  ],
+  unavailable: [
+    '终端暂不可用，请检查设备设置后重试。',
+    'Terminal unavailable. Check device settings and try again.',
+  ],
+  changed: [
+    '主机与终端目标不一致或已变化，请重新核对。',
+    'The host or terminal target changed or does not match. Check again.',
+  ],
+  different: [
+    '终端未切换到所选位置，请核对当前终端。',
+    'The terminal does not match your selection. Check the current terminal.',
+  ],
+  failed: [
+    '未能确认终端设置，请重新检查。',
+    'Could not confirm the terminal setting. Check again.',
+  ],
+};
 
 function ReceiptLine({ receipt }: { receipt: BotOnboardingReceipt }) {
   return (
@@ -94,15 +118,51 @@ export function BotGuidedOnboarding({
   const [styleNote, setStyleNote] = useState('');
   const [styleBusy, setStyleBusy] = useState(false);
 
-  const [existingHost, setExistingHost] = useState<BotSshConfigInput | null>(() => {
-    const cached = getCachedCompanionConfig(null);
-    return cached?.sshHost ? cached : null;
-  });
-  const [envChoice, setEnvChoice] = useState<string>(() =>
-    existingHost?.sshHost ? 'existing' : 'local'
-  );
-  const envChoiceTouchedRef = useRef(false);
+  const env = useBotEnvironment(bot.profile, record.step === 'environment');
+  const existingHostSummary = env.config.sshHost ? formatHostSummary(env.config) : null;
+  const [envChoiceDraft, setEnvChoiceDraft] = useState('');
+  const defaultRoute =
+    env.terminal?.active === 'local'
+      ? 'local'
+      : existingHostSummary && verifiedCommandRoute(env.terminal, env.config).terminalRoutedToSsh
+        ? 'existing'
+        : '';
+  const envChoice =
+    envChoiceDraft === 'existing' && !existingHostSummary ? '' : envChoiceDraft || defaultRoute;
+  // A device can be saved without a user, but activating an inactive SSH
+  // target needs an explicit user for the confirmation check.
+  const needsSshUser =
+    envChoice === 'existing' && env.terminal?.active !== 'ssh' && !env.config.sshUser.trim();
+  const opensDeviceSettings = envChoice === 'remote' || needsSshUser;
+  const [verifyingTerminal, setVerifyingTerminal] = useState(false);
+  const [envError, setEnvError] = useState<Exclude<TerminalSelectionResult, 'ready'> | null>(null);
+  const [deviceNote, setDeviceNote] = useState('');
+  const terminalIssue = envError ?? (!env.loading && !env.terminal ? 'unverified' : null);
   const [awaitingDevice, setAwaitingDevice] = useState(false);
+
+  function terminalAction() {
+    if (awaitingDevice) return zh ? '正在配置远程主机…' : 'Configuring remote host…';
+    if (opensDeviceSettings) return zh ? '打开设备设置' : 'Open device settings';
+    if (verifyingTerminal || env.loading) return zh ? '正在核对终端…' : 'Checking terminal…';
+    if (envChoice === 'existing') return zh ? '确认使用远程终端' : 'Confirm remote terminal';
+    if (envChoice === 'local') return zh ? '确认使用本机终端' : 'Confirm local terminal';
+    return zh ? '请选择终端' : 'Choose a terminal';
+  }
+
+  function activeTerminalLabel() {
+    const active = env.terminal?.active;
+    if (!active || env.loading) return null;
+    const row = env.terminal?.backends.find((backend) => backend.name === active);
+    const label = active === 'local' ? (zh ? '本机' : 'Local') : active === 'ssh' ? 'SSH' : active;
+    if (row?.status === 'needs_setup') return label + (zh ? '（待配置）' : ' (needs setup)');
+    if (row?.status !== 'ready') return label + (zh ? '（不可用）' : ' (unavailable)');
+    if (active !== 'ssh') return label;
+    return defaultRoute === 'existing'
+      ? existingHostSummary?.label
+      : zh
+        ? 'SSH（目标待核对）'
+        : 'SSH (target unverified)';
+  }
 
   const [routineChoice, setRoutineChoice] = useState<string>('');
   const [customRoutineTopic, setCustomRoutineTopic] = useState('');
@@ -119,41 +179,6 @@ export function BotGuidedOnboarding({
       mountedRef.current = false;
     };
   }, []);
-
-  // Load existing remote companion host when reaching Step 3 so known options are selectable.
-  useEffect(() => {
-    if (record.step !== 'environment') return;
-    let active = true;
-    const syncHost = async () => {
-      const cached = getCachedCompanionConfig(null);
-      if (cached?.sshHost) {
-        if (active) {
-          setExistingHost(cached);
-          if (!envChoiceTouchedRef.current) setEnvChoice('existing');
-        }
-        return;
-      }
-      const api = window.electronAPI?.oriaCoreRuntime;
-      if (!api) return;
-      const loaded = await readCompanionConfig(api, null);
-      if (!active) return;
-      if (loaded?.sshHost) {
-        setExistingHost(loaded);
-        if (!envChoiceTouchedRef.current) setEnvChoice('existing');
-      } else {
-        setExistingHost(null);
-      }
-    };
-    void syncHost();
-    const onDefaultChanged = () => {
-      void syncHost();
-    };
-    window.addEventListener(DEFAULT_COMPANION_CHANGED_EVENT, onDefaultChanged);
-    return () => {
-      active = false;
-      window.removeEventListener(DEFAULT_COMPANION_CHANGED_EVENT, onDefaultChanged);
-    };
-  }, [record.step]);
 
   const teamPresets = onboardingTeamPresets(language);
   const styleOptions = onboardingStyleOptions(language);
@@ -349,51 +374,58 @@ export function BotGuidedOnboarding({
     }));
   };
 
-  const handleEnvSubmit = () => {
-    if (disabled || awaitingDevice) return;
-    if (envChoice === 'local') {
-      updateBotGuidedOnboarding((current) => ({
-        ...current,
-        step: 'routine',
-        receipts: upsertOnboardingReceipt(current.receipts, {
-          step: 'environment',
-          status: 'completed',
-          label: zh ? '运行环境：本机运行' : 'Environment: Local computer',
-        }),
-      }));
-      return;
-    }
-    if (envChoice === 'existing' && existingHost?.sshHost) {
-      const host = formatHostSummary(existingHost);
-      updateBotGuidedOnboarding((current) => ({
-        ...current,
-        step: 'routine',
-        receipts: upsertOnboardingReceipt(current.receipts, {
-          step: 'environment',
-          status: 'completed',
-          label: zh ? `运行环境：远程主机 ${host.label}` : `Environment: Remote ${host.label}`,
-        }),
-      }));
-      return;
-    }
-    if (envChoice === 'remote') {
+  const handleEnvSubmit = async () => {
+    if (disabled || awaitingDevice || verifyingTerminal || !envChoice) return;
+    setEnvError(null);
+    setDeviceNote('');
+    if (opensDeviceSettings) {
       setAwaitingDevice(true);
       onOpenRemoteDeviceSettings((result) => {
-        if (!mountedRef.current) return;
+        if (!env.isCurrent()) return;
         setAwaitingDevice(false);
         if (!result.saved) return;
         const label = result.hostLabel?.trim() || (zh ? '远程小主机' : 'Remote machine');
-        updateBotGuidedOnboarding((current) => ({
-          ...current,
-          step: 'routine',
-          receipts: upsertOnboardingReceipt(current.receipts, {
-            step: 'environment',
-            status: 'completed',
-            label: zh ? `运行环境：远程主机 ${label}` : `Environment: Remote ${label}`,
-          }),
-        }));
+        setDeviceNote(
+          zh
+            ? `已保存设备 ${label}。请核对这个伙伴的终端设置。`
+            : `Saved device ${label}. Check this Bot’s terminal setting.`
+        );
+        setEnvChoiceDraft('');
+        void env.refresh();
       });
+      return;
     }
+    const remote = envChoice === 'existing';
+    if (env.loading || (remote && !existingHostSummary)) return;
+    setVerifyingTerminal(true);
+    const result = await env.confirmTerminal(remote ? 'ssh' : 'local');
+    if (!env.isCurrent()) return;
+    setVerifyingTerminal(false);
+    if (result !== 'ready') {
+      setEnvError(result);
+      return;
+    }
+    const host = remote && existingHostSummary?.label;
+    const label = host
+      ? zh
+        ? `终端已设为 ${host}，已核对 SSH 目标`
+        : `Terminal set to ${host}. SSH target verified.`
+      : zh
+        ? '终端已设为本机'
+        : 'Terminal set to this computer';
+    updateBotGuidedOnboarding((current) =>
+      current.dismissed || current.step !== 'environment'
+        ? current
+        : {
+            ...current,
+            step: 'routine',
+            receipts: upsertOnboardingReceipt(current.receipts, {
+              step: 'environment',
+              status: 'completed',
+              label,
+            }),
+          }
+    );
   };
 
   const handleRoutineSkip = () => {
@@ -439,8 +471,6 @@ export function BotGuidedOnboarding({
       receiptTitle: preset.title,
     });
   };
-
-  const existingHostSummary = existingHost?.sshHost ? formatHostSummary(existingHost) : null;
 
   return (
     <section
@@ -691,28 +721,26 @@ export function BotGuidedOnboarding({
               <>
                 <p className="bot-onboarding-lead">
                   {zh
-                    ? '需要操作文件、终端或浏览器时，希望默认跑在当前电脑，还是绑定一台远程小主机？'
-                    : 'When running commands, editing files, or browsing, should tasks stay on this computer or connect to a remote companion machine?'}
+                    ? '这个伙伴的终端在哪里运行？选择远程终端并确认后，会通过 SSH 连接并核对目标。同一配置的其他会话也会使用所选终端。'
+                    : 'Where should this Bot run terminal commands? Confirming a remote terminal connects over SSH to verify the target. This choice applies to other sessions using this profile.'}
                 </p>
                 <div className="bot-clarify-embedded bot-clarify-embedded--continued">
                   <form
                     className="bot-clarify-options"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      handleEnvSubmit();
+                      void handleEnvSubmit();
                     }}
                   >
-                    <fieldset disabled={disabled || awaitingDevice}>
-                      <legend className="sr-only">
-                        {zh ? '选择默认运行环境' : 'Choose your execution environment'}
-                      </legend>
+                    <fieldset disabled={disabled || awaitingDevice || verifyingTerminal}>
+                      <legend className="sr-only">{zh ? '选择终端' : 'Choose a terminal'}</legend>
                       {[
                         {
                           id: 'local',
                           title: zh ? '留在当前本机运行' : 'Run locally on this computer',
                           description: zh
-                            ? '默认推荐，敏感操作仍会先请你审批'
-                            : 'Recommended default; sensitive actions still ask for approval',
+                            ? '仅更改终端，保留已绑定的设备'
+                            : 'Keep saved devices and use the local terminal',
                         },
                         ...(existingHostSummary
                           ? [
@@ -766,14 +794,47 @@ export function BotGuidedOnboarding({
                               name={`${groupId}-env`}
                               checked={selected}
                               onChange={() => {
-                                envChoiceTouchedRef.current = true;
-                                setEnvChoice(option.id);
+                                setEnvChoiceDraft(option.id);
+                                setEnvError(null);
+                                setDeviceNote('');
                               }}
                             />
                           </label>
                         );
                       })}
+                      {!env.loading && env.terminal && (
+                        <p className="bot-onboarding-option-desc">
+                          {zh ? '当前终端：' : 'Current terminal: '}
+                          {activeTerminalLabel()}
+                        </p>
+                      )}
+                      {needsSshUser && (
+                        <p role="status" className="bot-onboarding-option-desc">
+                          {zh
+                            ? '请先在设备设置中填写 SSH 用户并保存，再确认远程终端。'
+                            : 'Enter and save the SSH username in device settings before confirming this terminal.'}
+                        </p>
+                      )}
+                      {deviceNote && <p role="status">{deviceNote}</p>}
+                      {terminalIssue && (
+                        <p role="alert" className="bot-error bot-onboarding-error">
+                          {terminalErrors[terminalIssue][zh ? 0 : 1]}
+                        </p>
+                      )}
                       <div className="bot-interactive-actions bot-onboarding-actions">
+                        {terminalIssue && (
+                          <button
+                            type="button"
+                            className="bot-interactive-secondary"
+                            disabled={env.loading}
+                            onClick={() => {
+                              setEnvError(null);
+                              void env.refresh();
+                            }}
+                          >
+                            {zh ? '重新检查终端' : 'Check terminal again'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="bot-interactive-secondary"
@@ -784,19 +845,11 @@ export function BotGuidedOnboarding({
                         <button
                           type="submit"
                           className="bot-interactive-primary"
-                          disabled={!envChoice}
+                          disabled={
+                            !envChoice || (!opensDeviceSettings && (env.loading || !env.terminal))
+                          }
                         >
-                          {awaitingDevice
-                            ? zh
-                              ? '正在配置远程主机…'
-                              : 'Configuring remote host…'
-                            : envChoice === 'remote'
-                              ? zh
-                                ? '打开设备设置'
-                                : 'Open device settings'
-                              : zh
-                                ? '确认并继续'
-                                : 'Confirm and continue'}
+                          {terminalAction()}
                         </button>
                       </div>
                     </fieldset>

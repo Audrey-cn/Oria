@@ -52,8 +52,8 @@ export function desktopComponents(
           ...(change === 'resume'
             ? [
                 zh
-                  ? '检测到旧版设置或账本发生变化。是否重新连接上次使用的独立账本？原账本及降级期间的记录将单独保留，不会合并或重放。取消将暂停 RPE，重启应用后可再次选择。'
-                  : 'The older settings or ledger changed. Reconnect the last separate ledger? Records made in the original ledger stay separate. Nothing will be merged or replayed. Cancel pauses RPE until you restart and choose again.',
+                  ? '旧版设置或账本有变化。是否重新连接上次使用的独立账本？继续将沿用该账本的开关设置，即使你已在旧版关闭 RPE。原账本及其记录单独保留，不合并、不重放。取消将暂停 RPE，重启后可再次选择。'
+                  : 'The older settings or ledger changed. Reconnect the separate ledger with its own settings? RPE may be enabled there even if you turned it off in the older version. The original records stay separate. Nothing will be merged or replayed. Cancel pauses RPE until you restart and choose again.',
               ]
             : change === 'upgrade'
               ? [

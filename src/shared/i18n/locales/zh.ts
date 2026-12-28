@@ -189,15 +189,23 @@ export const zh: Record<string, string> = {
   'settings.oriaCoreWorkspace.invalidNumber': '请输入 1 到 10000000 之间的整数。',
   'settings.oriaCoreWorkspace.defaultDirTitle': '默认项目目录',
   'settings.oriaCoreWorkspace.defaultDirDesc':
-    '新会话默认从此文件夹开始，除非你选择其他目录。留空则使用你的 home 目录。',
+    '选择或清除后，点击保存才会更新偏好。已有会话的工作区不变。',
+  'settings.oriaCoreWorkspace.defaultDirDraft': '尚未保存。原设置为 {label}。',
+  'settings.oriaCoreWorkspace.defaultDirFixed': '已固定此目录。',
+  'settings.oriaCoreWorkspace.defaultDirUnavailable':
+    '原目录暂不可用。请重新连接后再打开设置，或选择其他目录。当前回退到 {label}。',
+  'settings.oriaCoreWorkspace.defaultDirReadFailed': '读取失败，请刷新后重试。',
+  'settings.oriaCoreWorkspace.defaultDirPickFailed': '无法选择目录，请重试。',
+  'settings.oriaCoreWorkspace.defaultDirVerifyFailed': '回读结果与选择不同，请核对后重新保存。',
   'settings.oriaCoreWorkspace.defaultDirUpdated': '默认项目目录已更新',
   'settings.oriaCoreWorkspace.defaultDirDefaultsTo': '默认使用 {label}。',
   'settings.oriaCoreWorkspace.defaultDirChange': '更改',
   'settings.oriaCoreWorkspace.defaultDirChoose': '选择',
   'settings.oriaCoreWorkspace.defaultDirClear': '清除',
-  'settings.oriaCoreWorkspace.defaultDirNotSet': '未设置',
-  'settings.oriaCoreWorkspace.defaultDirUpdateFailed': '无法更新默认目录',
-  'settings.oriaCoreWorkspace.defaultDirClearFailed': '无法清除默认目录',
+  'settings.oriaCoreWorkspace.defaultDirNotSet': '跟随默认',
+  'settings.oriaCoreWorkspace.defaultDirUpdateFailed':
+    '无法保存目录。请检查写入权限和磁盘空间后重试。',
+  'settings.oriaCoreWorkspace.defaultDirClearFailed': '无法清除默认目录。请检查写入权限后重试。',
   'settings.oriaCoreChat.title': '聊天',
   'settings.oriaCoreChat.desc':
     'Oria Core 对话的外观与行为：助手个性、推理过程显示与图片附件处理方式。',

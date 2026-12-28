@@ -55,6 +55,8 @@ export type BotTaskResumeReason =
   | 'interrupted_by_restart'
   | 'rate_limited'
   | 'transient_error'
+  | 'attachment_unavailable'
+  | 'cli_unconfirmed'
   | 'approval_required'
   | 'duration_exceeded'
   | 'budget_exceeded'
@@ -209,6 +211,20 @@ export interface BotTaskExecutionTarget {
   hostAlias?: string;
 }
 
+/** Independent of metadata.submissionId, which deduplicates creation of the entire task. */
+export interface BotNativeInput {
+  submissionId: string;
+  sessionId: string;
+  text: string;
+  attachmentIds: string[];
+  steerIds: string[];
+}
+
+export type BotNativePrompt =
+  | { state: 'ready'; includeAttachments: boolean }
+  | ({ state: 'pending' | 'absent' } & BotNativeInput)
+  | { state: 'accepted'; submissionId: string; sessionId: string };
+
 export interface BotTaskRecord {
   id: string;
   botId: string;
@@ -235,6 +251,12 @@ export interface BotTaskRecord {
   resumeReason?: BotTaskResumeReason;
   /** Human-readable note for whoever resumes the task. */
   resumeHint?: string;
+  /** Missing on legacy ledgers, where absence alone cannot prove a prompt was never sent. */
+  nativePrompt?: BotNativePrompt;
+  /** null proves the CLI has not been handed this input. Old ledgers lack this marker. */
+  cliDispatch?: { id: string; steerIds: string[] } | null;
+  /** Only explicit delivery consumes a note. Status transitions never consume it. */
+  pendingSteers?: { id: string; text: string }[];
   /**
    * The process that was executing this task is gone. Set by startup recovery
    * for tasks that could not be moved right away (awaiting approval).

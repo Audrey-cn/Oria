@@ -5,22 +5,37 @@ import type { MacOSPermissionStatus, OriaPrivacyPane } from './macos-permissions
 
 export { MACOS_PRIVACY_URLS, type OriaPrivacyPane } from './macos-permissions';
 
-function quickPanelLabel(shortcut?: string | null): string {
-  return shortcut ? `唤起桌面陪伴面板 (${shortcut})` : '唤起桌面陪伴面板';
+type MenuLanguage = 'zh' | 'en';
+
+function quickPanelLabel(zh: boolean, shortcut?: string | null): string {
+  const label = zh ? '唤起桌面陪伴面板' : 'Open Companion Panel';
+  return shortcut ? `${label} (${shortcut})` : label;
 }
 
-const PRIVACY_PANE_LABELS: Record<OriaPrivacyPane, string> = {
-  'screen-capture': '屏幕录制权限',
-  accessibility: '辅助功能权限',
-  microphone: '麦克风与语音权限',
-  notifications: '系统通知设置',
+function modeItems(
+  zh: boolean,
+  navigate: OriaTrayDeps['onNavigateMode']
+): MenuItemConstructorOptions[] {
+  if (!navigate) return [];
+  return [
+    { type: 'separator' },
+    { label: zh ? '切到 Bot 伙伴' : 'Switch to Bot Space', click: () => navigate('bots') },
+    { label: zh ? '切到工作台' : 'Switch to Workbench', click: () => navigate('workbench') },
+  ];
+}
+
+const PRIVACY_PANE_LABELS: Record<OriaPrivacyPane, Record<MenuLanguage, string>> = {
+  'screen-capture': { zh: '屏幕录制权限', en: 'Screen Recording' },
+  accessibility: { zh: '辅助功能权限', en: 'Accessibility' },
+  microphone: { zh: '麦克风与语音权限', en: 'Microphone and Speech Recognition' },
+  notifications: { zh: '系统通知设置', en: 'Notifications' },
 };
 
-const PERMISSION_STATUS_LABELS: Record<MacOSPermissionStatus, string> = {
-  granted: '已授权',
-  denied: '未授权',
-  'not-determined': '尚未请求',
-  unknown: '状态未知',
+const PERMISSION_STATUS_LABELS: Record<MacOSPermissionStatus, Record<MenuLanguage, string>> = {
+  granted: { zh: '已授权', en: 'Granted' },
+  denied: { zh: '未授权', en: 'Denied' },
+  'not-determined': { zh: '尚未请求', en: 'Not Requested' },
+  unknown: { zh: '状态未知', en: 'Unknown' },
 };
 
 export interface OriaTrayDeps {
@@ -33,6 +48,7 @@ export interface OriaTrayDeps {
   platform?: NodeJS.Platform;
   iconPaths?: readonly string[];
   statusLabel?: string;
+  getLanguage?: () => MenuLanguage;
   onOpen: () => void;
   onQuickWindow?: () => void;
   quickShortcut?: string | null;
@@ -57,26 +73,23 @@ export interface OriaTrayHandle {
 /**
  * Builds the native macOS Dock right-click menu for Oria.
  */
-export function createOriaDockMenu(deps: {
-  Menu: { buildFromTemplate: (template: MenuItemConstructorOptions[]) => Electron.Menu };
-  onOpen: () => void;
-  onQuickWindow?: () => void;
-  quickShortcut?: string | null;
-  onNavigateMode?: (mode: 'bots' | 'workbench') => void;
-}): Electron.Menu {
+export function createOriaDockMenu(
+  deps: Pick<
+    OriaTrayDeps,
+    'Menu' | 'onOpen' | 'onQuickWindow' | 'quickShortcut' | 'onNavigateMode' | 'getLanguage'
+  >
+): Electron.Menu {
+  const zh = deps.getLanguage?.() !== 'en';
   const items: MenuItemConstructorOptions[] = [
-    { label: '打开 Oria 主窗口', click: () => deps.onOpen() },
+    { label: zh ? '打开 Oria 主窗口' : 'Open Oria Main Window', click: () => deps.onOpen() },
   ];
   if (deps.onQuickWindow) {
-    items.push({ label: quickPanelLabel(deps.quickShortcut), click: () => deps.onQuickWindow?.() });
+    items.push({
+      label: quickPanelLabel(zh, deps.quickShortcut),
+      click: () => deps.onQuickWindow?.(),
+    });
   }
-  if (deps.onNavigateMode) {
-    items.push(
-      { type: 'separator' },
-      { label: '切到 Bot 伙伴', click: () => deps.onNavigateMode?.('bots') },
-      { label: '切到工作台', click: () => deps.onNavigateMode?.('workbench') }
-    );
-  }
+  items.push(...modeItems(zh, deps.onNavigateMode));
   return deps.Menu.buildFromTemplate(items);
 }
 
@@ -120,30 +133,29 @@ export function createOriaTray(deps: OriaTrayDeps): OriaTrayHandle | null {
     return null;
   }
 
-  let currentStatus = deps.statusLabel ?? 'Oria 光屿 · 运行中';
+  let currentStatus = deps.statusLabel;
+  let customTooltip: string | undefined;
 
-  const buildMenu = () => {
+  const buildMenu = (language: MenuLanguage) => {
+    const zh = language === 'zh';
     const template: MenuItemConstructorOptions[] = [
-      { label: currentStatus, enabled: false },
+      { label: currentStatus ?? (zh ? 'Oria 光屿 · 运行中' : 'Oria · Running'), enabled: false },
       { type: 'separator' },
-      { label: '打开 Oria', click: () => deps.onOpen() },
+      { label: zh ? '打开 Oria' : 'Open Oria', click: () => deps.onOpen() },
     ];
     if (deps.onQuickWindow) {
       template.push({
-        label: quickPanelLabel(deps.quickShortcut),
+        label: quickPanelLabel(zh, deps.quickShortcut),
         click: () => deps.onQuickWindow?.(),
       });
     }
     if (deps.onToggleCompanion) {
-      template.push({ label: '显示/隐藏桌面伴侣', click: () => deps.onToggleCompanion?.() });
+      template.push({
+        label: zh ? '显示/隐藏桌面伴侣' : 'Show/Hide Desktop Companion',
+        click: () => deps.onToggleCompanion?.(),
+      });
     }
-    if (deps.onNavigateMode) {
-      template.push(
-        { type: 'separator' },
-        { label: '切到 Bot 伙伴', click: () => deps.onNavigateMode?.('bots') },
-        { label: '切到工作台', click: () => deps.onNavigateMode?.('workbench') }
-      );
-    }
+    template.push(...modeItems(zh, deps.onNavigateMode));
     const hasPrefsSection =
       Boolean(deps.onToggleOpenAtLogin) ||
       Boolean(deps.onOpenPrivacyPane) ||
@@ -156,8 +168,12 @@ export function createOriaTray(deps: OriaTrayDeps): OriaTrayHandle | null {
       template.push({
         label:
           deps.getOpenAtLogin && openAtLogin === undefined
-            ? '开机自动启动（状态未知）'
-            : '开机自动启动',
+            ? zh
+              ? '开机自动启动（状态未知）'
+              : 'Open at Login (Status Unknown)'
+            : zh
+              ? '开机自动启动'
+              : 'Open at Login',
         type: 'checkbox',
         checked: openAtLogin ?? false,
         click: (item) => {
@@ -173,11 +189,13 @@ export function createOriaTray(deps: OriaTrayDeps): OriaTrayHandle | null {
     }
     if (platform === 'darwin' && deps.onOpenPrivacyPane) {
       template.push({
-        label: '系统权限与隐私',
+        label: zh ? '系统权限与隐私' : 'Privacy & Permissions',
         submenu: (Object.keys(PRIVACY_PANE_LABELS) as OriaPrivacyPane[]).map((pane) => {
           const status = deps.getMacOSPermissionStatus?.(pane) ?? 'unknown';
+          const title = PRIVACY_PANE_LABELS[pane][language];
+          const state = PERMISSION_STATUS_LABELS[status][language];
           return {
-            label: `${PRIVACY_PANE_LABELS[pane]}（${PERMISSION_STATUS_LABELS[status]}）`,
+            label: zh ? `${title}（${state}）` : `${title} (${state})`,
             click: async () => {
               try {
                 await deps.onOpenPrivacyPane?.(pane);
@@ -193,40 +211,58 @@ export function createOriaTray(deps: OriaTrayDeps): OriaTrayHandle | null {
     }
     if (deps.onOpenSettings) {
       template.push({
-        label: '偏好设置...',
+        label: zh ? '偏好设置...' : 'Settings…',
         click: () => deps.onOpenSettings?.(),
       });
     }
-    template.push({ type: 'separator' }, { label: '退出 Oria', click: () => deps.onQuit() });
+    template.push(
+      { type: 'separator' },
+      { label: zh ? '退出 Oria' : 'Quit Oria', click: () => deps.onQuit() }
+    );
     return deps.Menu.buildFromTemplate(template);
   };
 
+  let closing = false;
   const refreshMenu = () => {
+    if (closing) return;
     try {
       if (!tray.isDestroyed?.()) {
-        tray.setContextMenu(buildMenu());
+        const language = deps.getLanguage?.() ?? 'zh';
+        tray.setContextMenu(buildMenu(language));
+        if (customTooltip === undefined) tray.setToolTip(language === 'zh' ? 'Oria 光屿' : 'Oria');
       }
     } catch {
       // ignore menu rebuild errors on shutdown
     }
   };
 
-  tray.setToolTip('Oria 光屿');
+  const destroyNativeTray = () => {
+    try {
+      if (!tray.isDestroyed?.()) tray.destroy();
+    } catch {
+      // Native teardown can finish before the quit callback.
+    }
+  };
+
   refreshMenu();
   if (platform !== 'darwin') {
-    tray.on('click', () => deps.onOpen());
+    tray.on('click', () => {
+      if (!closing) deps.onOpen();
+    });
   }
 
   return {
     refreshMenu,
     destroy() {
-      try {
-        if (!tray.isDestroyed?.()) tray.destroy();
-      } catch {
-        // ignore destroy errors on shutdown
-      }
+      if (closing) return;
+      closing = true;
+      // Let the Linux panel finish dispatching Quit before removing its D-Bus menu.
+      if (platform === 'linux') setImmediate(destroyNativeTray);
+      else destroyNativeTray();
     },
     setTooltip(text: string) {
+      if (closing) return;
+      customTooltip = text;
       try {
         if (!tray.isDestroyed?.()) tray.setToolTip(text);
       } catch {

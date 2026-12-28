@@ -38,6 +38,7 @@ export const ELECTRON_TEST_SUITES = {
     'oria-core-project-worktree-actions.spec.ts',
     'oria-engine-lifecycle.spec.ts',
     'oria-engine-preload.spec.ts',
+    'settings-reliability.spec.ts',
     'oria-core-turn-queue.spec.ts',
     'oria-core-ci-smoke.spec.ts',
     'thread-header-menu.spec.ts',

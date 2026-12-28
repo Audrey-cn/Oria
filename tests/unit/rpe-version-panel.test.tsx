@@ -154,8 +154,11 @@ it('opens the real connector details and dispatches only the signed build ID', a
     version: '2.5.0',
     notes: '<script>no()</script>',
   });
-  const view = state({ available: [next], notice: true });
-  const component = vi.fn(async () => view);
+  let view = state({ available: [next], notice: true });
+  const component = vi.fn(async (action: RpeComponentAction) => {
+    if (action.type === 'install') view = state({ current: next, previous: view.current });
+    return view;
+  });
   vi.stubGlobal('electronAPI', {
     rpeWorkflow: {
       component,
@@ -173,6 +176,7 @@ it('opens the real connector details and dispatches only the signed build ID', a
     const drawer = within(await screen.findByRole('dialog', { name: 'RPE-Harness' }));
     expect(await drawer.findByText(next.notes)).toBeInTheDocument();
     fireEvent.click(drawer.getByRole('button', { name: '安装并重启 RPE' }));
+    expect(await drawer.findByText('运行版本 2.5.0')).toBeInTheDocument();
     expect(component).toHaveBeenLastCalledWith({ type: 'install', sha256: next.sha256 });
   } finally {
     vi.unstubAllGlobals();

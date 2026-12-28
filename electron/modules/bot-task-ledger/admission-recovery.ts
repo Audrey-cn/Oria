@@ -13,11 +13,16 @@ export interface PersistedAttemptIdentity {
 }
 
 export interface NativeAdmissionReceipt {
+  submissionId?: string;
   admissionId: string;
   status: 'running' | 'completed' | 'failed' | 'unknown' | 'not_found';
   outputSummary?: string;
   error?: string;
 }
+
+/** Only the authenticated, input-specific negative from Core authorizes a retry. */
+export type AdmissionProbeResult =
+  NativeAdmissionReceipt | { status: 'absent'; submissionId: string } | null;
 
 export type AttemptRecoveryDecision =
   | { action: 'adopt'; reason: string }

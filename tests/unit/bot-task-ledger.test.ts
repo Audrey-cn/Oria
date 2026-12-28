@@ -198,7 +198,9 @@ describe('bot task ledger', () => {
       expect(events[4]).toMatchObject({ fromStatus: 'running', data: { reason: 'finished' } });
     });
 
-    it('accepts every listed transition and rejects every unlisted one', async () => {
+    // Each source status gets a fresh ledger. Appending all 64 cases to one
+    // snapshot repeatedly rewrites unrelated tasks on a busy filesystem.
+    it.each(BOT_TASK_STATUSES)('checks all transitions from %s', async (from) => {
       const service = createService();
       // Shortest legal route from `queued` to each status.
       const routes: Record<BotTaskStatus, BotTaskStatus[]> = {
@@ -217,17 +219,15 @@ describe('bot task ledger', () => {
         return task.id;
       };
 
-      for (const from of BOT_TASK_STATUSES) {
-        for (const to of BOT_TASK_STATUSES) {
-          const id = await reach(from);
-          const legal = BOT_TASK_TRANSITIONS[from].includes(to);
-          expect(canTransitionBotTask(from, to)).toBe(legal);
-          if (legal) {
-            expect((await service.transitionTask(id, to)).status).toBe(to);
-          } else {
-            await expectLedgerError(service.transitionTask(id, to), 'INVALID_TRANSITION');
-            expect((await service.getTask(id))?.status).toBe(from);
-          }
+      for (const to of BOT_TASK_STATUSES) {
+        const id = await reach(from);
+        const legal = BOT_TASK_TRANSITIONS[from].includes(to);
+        expect(canTransitionBotTask(from, to)).toBe(legal);
+        if (legal) {
+          expect((await service.transitionTask(id, to)).status).toBe(to);
+        } else {
+          await expectLedgerError(service.transitionTask(id, to), 'INVALID_TRANSITION');
+          expect((await service.getTask(id))?.status).toBe(from);
         }
       }
     });

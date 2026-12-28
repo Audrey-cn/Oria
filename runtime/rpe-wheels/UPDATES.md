@@ -24,13 +24,13 @@ The independent component rehearsal below targets the Beta.14 base. The installe
 | 上游稳定       | 另含已由维护者验证和签名的上游正式版，可能缺少其他平台的结果 |
 | 预览实验       | 另含维护者签名的实验构建和候选版                             |
 
-上游 GitHub Release 只提供版本发现与下载。Oria 检查签名清单的构建来源、基础包摘要、协议和数据库兼容声明后才提供安装。版本号相同的构建不能覆盖当前版本。当前内置 [2.4.2](https://github.com/Audrey-cn/rpe-harness/releases/tag/v2.4.2)，修复了 Windows 上 CSV 和 XLSX 交付时的文件同步错误。
+上游 GitHub Release 只提供版本发现与下载。Oria 检查签名清单的构建来源、基础包摘要、协议和数据库兼容声明后才提供安装。版本号相同的构建不能覆盖当前版本。Beta.12 至 Beta.14 内置 [2.4.2](https://github.com/Audrey-cn/rpe-harness/releases/tag/v2.4.2)，该版本修复了 Windows 上 CSV 和 XLSX 交付时的文件同步错误。Beta.15 和 Beta.16 内置 [2.5.0](https://github.com/Audrey-cn/rpe-harness/releases/tag/v2.5.0)。从 Beta.15 升级到 Beta.16 时，已有的新版账本继续使用。升级前仍须退出应用和网关，离线备份整个用户数据目录和工作区。
 
 有未完成的工作流时，请先处理审批或取消任务，等待进行中的回合结束后再试。安装会在独立环境验证 MCP 和真实文件交付，不会用真实任务做测试。切换前在用户数据目录的 `rpe-workflow/components` 中创建一致的 SQLite 备份。支持双向读取的版本复用原数据库，回退不会用旧备份覆盖新记录。备份包含用户数据，应按原数据库的隐私等级保管。
 
 启动时会重新核签并从本机缓存重建受管环境。共用数据库的组件若失败则尝试上一版和内置版。应用升级替换内置版，或旧任务库缺少组件设置时，会核对未完成的任务。旧提案和未开始执行的旧审批只能查看、取消和核对，请重新提交需要执行的任务。这些记录不会阻止其他窗口新建任务。若发现执行已开始、清理状态不明或无法识别数据库，仍会暂停新任务并保留原库以便排查。手动切换组件仍要求所有任务已结束。
 
-## 2.5 独立数据库与连续升级
+## Beta.13 与 Beta.14 的 2.5 预览组件升级
 
 2.5.0rc1 仅供主动选择「预览实验」的兼容客户端使用。已验证与上游稳定渠道继续使用 2.4.2。请先确认当前安装包支持独立数据库，再检查更新，核对目标版本并确认安装。支持连续升级的客户端读取 `channel-v3.json`，初始内容沿用此前签名。Beta.13 仍读取 `channel-v2.json`，不支持从 RC1 直接升级。使用 RC1 时请先更新桌面客户端，切勿先切回内置版或导入正式版离线包。已发布的 Beta.12 只认识共享数据库，继续读取 `channel.json`，不能直接导入此候选包。不要手动替换内置 wheel。
 
@@ -48,7 +48,7 @@ The independent component rehearsal below targets the Beta.14 base. The installe
 
 **Windows 桌面版**。升级前请完全退出 Oria 并停止网关，保留一份升级前的完整用户数据目录和工作区备份。可将原目录移至安全位置，在原路径用核对过的副本升级。直接让 Beta.13 或 Beta.12 打开升级后的数据可能返回 RECOVERY_REQUIRED。回退时先退出并停止网关，另存升级后的整个目录，再将保留的旧版原目录放回原路径并启动旧版。不要混合两份目录。旧版不会显示备份之后的记录。没有升级前备份时请保留现状，继续使用新版并寻求支持。
 
-**Windows desktop**. Quit Oria and stop its gateway before upgrading. Keep the original pre-upgrade user data directory and a workspace backup safe. Upgrade a verified copy at the original path. Opening upgraded data with Beta.13 or Beta.12 can return RECOVERY_REQUIRED. To roll back, quit and stop the gateway, move the entire upgraded profile aside and return the original pre-upgrade directory to its original location before launching Beta.12. Do not merge directories. Later records stay with the upgraded profile. Without a pre-upgrade backup, stay on the newer version and seek support.
+**Windows desktop**. Quit Oria and stop its gateway before upgrading. Keep the original pre-upgrade user data directory and a workspace backup safe. Upgrade a verified copy at the original path. Opening upgraded data with Beta.13 or Beta.12 can return RECOVERY_REQUIRED. To roll back, quit and stop the gateway, move the entire upgraded profile aside and return the original pre-upgrade directory to its original location before launching the previous version. Do not merge directories. Later records stay with the upgraded profile. Without a pre-upgrade backup, stay on the newer version and seek support.
 
 先结束或取消任务，在应用内回退至内置组件，退出应用并备份完整的 rpe-workflow 目录。若旧应用改写了预览设置，重新打开新版时核对上次的独立账本后再确认连接。取消会暂停 RPE，重启后可重新选择。损坏、缺失或不匹配的记录需先保留整个目录并在副本上核对，切勿按文件时间猜测。主动回退后再次升级会从原库创建新副本。
 

@@ -99,6 +99,7 @@ describe('inbox delivery artifacts', () => {
     expect(resolvePreviewTarget).not.toHaveBeenCalled();
     expect(screen.getByText('/Users/example/proj/out.md')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'out.md' }));
+    expect(await screen.findByRole('heading', { name: 'out' })).toBeTruthy();
     expect(resolvePreviewTarget).toHaveBeenCalledWith({
       target: '/Users/example/proj/out.md',
       sessionId: 'bot-session',

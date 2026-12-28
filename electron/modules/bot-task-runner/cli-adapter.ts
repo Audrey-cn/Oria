@@ -26,6 +26,8 @@ export class CliBotTaskExecutor implements BotTaskExecutor {
 
   async start(task: BotTaskRecord, sink: BotTaskExecutorSink): Promise<BotTaskExecutionHandle> {
     const profile = botTaskProfile(task);
+    const prompt = botTaskPrompt(task);
+    const dispatch = sink.prepareCli ? await sink.prepareCli(prompt) : undefined;
     const senderId = this.owners.get(task.id) ?? nextSenderId--;
     this.owners.set(task.id, senderId);
     const engine =
@@ -118,7 +120,7 @@ export class CliBotTaskExecutor implements BotTaskExecutor {
         {
           engine,
           profile,
-          prompt: botTaskPrompt(task),
+          prompt: dispatch?.text ?? prompt,
           sessionKey,
           ...(cwd !== undefined ? { cwd } : {}),
           permissionMode:
@@ -135,8 +137,21 @@ export class CliBotTaskExecutor implements BotTaskExecutor {
       )
       .then(
         (result) => {
-          if (!result.ok) settle({ ok: false, error: new Error(result.error) });
-          else {
+          if (!result.ok) {
+            const fail = () => settle({ ok: false, error: new Error(result.error) });
+            if (
+              dispatch &&
+              !runId &&
+              !result.mayHaveStarted &&
+              !cancelled &&
+              !settled &&
+              sink.cliNotStarted
+            )
+              return sink
+                .cliNotStarted(dispatch.id)
+                .then(fail, (error: unknown) => settle({ ok: false, error }));
+            fail();
+          } else {
             runId = result.runId;
             if (!sessionBound && !cancelled) {
               sessionBound = true;

@@ -333,7 +333,7 @@ export class CliAgentBotService {
     input: unknown,
     sender: Sender,
     options?: { isolatedWorkspace?: boolean }
-  ): Promise<RunResult> {
+  ): Promise<RunResult & { mayHaveStarted?: true }> {
     const validated = validateInput(input);
     if (typeof validated === 'string') return { ok: false, error: validated };
     if (this.stopping) return { ok: false, error: 'CLI agent service is shutting down.' };
@@ -379,6 +379,7 @@ export class CliAgentBotService {
     };
     const endDreamTurn = beginDreamSensitiveTurn();
     let trackingRun = false;
+    let spawned = false;
     try {
       if (options?.isolatedWorkspace) workspace = mkdtempSync(join(tmpdir(), 'oria-cli-work-'));
       const { cwd, permissionMode } = workspace
@@ -438,6 +439,7 @@ export class CliAgentBotService {
         windowsHide: true,
         env: launch.env,
       });
+      spawned = true;
       if (cleanupInjection || workspace) {
         proc.once('exit', cleanup);
         proc.once('close', cleanup);
@@ -447,9 +449,14 @@ export class CliAgentBotService {
       }
       const result = this.trackRun(proc, validated, sender, endDreamTurn);
       trackingRun = true;
-      return result;
+      // A failed stdin write can arrive after spawn. Preserve that distinction for task recovery.
+      return result.ok ? result : { ...result, mayHaveStarted: true };
     } catch (error) {
-      return { ok: false, error: errorMessage(error) };
+      return {
+        ok: false,
+        error: errorMessage(error),
+        ...(spawned && { mayHaveStarted: true as const }),
+      };
     } finally {
       if (!trackingRun) {
         endDreamTurn();

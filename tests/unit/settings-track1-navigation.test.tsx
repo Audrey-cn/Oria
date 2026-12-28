@@ -49,6 +49,13 @@ function installMemoryBindings() {
   return openDataDirectory;
 }
 
+async function waitForConnectorModule() {
+  // Let the lazy route finish its cold import before timing the DOM update.
+  await act(async () => {
+    await import('../../src/widgets/settings-shell/ui/ConnectorStorefrontSection');
+  });
+}
+
 function mount(section: SettingsSection, options: Partial<SettingsPanelProps> = {}) {
   return render(
     <SettingsPanel
@@ -316,6 +323,7 @@ describe('Track 1 consolidated settings navigation', () => {
       'true'
     );
     const mcpPanel = screen.getByRole('tabpanel', { name: 'MCP servers' });
+    await waitForConnectorModule();
     await within(mcpPanel).findByPlaceholderText('Search all connectors…');
     expect(mcpPanel.querySelector('[data-connector-storefront]')).not.toBeNull();
 
@@ -353,6 +361,7 @@ describe('Track 1 consolidated settings navigation', () => {
           container.querySelector(`[data-settings-tab="${tab}"]`)?.getAttribute('aria-selected')
         ).toBe('true');
       }
+      if (tab === 'mcp') await waitForConnectorModule();
       const content =
         tab === 'mcp' ? '[data-connector-storefront]' : `[data-settings-view="${tab}"]`;
       await waitFor(() =>

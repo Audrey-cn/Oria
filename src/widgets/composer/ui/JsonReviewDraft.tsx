@@ -51,14 +51,14 @@ export function JsonReviewDraft({
         const response = await api({ sessionId, action: 'inspect', original: input });
         if (live) {
           set(response);
-          if (response.kind === 'ready') {
-            if (direct) verified(identity);
+          if (response.kind === 'ready' || response.kind === 'reselect') {
+            if (direct && response.kind === 'ready') verified(identity);
             expiry = setTimeout(() => {
               if (live) {
                 verified(null);
                 set({ kind: 'clarify', reason: 'changed' });
               }
-            }, 120000);
+            }, response.expiresInMs);
           }
         }
       } catch {
@@ -80,7 +80,7 @@ export function JsonReviewDraft({
       : 'Review separately when idle, without attachments or goal mode.';
   if (!sessionId || !api)
     return zh ? '请在已打开的项目会话中核对文件。' : 'Open a project conversation to check files.';
-  if (result?.kind !== 'ready') {
+  if (result?.kind !== 'ready' && result?.kind !== 'reselect') {
     if (result?.kind === 'clarify') {
       const messages = {
         disabled: ['请在连接器中启用 RPE 后重新核对。', 'Enable RPE in Connectors and recheck.'],
@@ -132,6 +132,7 @@ export function JsonReviewDraft({
     return clarificationHint(input, zh);
   }
   const { draft, previous, ticket } = result;
+  const reselect = result.kind === 'reselect';
   const apply = async () => {
     if (busy.current || !current.current) return;
     busy.current = true;
@@ -139,8 +140,12 @@ export function JsonReviewDraft({
     try {
       const response = await api({ sessionId, action: 'apply', ticket });
       if (!current.current) return;
-      if (response.kind === 'applied') fill(response.text);
-      else set({ kind: 'clarify', reason: 'changed' });
+      if (response.kind === 'applied') {
+        if (response.text === input) {
+          set(undefined);
+          recheck((n) => n + 1);
+        } else fill(response.text);
+      } else set({ kind: 'clarify', reason: 'changed' });
     } catch {
       if (current.current) set({ kind: 'clarify', reason: 'changed' });
     } finally {
@@ -150,6 +155,10 @@ export function JsonReviewDraft({
   };
   return (
     <>
+      {reselect &&
+        (zh
+          ? '原选择已过期或文件已变化，请重新确认 · '
+          : 'Selection expired or changed. Review again · ')}
       {previous && (zh ? '上一轮源文件 · ' : 'Previous source · ')}
       {draft.action === 'preview'
         ? zh
@@ -171,7 +180,7 @@ export function JsonReviewDraft({
           {zh ? ' · 需审批，保留原件' : ' · Approval required, keep original'}
         </>
       )}
-      {!direct && (
+      {(!direct || reselect) && (
         <button
           type="button"
           data-rpe-review-draft
@@ -179,7 +188,13 @@ export function JsonReviewDraft({
           disabled={pending}
           onClick={() => void apply()}
         >
-          {zh ? '填入草稿，不发送' : 'Fill draft without sending'}
+          {reselect
+            ? zh
+              ? '重新选择，不发送'
+              : 'Select again without sending'
+            : zh
+              ? '填入草稿，不发送'
+              : 'Fill draft without sending'}
         </button>
       )}
     </>

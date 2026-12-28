@@ -1,46 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { lstat, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createTerminalApi } from '@electron/preload-api/terminal';
 import { INVOKE_CHANNELS } from '@electron/shared/ipc-channels';
-
-/**
- * Remove leaked `.terminal-typecheck-*` fixtures (crashed runs used to leave them).
- * Only deletes entries older than 5 minutes so concurrent workers stay safe.
- */
-async function cleanupLeakedTypecheckFixtures(): Promise<void> {
-  const root = process.cwd();
-  let entries: Awaited<ReturnType<typeof readdir>>;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  const now = Date.now();
-  await Promise.all(
-    entries
-      .filter((entry) => entry.isDirectory() && entry.name.startsWith('.terminal-typecheck-'))
-      .map(async (entry) => {
-        const directory = path.join(root, entry.name);
-        try {
-          const stats = await lstat(directory);
-          if (now - stats.mtimeMs < 5 * 60 * 1000) return;
-          await rm(directory, { recursive: true, force: true });
-        } catch {
-          // concurrent deletion is non-fatal
-        }
-      })
-  );
-}
-
-beforeAll(async () => {
-  await cleanupLeakedTypecheckFixtures();
-});
-
-afterAll(async () => {
-  await cleanupLeakedTypecheckFixtures();
-});
 
 describe('terminal preload bridge', () => {
   it('does not expose unscoped persisted terminal recovery records', () => {
@@ -118,36 +83,42 @@ describe('terminal preload bridge', () => {
 
   it('typechecks project methods on the formal Electron terminal API', async () => {
     const root = process.cwd();
-    const fixtureDir = await mkdtemp(path.join(root, '.terminal-typecheck-'));
-    const fixturePath = path.join(fixtureDir, 'contract.ts');
+    const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+    const fixtureDir = await mkdtemp(path.join(tmpdir(), 'oria-terminal-typecheck-'));
     const configPath = path.join(fixtureDir, 'tsconfig.json');
-    await writeFile(
-      fixturePath,
-      [
-        "declare const api: NonNullable<ElectronAPI['terminal']>;",
-        'const project: PublicTerminalProjectRef = {',
-        "  id: 'p1', path: '/repo', profile: null, isAuto: false,",
-        '};',
-        "void api.createProject({ project, name: 'Project terminal' });",
-        'void api.reconnectProject({ project });',
-      ].join('\n')
-    );
-    await writeFile(
-      configPath,
-      JSON.stringify({
-        extends: '../tsconfig.renderer.json',
-        compilerOptions: { composite: false, noEmit: true, tsBuildInfoFile: null },
-        include: ['../src/**/*', './contract.ts'],
-      })
-    );
-
     try {
-      expect(() =>
-        execFileSync('npx', ['tsc', '-p', configPath, '--pretty', 'false'], {
-          cwd: root,
-          stdio: 'pipe',
+      await writeFile(
+        path.join(fixtureDir, 'contract.ts'),
+        [
+          "declare const api: NonNullable<ElectronAPI['terminal']>;",
+          'const project: PublicTerminalProjectRef = {',
+          "  id: 'p1', path: '/repo', profile: null, isAuto: false,",
+          '};',
+          "void api.createProject({ project, name: 'Project terminal' });",
+          'void api.reconnectProject({ project });',
+          '// @ts-expect-error A project reference is required for reconnect.',
+          'void api.reconnectProject({});',
+          '// @ts-expect-error A session ID cannot stand in for a project.',
+          "void api.createProject({ project: 'session-id' });",
+        ].join('\n')
+      );
+      // Test the declared API. The renderer implementation is already checked by
+      // npm run typecheck and must not be compiled again inside a Vitest worker.
+      await writeFile(
+        configPath,
+        JSON.stringify({
+          extends: path.join(root, 'tsconfig.renderer.json'),
+          compilerOptions: { composite: false, noEmit: true, tsBuildInfoFile: null },
+          // TypeScript's glob matcher needs forward slashes even on Windows.
+          include: [path.join(root, 'src/**/*.d.ts').split(path.sep).join('/'), './contract.ts'],
         })
-      ).not.toThrow();
+      );
+      const result = spawnSync(process.execPath, [tsc, '-p', configPath, '--pretty', 'false'], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      if (result.error) throw result.error;
+      expect(result.status, result.stdout + result.stderr).toBe(0);
     } finally {
       await rm(fixtureDir, { recursive: true, force: true });
     }

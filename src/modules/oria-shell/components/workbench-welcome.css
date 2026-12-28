@@ -261,12 +261,11 @@
 [data-oria-core-welcome] {
   container: workbench-home / inline-size;
 }
-/* Anchor the greeting independently of async recommendations and insights.
-   Reserve half a typical welcome stack above the midpoint, shrinking the
-   leading space to zero on short screens. Extra rows scroll below it. */
+/* Keep the midpoint stable as the measured composer replaces its initial
+   height. A tall composer can still shrink the space to keep the hero visible. */
 [data-oria-core-welcome]::before {
   content: '';
-  flex: 0 0 max(0px, calc(50% - 178px));
+  flex: 0 0 max(0px, min(100% - 90px, 50% - 178px + var(--welcome-inset-correction, 0px)));
 }
 .wb-welcome {
   width: min(100%, calc(var(--thread-content-max-width, 840px) + 40px));

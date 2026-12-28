@@ -186,7 +186,10 @@ import { useOriaCorePermissionMode } from '../hooks/useOriaCorePermissionMode';
 
 import { renderOriaCoreShellFrame } from './renderOriaCoreShellFrame';
 import { renderOriaCoreSettingsOverlay } from './renderOriaCoreSettingsOverlay';
-import { renderOriaCoreConversationSurface } from './renderOriaCoreConversationSurface';
+import {
+  INITIAL_COMPOSER_HEIGHT,
+  renderOriaCoreConversationSurface,
+} from './renderOriaCoreConversationSurface';
 import { useHarnessProgress } from '../../harness-ui';
 import { OriaCoreWorkspaceTabStrip } from './OriaCoreWorkspaceTabStrip';
 import { OriaEngineRepair } from './OriaEngineRepair';
@@ -493,7 +496,7 @@ function ChatShellContent() {
     // The setter is stable and declared below the session projection it needs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [composerHeight, setComposerHeight] = useState(156);
+  const [composerHeight, setComposerHeight] = useState(INITIAL_COMPOSER_HEIGHT);
   const projectsController = useOriaCoreProjects({ reportError: chat.reportError });
   const projectTerminalWorkspace = projectsController.projectTerminalTarget
     ? oriaCoreProjectTerminalWorkspace(projectsController.projectTerminalTarget)

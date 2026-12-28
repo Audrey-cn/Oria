@@ -1,5 +1,6 @@
 import type {
   BotBackendMode,
+  BotNativeInput,
   BotTaskApprovalInput,
   BotTaskCheckpointInput,
   BotTaskDeliveryInput,
@@ -32,6 +33,10 @@ export interface BotTaskExecutorSink {
       | { ok: false; error: unknown }
   ): void;
   session?(sessionId: string): void;
+  prepareCli?(text: string): Promise<{ id: string; text: string }>;
+  cliNotStarted?(id: string): Promise<void>;
+  preparePrompt?(sessionId: string, text: string, attachmentIds: string[]): Promise<BotNativeInput>;
+  acceptPrompt?(submissionId: string, admissionId?: string): void;
   rpeSession?(session: BotTaskRpeSession): void;
   event?(event: { type: string; payload?: unknown }): void;
 }

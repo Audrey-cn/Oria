@@ -4,9 +4,10 @@
 for durable state, approvals, retry classification/backoff, budgets and delivery.
 Renderer subscriptions do not own the running work.
 
-- `start()` recovers stranded tasks once. Overnight tasks automatically resume;
-  ordinary interrupted tasks wait for manual resume. Existing retry deadlines
-  survive startup. Undecided approvals stay parked.
+- `start()` recovers stranded tasks once. Overnight Core tasks can run automatically
+  when dispatch never started or an exact receipt proves the input was absent.
+  Other interrupted tasks wait for manual resume. Existing retry deadlines survive
+  startup. Undecided approvals stay parked.
 - `submitAndRun()` creates a ledger record and enters the global/per-backend
   concurrency queue. Backend events are serialized before changing the ledger.
 - Pause, cancel and shutdown fence callbacks from the old attempt. A new attempt
@@ -22,6 +23,33 @@ isolated worktree is the caller's responsibility. Oria Core defaults to projectl
 sessions and binds an optional `cwd` through the runtime's existing project API.
 Resume is a checkpoint-guided resubmission, not a claim of native CLI or gateway
 continuation across process restarts.
+
+Direct and routed CLI attempts save a dispatch ID and included guidance IDs
+before calling the process service. CLI processes have no durable input receipt.
+An interruption after dispatch pauses the task for review. A confirmed launch
+refusal clears the marker and allows the configured retry or Core fallback.
+Continue adds only guidance that was not in the previous CLI input. Tasks with
+native attachments require Core and stop before launching a text-only CLI.
+
+### Native prompt recovery
+
+The GUI submission ID deduplicates task creation. Before calling Core the runner
+records a separate UUID, session, prompt text, native attachment IDs and pending
+guidance IDs in the task ledger. A successful acknowledgement releases the saved
+payload. A failed session setup still has its original attachment IDs available.
+Live guidance is consumed on acknowledgement, or included in the next prompt
+and consumed when that prompt is accepted.
+
+Connection loss and startup both query the exact input receipt. A proved
+completion settles without resending. Only a fresh `absent` response allows
+automatic retry of the same UUID and payload in the same session. Other outcomes
+pause for review. Older ledgers can settle by matching a saved admission ID.
+Without either ID, interrupted legacy Core tasks wait for manual review.
+Choosing Continue submits a new input.
+If the previous input may have reached Core, Continue leaves its attachments
+and included guidance in history. Later undelivered notes are still queued.
+A local attachment read failure before submission keeps the original references
+for a manual retry after the file becomes available.
 
 The main-window-only `window.electronAPI.botTaskLedger` API exposes creation,
 queries, controls, approvals, result acknowledgement and snapshot changes.

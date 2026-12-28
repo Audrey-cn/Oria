@@ -789,7 +789,9 @@ describe('titlebar theme validation', () => {
       height: TITLEBAR_HEIGHT,
       symbolColor: '#f7f7f7',
     });
-    expect(titleBarOverlayOptions(null, { platform: 'linux', isDark: true })).toMatchObject({
+    expect(
+      titleBarOverlayOptions(null, { platform: 'linux', isWsl: false, isDark: true })
+    ).toMatchObject({
       symbolColor: '#f7f7f7',
     });
   });
@@ -810,6 +812,8 @@ describe('titlebar theme validation', () => {
 
 describe('chrome:set-titlebar-theme handler', () => {
   it('repaints only windows created with titlebar overlays on valid payloads', async () => {
+    const chrome = await import('@electron/modules/window-chrome');
+    const wsl = vi.spyOn(chrome, 'isWslEnvironment').mockReturnValue(false);
     const { registerWindowChromeIpc, registerTitleBarOverlayWindow } =
       await import('@electron/modules/window-chrome/ipc');
     const first = fakeWindow();
@@ -830,6 +834,13 @@ describe('chrome:set-titlebar-theme handler', () => {
     expect(first.overlays).toHaveLength(1);
     expect(second.overlays).toEqual([]);
     expect(companion.setTitleBarOverlay).not.toHaveBeenCalled();
+
+    // WSLg delegates the controls to the host, even for a registered window.
+    if (process.platform === 'linux') {
+      wsl.mockReturnValue(true);
+      emit({ background: '#222222', foreground: '#ffffff' });
+      expect(first.overlays).toHaveLength(1);
+    }
   });
 });
 

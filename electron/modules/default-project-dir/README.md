@@ -7,24 +7,22 @@ with the official Hermes Desktop `settings` preload trio):
 `getDefaultProjectDir` / `setDefaultProjectDir` /
 `pickDefaultProjectDir`. Main owns the persisted "Default project
 directory" preference — `userData/project-dir.json` — plus its
-validation chain and the native directory chooser, so the future
-sessions-settings picker row reads one validated, persisted value.
+validation chain and the native directory chooser.
 Ported from the official `main.ts` handlers (~L11476-11512) and the
 `readDefaultProjectDir` / `writeDefaultProjectDir` / `resolveOriaCoreCwd`
 block (~L3809-3905).
 
-No renderer UI this slice — the official consumer is the
-sessions-settings picker row (`app/settings/sessions-settings.tsx`
-upstream), a later slice; the bridge is renderer-ready.
+`WorkspaceSettingsSection` presents the saved preference, tracks unsaved
+changes and checks the persisted value after Save. Its upstream counterpart
+is `app/settings/sessions-settings.tsx`.
 
 ## Fixed API
 
 - `settings:defaultProjectDir:get` (invoke, `()`) →
-  `{ dir: string|null, defaultLabel: string, resolvedCwd: string }`:
-  the persisted dir (null = "no preference, fall back to the usual
-  chain"), the home dir as the UI label for the default entry, and the
-  effective cwd the next session spawn would resolve given the current
-  preference.
+  `{ dir: string|null, unavailableDir?: string, defaultLabel: string, resolvedCwd: string }`.
+  The result includes the validated folder, an inaccessible saved path if
+  applicable, the home directory label and the computed fallback. Read errors
+  reject the request so the user can refresh before editing.
 - `settings:defaultProjectDir:set` (invoke, `(dir)`) →
   `{ ok: true, dir: string|null }` or `{ ok: false, error }`: trims a
   non-empty string to the value to persist; ANY other input clears the
@@ -42,19 +40,20 @@ upstream), a later slice; the bridge is renderer-ready.
 Persistence lives in `userData/project-dir.json` with the official
 shapes: `{ dir }` when set (resolved absolute path), `{}` when cleared.
 Writes are atomic (temp file → fsync → rename → directory fsync via
-`shared/durable-fs`) and best-effort like the official: a disk failure
-logs and never throws. READ validation mirrors the official exactly:
+`shared/durable-fs`). A failed write or unavailable store returns
+`ok: false` so the draft remains editable. Choosing or clearing a directory
+only changes the draft until Save. GET additionally returns `unavailableDir`
+for an inaccessible saved path so it can be restored or explicitly cleared.
+READ validation mirrors the official:
 `dir` must be a non-empty string → `path.resolve` → the directory MUST
 exist → else null; a missing/malformed file is null.
 
-`resolvedCwd` is the Oria adaptation of the official
-`resolveOriaCoreCwd()` — the cwd a new session would get given current
-preferences. Oria sessions take an explicit renderer-supplied cwd
-(there is no main-process spawn chain), so the GET surface reports the
-honest nearest chain with the official candidate order: persisted
-default dir → `HERMES_DESKTOP_CWD` env hint → (dev builds only)
-`INIT_CWD` → (dev builds only) `process.cwd()` → home; each candidate
-must resolve to an existing directory, home is the final fallback.
+`resolvedCwd` reports the Oria adaptation of `resolveOriaCoreCwd()`.
+Oria sessions take an explicit renderer-supplied cwd. Saving a preference
+alone does not change a session's workspace. The candidate order is
+persisted default dir → `ORIA_CORE_DESKTOP_CWD` env hint → (dev builds only)
+`INIT_CWD` → (dev builds only) `process.cwd()` → home. Each candidate
+must resolve to an existing directory. Home is the final fallback.
 Documented deviations: the official `isPackagedInstallPath` skip is
 omitted (Oria has no install-root registry; the candidates it guards
 are already excluded in packaged builds, and the rest are an explicit
@@ -62,9 +61,8 @@ user choice or home), and the official dev-only `SOURCE_REPO_ROOT`
 candidate is omitted (in Oria dev launches `process.cwd()` already is
 the repo root).
 
-The store is created lazily on first handler call (registration runs
-before `app.whenReady()`). No cold-launch restore is needed — the
-preference is read on demand.
+Registration attempts to initialize the store. Handlers retry if the data
+directory was unavailable. The preference is read on demand.
 
 ## Verification
 
@@ -79,6 +77,9 @@ preference is read on demand.
   home; official title/properties), the get shape (dir/defaultLabel/
   resolvedCwd all present, resolvedCwd follows the chain), and the
   preload surface (exact channels/args).
+- `tests/unit/default-project-dir-ui.test.tsx` covers drafts and readback.
+  `tests/electron/settings-reliability.spec.ts` exercises navigation, an
+  actual failed atomic write and retry in a disposable profile.
 - Run `npm run typecheck` and
   `npx vitest run tests/unit/default-project-dir.test.ts` for bridge
   consistency.

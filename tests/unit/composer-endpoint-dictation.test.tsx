@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('endpoint composer dictation feedback', () => {
-  it('submits the final endpoint transcript from the waveform action', async () => {
+  it.each(['success', 'no audio', 'no words'])('handles waveform result: %s', async (result) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const onInputChange = vi.fn();
     const onSend = vi.fn(async () => true);
@@ -69,6 +69,23 @@ describe('endpoint composer dictation feedback', () => {
       );
       const options = createEndpointDictation.mock.lastCall?.[0] as EndpointDictationOptions;
       expect(options.handsFree).toBe(true);
+      if (result !== 'success') {
+        await act(async () => {
+          if (result === 'no audio') {
+            options.onStatus?.({ kind: 'startError', detail: 'No audio captured.' });
+          } else {
+            options.onStatus?.({ kind: 'transcribeError', detail: 'Empty transcript returned.' });
+            options.onStatus?.({ kind: 'idle' });
+          }
+        });
+        const notice = renderer.root.findByProps({ 'aria-label': 'Dictation status' });
+        expect(notice.findByType('span').children.join('')).toContain(
+          result === 'no audio' ? 'No audio was recorded' : 'No speech was recognized'
+        );
+        expect(onInputChange).not.toHaveBeenCalled();
+        expect(onSend).not.toHaveBeenCalled();
+        return;
+      }
       await act(async () => options.onTranscript?.('Endpoint prompt'));
       expect(onInputChange).toHaveBeenCalledExactlyOnceWith('Endpoint prompt');
       expect(onSend).toHaveBeenCalledExactlyOnceWith(undefined, [], undefined, 'Endpoint prompt');

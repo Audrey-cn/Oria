@@ -124,12 +124,12 @@ describe('Wave 27: macOS System Integration (Tray, Dock, Permissions & Notificat
     );
     expect(entitlements).toContain('com.apple.security.automation.apple-events');
 
-    const speechSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'electron/modules/voice-input/macos-speech.ts'),
+    const speechPlist = fs.readFileSync(
+      path.resolve(process.cwd(), 'electron/modules/voice-input/macos-speech-helper.plist'),
       'utf8'
     );
-    expect(speechSrc).not.toContain('New CC converts your speech');
-    expect(speechSrc).toContain('Oria converts your speech');
+    expect(speechPlist).not.toContain('New CC converts your speech');
+    expect(speechPlist).toContain('Oria converts your speech');
   });
 
   it('routes cross-Bot notification clicks without dropping background sessionIds and adds approval action button', () => {

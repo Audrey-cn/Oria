@@ -112,8 +112,16 @@ or ambiguous match blocks the claim without issuing another handoff.
 
 ## Durable parent index and recovery
 
-The application configures `statePath` as `userData/rpe-workflow/state.json`,
-alongside `host.sqlite`. The version 1 JSON document contains:
+Development and older desktops use `userData/rpe-workflow/state.json`.
+Packaged desktops with `desktop-v1/host.sqlite` use the sibling
+`rpe-workflow/state-v1.json` index. The component manager commits the new
+directory before publishing a staged copy of the original index. The service
+waits for that generation to be checked before loading profiles, allowing
+opt-in changes or using the Host. After a failed upgrade, different standalone
+indexes are preserved and the workflow stays paused. Keep both copies for
+review. Do not rename, merge or remove either one. After a completed upgrade,
+changing the old index or database requires explicit consent to resume the
+separate newer records. The version 1 JSON document contains:
 
 ```json
 {
@@ -308,6 +316,9 @@ metadata in the current project root only (up to 4096 entries). It rejects
 links, ambiguous names, existing destinations, and previews over 8192 bytes.
 The one-use selection is checked again on fill and before submitting the
 unchanged draft. Filling makes no model request and writes no project file.
+If a filled command expires or its file changes, rechecking displays the
+current source and destination. Selecting again replaces the old binding
+after another metadata check. Sending remains a separate user action.
 
 An explicit reference can reuse only the source of the immediately preceding
 completed, acknowledged scoped turn in this window and session, for up to

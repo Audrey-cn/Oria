@@ -241,16 +241,19 @@ it('shows a compact file switcher and unstages a staged hunk', async () => {
     timestamp: new Date(0),
     diffSummary: { hasChanges: true, fileCount: 1, files: [{ path: 'app.ts', kind: 'modified' }] },
   } as AgentRunEvent;
-  const view = render(
-    <ChangesTab
-      workspaceChanges
-      taskSessionId="s"
-      language="en"
-      selectedChangeFile="app.ts"
-      runEvents={[event]}
-      onSelectChangeFile={vi.fn()}
-      onRefreshChanges={vi.fn(async () => {})}
-    />
+  // Flush the asynchronous status and staged diff before inspecting the controls.
+  const view = await act(async () =>
+    render(
+      <ChangesTab
+        workspaceChanges
+        taskSessionId="s"
+        language="en"
+        selectedChangeFile="app.ts"
+        runEvents={[event]}
+        onSelectChangeFile={vi.fn()}
+        onRefreshChanges={vi.fn(async () => {})}
+      />
+    )
   );
   expect(view.container.querySelector('[data-changes-review-body]')?.className).toContain(
     '@[640px]:grid-cols-[220px_minmax(0,1fr)]'
@@ -261,7 +264,9 @@ it('shows a compact file switcher and unstages a staged hunk', async () => {
       view.container.querySelector('[data-changes-review-summary]') as HTMLElement
     ).queryByRole('button', { name: 'Commit & Push' })
   ).toBeNull();
-  fireEvent.click(await screen.findByRole('button', { name: 'Unstage hunk' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Unstage hunk' }));
+  });
   await waitFor(() =>
     expect(applyHunkPatch).toHaveBeenCalledWith({
       sessionId: 's',

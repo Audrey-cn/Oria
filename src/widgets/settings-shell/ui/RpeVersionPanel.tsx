@@ -31,7 +31,7 @@ const problemText = (problem: RpeComponentState['problem'], zh: boolean) => {
     busy: 'Tasks are still pending so wait for them then try again',
     failed: 'The step did not finish so you can try again',
     'review-required':
-      'Workflow paused. Check the original installation for a pinned version or unfinished tasks. Resolve them there before restarting. Do not remove the original data.',
+      'Workflow paused. Check the original installation for a pinned version or unfinished tasks. If the indexes disagree, keep both copies and seek help before resuming. Never overwrite either ledger.',
     recovered: 'An available build was restored after a problem',
     development: 'Development builds are read only in this app',
     pinned: 'Installs are blocked while the version is pinned',
@@ -43,7 +43,7 @@ const problemText = (problem: RpeComponentState['problem'], zh: boolean) => {
     busy: '请先处理待审批提案，等正在运行的任务完成后重试。',
     failed: '操作未完成，已保留当前版本。',
     'review-required':
-      '工作流已暂停。请在原版中检查是否固定了版本或有未完成任务，处理后再重启。请保留原数据，旧审批不能跨版本执行。',
+      '工作流已暂停。请在原版检查固定版本和未完成任务。若两版索引不一致，请保留两份原件并联系支持人员核对，切勿覆盖账本或沿用旧审批。',
     recovered: '组件加载失败，已恢复到可用版本。',
     development: '开发环境使用本地引擎，版本管理仅在安装版可用。',
     pinned: '版本已固定，请先解除固定。',

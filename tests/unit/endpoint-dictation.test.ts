@@ -352,3 +352,33 @@ describe('createEndpointDictation', () => {
     expect(h.transcribe).not.toHaveBeenCalled();
   });
 });
+
+it('releases a timed-out grant without taking over a newer dictation', async () => {
+  vi.useFakeTimers();
+  try {
+    const h = createHarness();
+    const old = { stop: vi.fn() };
+    let grant!: () => void;
+    h.getUserMedia.mockReturnValueOnce(
+      new Promise((resolve) => {
+        grant = () => resolve({ getTracks: () => [old] });
+      })
+    );
+    const starting = h.controller.toggle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await starting;
+    expect(h.statuses).toEqual([
+      { kind: 'startError', detail: expect.stringContaining('Microphone') },
+    ]);
+    await h.controller.toggle();
+    grant();
+    await Promise.resolve();
+    expect(old.stop).toHaveBeenCalledOnce();
+    expect(h.track.stop).not.toHaveBeenCalled();
+    expect(h.recorder.start).toHaveBeenCalledOnce();
+    h.controller.dispose();
+    expect(h.track.stop).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});

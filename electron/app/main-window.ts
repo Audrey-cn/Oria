@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { hasOriaEnvFlag } from '../shared/oria-env';
 import { app, BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import { buildRendererUrl } from './renderer-url';
@@ -38,14 +40,26 @@ function initialTitleBarOverlay() {
   });
 }
 
+function linuxWindowIcon(mainPreload: string) {
+  if (process.platform !== 'linux') return;
+  // X11 task lists use the window icon even when a desktop entry is installed.
+  // AppImage ships oria.png beside resources. Dev and preview share out/preload.
+  const icon = app.isPackaged
+    ? join(process.resourcesPath, '..', 'oria.png')
+    : join(dirname(mainPreload), '..', '..', 'build', 'icon.png');
+  return existsSync(icon) ? icon : undefined;
+}
+
 function createAppWindow() {
   const assets = resolveDesktopAssetPaths(app.getAppPath());
+  const icon = linuxWindowIcon(assets.mainPreload);
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const initialWidth = Math.min(1360, Math.max(1080, Math.round(workArea.width * 0.88)));
   const initialHeight = Math.min(860, Math.max(720, Math.round(workArea.height * 0.88)));
   const overlay = process.platform !== 'darwin' && initialTitleBarOverlay();
   const window = new BrowserWindow({
     title: BRAND.brandName,
+    ...(icon ? { icon } : {}),
     width: initialWidth,
     height: initialHeight,
     minWidth: 480,

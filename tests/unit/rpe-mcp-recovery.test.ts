@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/client';
+import { closeRpeClient, removeRpeWorkspace } from './helpers/rpe-mcp-cleanup';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createRpeHostCliRunner } from '../../electron/modules/rpe-workflow/runner';
 import { existsSync, writeFileSync, mkdtempSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
@@ -124,9 +125,9 @@ beforeEach(async () => {
   };
   hostCommand.mockClear();
 });
-afterEach(() => {
+afterEach(async () => {
   unregister();
-  rmSync(root, { recursive: true, force: true });
+  await removeRpeWorkspace(root);
 });
 
 it('recovers only pending scoped MCP rows after restart and repairs changed public aliases once', async () => {
@@ -326,8 +327,11 @@ it.skipIf(!python && !existsSync(siblingPython))(
       expect(result.isError).not.toBe(true);
       expect(await service.listTasks(1)).toEqual([]);
     } finally {
-      await client.close();
-      service.dispose();
+      try {
+        await closeRpeClient(client);
+      } finally {
+        service.dispose();
+      }
     }
     const restored = makeService();
     try {

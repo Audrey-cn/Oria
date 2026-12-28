@@ -1,9 +1,29 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { describe, expect, it } from 'vitest';
-import { buildElectronLaunchArgs } from '../electron/electron-launch';
+import { describe, expect, it, vi } from 'vitest';
+import { buildElectronLaunchArgs, launchElectronApp } from '../electron/electron-launch';
+
+it('removes only launcher-owned profiles when Electron cannot start', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'oria-startup-failure-'));
+  try {
+    vi.stubEnv(process.platform === 'win32' ? 'TEMP' : 'TMPDIR', root);
+    const userDataDir = join(root, 'caller');
+    mkdirSync(join(userDataDir, 'marker'), { recursive: true });
+    const executablePath = join(root, 'missing-electron');
+    for (const options of [{ userDataDir }, {}]) {
+      await expect(launchElectronApp({ executablePath, ...options })).rejects.toThrow(
+        /missing-electron|ENOENT/
+      );
+      expect(readdirSync(userDataDir)).toEqual(['marker']);
+    }
+    expect(readdirSync(root).filter((name) => name.startsWith('new-cc-electron-'))).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 describe('buildElectronLaunchArgs', () => {
   it('darwin 启动参数必须带 --use-mock-keychain（测试不得访问真实登录钥匙串）', () => {

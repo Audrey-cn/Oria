@@ -111,6 +111,8 @@ export class RoutedBotTaskExecutor implements BotTaskExecutor {
     };
     const retried = task.retryCount > 0;
     if (route.engine === 'oria-core') return startCore(route, retried);
+    if (task.nativePrompt?.state === 'absent')
+      throw new Error('Retry requires the original Oria Core route.');
 
     const abort = new AbortController();
     const profile = botTaskProfile(task);
@@ -122,6 +124,9 @@ export class RoutedBotTaskExecutor implements BotTaskExecutor {
     const maxDurationMs = Math.min(30 * 60_000, budget - Math.min(30_000, Math.floor(budget / 2)));
     let coreHandle: BotTaskExecutionHandle | undefined;
     const recordCli = trackRoute(route, retried);
+    const prompt = botTaskPrompt(executionTask);
+    const dispatch = sink.prepareCli ? await sink.prepareCli(prompt) : undefined;
+    let notStarted = false;
     const work = runRoutedCli(
       this.cli,
       {
@@ -129,7 +134,7 @@ export class RoutedBotTaskExecutor implements BotTaskExecutor {
         model: route.model,
         profile,
         sessionKey: `bot-task:${task.id}`,
-        prompt: botTaskPrompt(executionTask),
+        prompt: dispatch?.text ?? prompt,
         cwd: task.cwd ?? (typeof task.metadata?.cwd === 'string' ? task.metadata.cwd : undefined),
         permissionMode:
           botPosture !== 'supervised' && task.metadata?.permissionMode === 'workspace-write'
@@ -140,7 +145,11 @@ export class RoutedBotTaskExecutor implements BotTaskExecutor {
           : {}),
         maxDurationMs,
       },
-      abort.signal
+      abort.signal,
+      undefined,
+      () => {
+        notStarted = true;
+      }
     )
       .then(async (result) => {
         if (abort.signal.aborted) return;
@@ -153,6 +162,14 @@ export class RoutedBotTaskExecutor implements BotTaskExecutor {
             briefing: { summary: result.text.slice(-16_000), artifacts: [] },
           });
           return;
+        }
+        if (dispatch) {
+          if (!notStarted || !sink.cliNotStarted) {
+            sink.settled({ ok: false, error: new Error('CLI execution could not be confirmed.') });
+            return;
+          }
+          await sink.cliNotStarted(dispatch.id);
+          if (abort.signal.aborted) return;
         }
         const fallback =
           route.fallback?.engine === 'oria-core' ? route.fallback : defaultRoutingSelection;

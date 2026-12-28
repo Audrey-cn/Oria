@@ -199,16 +199,26 @@ export const en: Record<string, string> = {
   'settings.oriaCoreWorkspace.invalidNumber': 'Enter a whole number between 1 and 10000000.',
   'settings.oriaCoreWorkspace.defaultDirTitle': 'Default project directory',
   'settings.oriaCoreWorkspace.defaultDirDesc':
-    'New sessions start in this folder unless you pick another. Leave it unset to use your home directory.',
-  'settings.oriaCoreWorkspace.defaultDirUpdated':
-    'Default project directory updated — start a new chat (Ctrl/⌘+N) for it to take effect',
+    'Choose or clear a folder, then save the preference. Existing workspaces stay unchanged.',
+  'settings.oriaCoreWorkspace.defaultDirDraft': 'Unsaved. Previous setting was {label}.',
+  'settings.oriaCoreWorkspace.defaultDirFixed': 'Fixed folder.',
+  'settings.oriaCoreWorkspace.defaultDirUnavailable':
+    'Folder unavailable. Reconnect and reopen settings or pick another folder. Currently using {label}.',
+  'settings.oriaCoreWorkspace.defaultDirReadFailed':
+    'Could not read the preference. Refresh to retry.',
+  'settings.oriaCoreWorkspace.defaultDirPickFailed': 'Could not choose a folder. Try again.',
+  'settings.oriaCoreWorkspace.defaultDirVerifyFailed':
+    'The saved folder differs from your choice. Check and save again.',
+  'settings.oriaCoreWorkspace.defaultDirUpdated': 'Default project directory updated.',
   'settings.oriaCoreWorkspace.defaultDirDefaultsTo': 'Defaults to {label}.',
   'settings.oriaCoreWorkspace.defaultDirChange': 'Change',
   'settings.oriaCoreWorkspace.defaultDirChoose': 'Choose',
   'settings.oriaCoreWorkspace.defaultDirClear': 'Clear',
-  'settings.oriaCoreWorkspace.defaultDirNotSet': 'Not set',
-  'settings.oriaCoreWorkspace.defaultDirUpdateFailed': 'Could not update default directory',
-  'settings.oriaCoreWorkspace.defaultDirClearFailed': 'Could not clear default directory',
+  'settings.oriaCoreWorkspace.defaultDirNotSet': 'Use default',
+  'settings.oriaCoreWorkspace.defaultDirUpdateFailed':
+    'Could not save the folder. Check permissions and disk space, then try again.',
+  'settings.oriaCoreWorkspace.defaultDirClearFailed':
+    'Could not clear the folder. Check permissions and try again.',
   'settings.oriaCoreChat.title': 'Chat',
   'settings.oriaCoreChat.desc':
     'How Oria Core conversations look and behave: assistant personality, reasoning display, and image attachments.',

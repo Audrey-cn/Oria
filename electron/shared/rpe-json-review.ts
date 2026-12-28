@@ -27,7 +27,13 @@ export type JsonReviewRequest = { sessionId: string } & (
   { action: 'inspect'; original: string } | { action: 'apply'; ticket: string }
 );
 export type JsonReviewReply =
-  | { kind: 'ready'; draft: JsonDraft; previous: boolean; ticket: string }
+  | {
+      kind: 'ready' | 'reselect';
+      draft: JsonDraft;
+      previous: boolean;
+      ticket: string;
+      expiresInMs: number;
+    }
   | { kind: 'applied'; text: string }
   | { kind: 'clarify'; reason: ReviewReason };
 
@@ -126,16 +132,35 @@ function clarify(reason: ReviewReason): JsonReview {
   return { kind: 'clarify', reason };
 }
 
+// Only whole programming questions qualify. An assertion about a field is
+// part of a test example, but a second file operation needs its own review.
+const exampleZh = new RegExp(
+  '^(?:请|请帮我|帮我)?(?:写|生成|设计|编写)(?:一个|一段|个)?(?:用于)?(?:读取|解析|预览|格式化|压缩) *' +
+    file +
+    ' *的(?:单元测试|测试|示例|代码|函数|脚本)(?: *[，,]? *(?:并)?(?:断言|检查|验证) *(?:版本号?|[a-z_][a-z0-9_.-]{0,63}) *(?:字段)?(?:存在|非空|不为空))?[。.!！?？]?$',
+  'iu'
+);
+const exampleEn = new RegExp(
+  '^(?:(?:can|could|would) you |please )?(?:write|create|design) (?:a |an )?(?:unit test|test|function|code example|sample|example) (?:(?:for |to )(?:the )?(?:parser (?:in|for)|read|parse|preview|format|minify)|that (?:reads|parses|previews|formats|minifies)) ' +
+    file +
+    '(?:,? and (?:checks?|asserts?|verif(?:y|ies)) (?:that )?(?:the )?[a-z_][a-z0-9_.-]{0,63}(?: field)?(?: exists| is (?:present|not empty))?)?[.!?]?$',
+  'iu'
+);
+const explainZh = new RegExp(
+  '^(?:请)?解释 *(?:[a-z][a-z0-9.+#-]{0,31} *)?(?:如何|怎么)(?:读取|解析|预览|格式化|压缩) *' +
+    file +
+    ' *(?:的?内容)?[。.!！?？]?$',
+  'iu'
+);
+
 // A null source is an explicit reference. Only the owner of the immediately
 // preceding turn may supply it. Never pick the last directory entry or model hint.
 export function planJsonReview(text: string, prior?: JsonDraft): JsonReview | null {
   const raw = text.trim();
   if (!raw || /\[rpe\]/i.test(raw)) return null;
-  if (
-    /^(?:(?:请|请帮我|帮我)?(?:写|生成|设计|编写)(?:一个|一段|个)?(?:用于)?(?:读取|解析|预览|格式化|压缩) *[\p{L}\p{N}_.-]+\.json *的(?:单元测试|测试|示例|代码|函数|脚本)|(?:(?:can|could|would) you |please )?(?:write|create|design) (?:a |an )?(?:unit test|test|function|code example|sample|example) (?:(?:for |to )(?:the )?(?:parser (?:in|for)|read|parse|preview|format|minify)|that (?:reads|parses|previews|formats|minifies)) [\p{L}\p{N}_.-]+\.json)[。.!?？]?$/iu.test(
-      raw
-    )
-  )
+  const names = raw.match(/\.json/giu)?.length ?? 0;
+  const example = exampleZh.exec(raw) ?? exampleEn.exec(raw) ?? explainZh.exec(raw);
+  if (example && names === 1 && safeBasename(example[1]) && !instructionInName.test(example[1]))
     return null;
   const roster = raw.indexOf('\n\n<oria-bot-delegation-context>\n');
   const ruleRequest =
@@ -160,15 +185,21 @@ export function planJsonReview(text: string, prior?: JsonDraft): JsonReview | nu
     return null;
   if (!action.test(raw)) return null;
   if (
-    /^(?:explain (?:how|why)|how (?:do i|can i)|what (?:does|is)|请解释|如何|怎么才能)/iu.test(
-      raw
-    ) &&
-    !/[;；，,\n]|\bthen\b|然后/iu.test(raw)
-  )
+    /^(?:explain (?:how|why)|how (?:do i|can i)|what (?:does|is)|请解释|如何|怎么才能)/iu.test(raw)
+  ) {
+    // A question prefix cannot exempt a later sentence. Keep dots in
+    // filenames and identifiers (ts.config.json, Node.js) intact.
+    if (names > 1) return clarify('multiple');
+    if (
+      /[;；，,：:\r\n]|[。！？!?](?=.)|\.(?=\s)|\.json\.(?=.)|\b(?:then|and|also|afterwards)\b|然后|并|再|同时|接着|还要|顺便|随后/iu.test(
+        raw
+      )
+    )
+      return clarify('conditions');
     return null;
+  }
   if (raw.length > 512 || /[\p{Cc}\p{Cf}\\/]/u.test(text)) return clarify('conditions');
   const s = raw.replace(/ +/g, ' ');
-  const names = s.match(/\.json/giu)?.length ?? 0;
   const source = (value: Subject) => {
     if (value !== null) return value;
     if (!relative || !prior || (/just previewed|刚才预览/iu.test(s) && prior.action !== 'preview'))

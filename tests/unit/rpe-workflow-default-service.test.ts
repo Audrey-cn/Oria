@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   desktop: vi.fn(
     (_db: string, _python: string, _activate: (python: string, db?: string) => void) => ({
       use: (callback: () => unknown) => callback(),
+      indexReady: () => Promise.resolve(true),
     })
   ),
   mcp: vi.fn(),
@@ -150,6 +151,10 @@ describe('RPE default service local discovery', () => {
       const { getRpeWorkflowService } =
         await import('../../electron/modules/rpe-workflow/default-service');
       getRpeWorkflowService();
+      expect(mocks.service.mock.calls[0][0].statePath).toBe(
+        path.join('/user-data', 'rpe-workflow', 'state-v1.json')
+      );
+      await expect(mocks.service.mock.calls[0][0].indexReady).resolves.toBe(true);
       expect(mocks.readFileSync).toHaveBeenCalledWith(
         path.join('/resources', 'oria-engine', 'engine-manifest.json'),
         'utf8'

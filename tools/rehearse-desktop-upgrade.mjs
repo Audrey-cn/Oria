@@ -11,21 +11,26 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   chmodSync,
 } from 'node:fs';
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { verifyLinuxPty } from './rpe-preflight/linux-pty.mjs';
+import { upgradeBaseline } from './rpe-preflight/upgrade-baseline.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 const legacy = process.env.ORIA_LEGACY_BASELINE === 'true';
-const previous = legacy ? '1.0.0-beta.12' : '1.0.0-beta.14';
-// Both older Windows desktops have returned RECOVERY_REQUIRED when asked to
-// open the newer profile. Exercise the supported offline restore explicitly.
-// A diagnostic run may still request a direct downgrade on this disposable host.
-const offlineRestore = process.platform === 'win32' && !process.argv.includes('--direct-downgrade');
+const beta15 = process.env.ORIA_BETA15_BASELINE === 'true';
+const { previous, checksums, schema, rpe, offlineRestore } = upgradeBaseline({
+  legacy,
+  beta15,
+  direct: process.argv.includes('--direct-downgrade'),
+  platform: process.platform,
+});
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 assert.match(version, /^\d+\.\d+\.\d+-beta\.\d+$/);
 assert.notEqual(version, previous);
@@ -34,24 +39,14 @@ const win = process.platform === 'win32',
 const arch = mac && process.argv.includes('--intel') ? 'x64' : process.arch;
 const suffix = win ? '.exe' : mac ? '-' + arch + '.zip' : '.AppImage';
 const name = (v) => (win ? 'Oria-Setup-' : 'Oria-') + v + suffix;
-const checksums = legacy
-  ? {
-      '.exe': 'ab64afea8a96335d28cb6655fb70bc347e61bb759b49ad9451b66ecba9bea848',
-      '-arm64.zip': '499fb604dfac313677ec0cc181b257917012c7efcc90d9172624b803042b5c49',
-      '-x64.zip': '377c67a694c9bfe090179ad466dda99217373e3242980a0b256125c6668d464d',
-      '.AppImage': '8e1b80b214946c807833dcfc57a7c84f07063aa0d889ff859b6fbd4cbd211d3b',
-    }
-  : {
-      '.exe': '485eb00b07abe80a2a2f2a936edc3ec37321b0fd1b8b5d261c7d94b1def84f7b',
-      '-arm64.zip': 'd8a7c252630aa169b925dea9b0c5c86f24a1a3835809ba7392fc4e3d6820295b',
-      '-x64.zip': '35a35a5a207d8e42524c3dc733c2d701b3c1c53c294e2059ce65ff83075cf45b',
-      '.AppImage': '013bdd44e40b528583e1d55c002630b1494d9c86118cda06eaa0abdd94feb2d1',
-    };
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oria-upgrade-')));
 const baseline = join(root, name(previous));
 const candidate = resolve('release-upload', name(version));
 const install = join(root, 'desktop');
-const profile = join(root, 'Isolated Profile');
+// Include both the workspace and the entire profile in the Beta.15 restore.
+const data = join(root, 'Isolated Profile');
+const profile = beta15 ? join(data, 'User Data') : data;
+const workspaceRoot = beta15 ? data : root;
 const run = (command, args, options = {}) =>
   execFileSync(command, args, { stdio: 'inherit', timeout: 240000, ...options });
 run('curl', [
@@ -86,6 +81,7 @@ function mount(file) {
   else {
     chmodSync(file, 0o755);
     run(file, ['--appimage-extract'], { cwd: stage, stdio: ['ignore', 'ignore', 'inherit'] });
+    verifyLinuxPty(join(stage, 'squashfs-root', 'oria'));
     const helper = join(stage, 'squashfs-root', 'chrome-sandbox');
     assert(lstatSync(helper).isFile());
     run('sudo', ['chown', 'root:root', helper]);
@@ -106,6 +102,11 @@ async function snapshot(dir) {
     for (const name of readdirSync(folder).sort()) {
       const file = join(folder, name);
       const info = lstatSync(file);
+      if (!win && info.isSymbolicLink()) {
+        // Copy POSIX links verbatim and compare their text without following them.
+        hash.update(JSON.stringify([file.slice(dir.length), 'link', readlinkSync(file)]));
+        continue;
+      }
       assert(info.isFile() || info.isDirectory(), 'Unexpected profile entry');
       hash.update(JSON.stringify([file.slice(dir.length), info.isDirectory()]));
       if (info.isDirectory()) await visit(file);
@@ -127,7 +128,8 @@ run(process.execPath, [
 const { default: sandbox } =
   await import('../dist/electron/modules/rpe-workflow/component-sandbox.js');
 const { receipts } = await import('./rpe-preflight/receipts.mjs');
-const dbPath = join(profile, 'rpe-workflow', 'host.sqlite');
+const upgradedDb = join(profile, 'rpe-workflow', 'desktop-v1', 'host.sqlite');
+const dbPath = beta15 ? upgradedDb : join(profile, 'rpe-workflow', 'host.sqlite');
 function installedPython(executable) {
   return join(
     dirname(executable),
@@ -160,19 +162,23 @@ function launch(executable, profile, v, seed) {
     }
   );
 }
-const upgradedDb = join(profile, 'rpe-workflow', 'desktop-v1', 'host.sqlite');
 let newer;
-mkdirSync(profile);
+mkdirSync(profile, { recursive: true });
 for (const [index, v] of [previous, version, previous, version].entries()) {
   console.log('Installation step', index + 1, v);
   if (offlineRestore && index === 1) {
-    original = await snapshot(profile);
-    renameSync(profile, backup);
-    cpSync(backup, profile, { recursive: true, force: false, errorOnExist: true });
-    assert.equal(await snapshot(profile), original);
+    original = await snapshot(data);
+    renameSync(data, backup);
+    cpSync(backup, data, {
+      recursive: true,
+      force: false,
+      errorOnExist: true,
+      verbatimSymlinks: true,
+    });
+    assert.equal(await snapshot(data), original);
     console.log('Verified offline pre-upgrade copy');
   }
-  if (offlineRestore && index === 2) {
+  if (offlineRestore && index === 2 && !beta15 && win) {
     // Compare the two metadata sources used by the old reader without logging paths.
     run(join(install, 'resources/oria-engine/python/oria-engine.exe'), [
       '-I',
@@ -195,11 +201,13 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
 `,
       join(profile, 'oria-core'),
     ]);
-    upgraded = await snapshot(profile);
-    renameSync(profile, saved);
+  }
+  if (offlineRestore && index === 2) {
+    upgraded = await snapshot(data);
+    renameSync(data, saved);
     assert.equal(await snapshot(backup), original);
-    renameSync(backup, profile);
-    assert.equal(await snapshot(profile), original);
+    renameSync(backup, data);
+    assert.equal(await snapshot(data), original);
     console.log('Verified offline restore of original profile', previous);
   }
   const executable = mount(v === previous ? baseline : candidate);
@@ -208,19 +216,20 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
   launch(executable, profile, v, index === 0);
   const python = installedPython(executable);
   if (index === 0) {
-    const workspace = join(root, 'Delivery');
+    const workspace = join(workspaceRoot, 'Delivery');
     mkdirSync(workspace);
     mkdirSync(dirname(dbPath), { recursive: true });
-    await sandbox.verifyProbeDelivery(python, workspace, '2.4.2', dbPath);
-    expected = receipts(dbPath, 0, python);
+    await sandbox.verifyProbeDelivery(python, workspace, rpe, dbPath, beta15);
+    expected = receipts(dbPath, schema, python);
     assert.equal(expected.length, 2);
   }
-  assert.deepEqual(receipts(dbPath, 0, python), expected);
-  console.log('Retained RPE 2.4.2 task, proposal, confirmation and run IDs verified');
+  const retained = receipts(dbPath, schema, python);
+  assert.deepEqual(retained, expected);
+  console.log('Retained RPE', rpe, 'task, proposal, confirmation and run IDs verified');
   if (index === 1 || index === 3) {
-    const before = receipts(upgradedDb, 1, python);
+    const before = beta15 ? retained : receipts(upgradedDb, 1, python);
     assert.deepEqual(before, index === 1 || offlineRestore ? expected : newer);
-    const next = join(root, 'Delivery-' + index);
+    const next = join(workspaceRoot, 'Delivery-' + index);
     mkdirSync(next);
     await sandbox.verifyProbeDelivery(python, next, '2.5.0', upgradedDb, true);
     newer = receipts(upgradedDb, 1, python);
@@ -229,8 +238,8 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
       newer.filter((row) => before.some((b) => b[0] === row[0])),
       before
     );
-    assert.deepEqual(receipts(dbPath, 0, python), expected);
-    console.log('Isolated migration and new 2.5.0 deliveries verified', newer.length);
+    if (!beta15) assert.deepEqual(receipts(dbPath, 0, python), expected);
+    console.log('New RPE 2.5.0 deliveries verified', newer.length);
   }
   if (!legacy && index === 3) {
     const clean = join(root, 'Fresh Candidate');

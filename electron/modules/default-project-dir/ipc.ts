@@ -27,8 +27,9 @@ function createUserDataStore(configPath: string): ProjectDirStorePort {
     readText() {
       try {
         return fsSync.readFileSync(configPath, 'utf8');
-      } catch {
-        return null;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw new Error('Could not read project directory preference');
       }
     },
     writeAtomic(json) {
@@ -50,7 +51,7 @@ function createUserDataStore(configPath: string): ProjectDirStorePort {
 /**
  * One JSON config file under userData (same shape as the zoom and
  * window-chrome store ports): `readText` returns null when the file is
- * absent or unreadable; `writeAtomic` performs the durable write.
+ * absent and reports read failures; `writeAtomic` performs the durable write.
  */
 export interface ProjectDirStorePort {
   readText(): string | null;
@@ -133,11 +134,11 @@ let activeEnv: EffectiveCwdEnvPort = realEnv;
  */
 function ensureInitialized(): void {
   if (initialized) return;
-  initialized = true;
   try {
     activeStore = createUserDataStore(path.join(app.getPath('userData'), PROJECT_DIR_CONFIG_FILE));
+    initialized = true;
   } catch {
-    // userData unavailable — reads report "no preference", writes no-op.
+    // Writes must report an unavailable preference store to the caller.
     activeStore = null;
   }
 }
@@ -148,22 +149,10 @@ function readDefaultProjectDir(): string | null {
   return parsePersistedProjectDir(activeStore.readText(), (dir) => activeFs.directoryExists(dir));
 }
 
-/**
- * Official `writeDefaultProjectDir`: best-effort persistence — a write
- * failure logs and never throws (a disk problem must not break settings).
- */
-function writeDefaultProjectDir(dir: string | null): void {
-  if (!activeStore) return;
-  try {
-    activeStore.writeAtomic(serializeProjectDir(dir));
-  } catch (error) {
-    console.error(`[default-project-dir] persist failed: ${errorMessage(error)}`);
-  }
-}
-
 /** GET result — the official `{ dir, defaultLabel, resolvedCwd }` shape. */
 export interface DefaultProjectDirGetResult {
   dir: string | null;
+  unavailableDir?: string;
   defaultLabel: string;
   resolvedCwd: string;
 }
@@ -190,9 +179,12 @@ export function registerDefaultProjectDirIpc(): void {
   // next session spawn would resolve given the current preference.
   ipcMain.handle('settings:defaultProjectDir:get', (): DefaultProjectDirGetResult => {
     ensureInitialized();
-    const dir = readDefaultProjectDir();
+    if (!activeStore) throw new Error('Project directory storage unavailable');
+    const configured = parsePersistedProjectDir(activeStore.readText(), () => true);
+    const dir = configured && activeFs.directoryExists(configured) ? configured : null;
     return {
       dir,
+      ...(configured && !dir ? { unavailableDir: configured } : {}),
       defaultLabel: activeEnv.homeDir(),
       resolvedCwd: resolveEffectiveCwd(dir, activeEnv, (candidate) =>
         activeFs.directoryExists(candidate)
@@ -203,12 +195,12 @@ export function registerDefaultProjectDirIpc(): void {
   // Official oriaCore:setting:defaultProjectDir:set semantics
   // (main.ts ~L11484): trim-or-clear normalization; a set dir is created
   // (recursive) BEFORE persisting — the official throws on mkdir failure,
-  // New CC returns the error envelope with the same wording; persistence is
-  // best-effort like the official (write failure → log only).
+  // Oria also reports failed persistence so the renderer can keep the draft.
   ipcMain.handle(
     'settings:defaultProjectDir:set',
     (_event, dir: unknown): DefaultProjectDirSetResult => {
       ensureInitialized();
+      if (!activeStore) return { ok: false, error: 'Project directory storage unavailable' };
       const next = normalizeProjectDirInput(dir);
       if (next) {
         try {
@@ -217,7 +209,11 @@ export function registerDefaultProjectDirIpc(): void {
           return { ok: false, error: `Could not create directory: ${errorMessage(error)}` };
         }
       }
-      writeDefaultProjectDir(next);
+      try {
+        activeStore.writeAtomic(serializeProjectDir(next));
+      } catch {
+        return { ok: false, error: 'Could not save project directory preference' };
+      }
       return { ok: true, dir: next };
     }
   );

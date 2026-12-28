@@ -1,4 +1,4 @@
-import type { NativeAdmissionReceipt } from '../bot-task-ledger/admission-recovery';
+import type { AdmissionProbeResult } from '../bot-task-ledger/admission-recovery';
 import type { BotTaskRecord } from '../bot-task-ledger/types';
 import type { OriaCoreRuntimeService } from '../oria-engine/service-types';
 import { allocateBotOwnerId } from '../rpe-workflow/bot-owner';
@@ -22,11 +22,16 @@ export async function probeOriaCoreAdmission(
   service: AdmissionProbeService,
   task: BotTaskRecord,
   timeoutMs = PROBE_TIMEOUT_MS
-): Promise<NativeAdmissionReceipt | null> {
-  const admissionId = task.metadata?.admissionId;
+): Promise<AdmissionProbeResult> {
+  const admissionId =
+    task.metadata?.admissionId ?? ('admissionId' in task ? task.admissionId : undefined);
   const sessionId = task.sessionId?.trim();
-  if (task.backend !== 'oriaCore' || typeof admissionId !== 'string' || !admissionId || !sessionId)
+  const native = task.nativePrompt;
+  const submissionId = native && native.state !== 'ready' ? native.submissionId : undefined;
+  if (task.backend !== 'oriaCore' || !sessionId) return null;
+  if (native && native.state !== 'ready' && (!submissionId || native.sessionId !== sessionId))
     return null;
+  if (!submissionId && (typeof admissionId !== 'string' || !admissionId)) return null;
   let profile: string | null;
   try {
     profile = botTaskProfile(task);
@@ -42,24 +47,37 @@ export async function probeOriaCoreAdmission(
     const receipt = await Promise.race([
       (async () => {
         await service.activateSession(ownerId, sessionId, { expectedProfile: profile });
-        return service.getPromptReceipt(ownerId, { sessionId });
+        return service.getPromptReceipt(ownerId, {
+          sessionId,
+          ...(submissionId && { submissionId }),
+        });
       })(),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), timeoutMs);
         timer.unref?.();
       }),
     ]);
-    // The journal answers for the session's latest prompt. A different admission means the
-    // recorded one is no longer the head, which cannot prove how it ended.
-    if (!receipt || receipt.admissionId !== admissionId) return null;
+    if (!receipt || (submissionId && receipt.submissionId !== submissionId)) return null;
+    if (
+      receipt.status === 'absent' &&
+      submissionId &&
+      !admissionId &&
+      !receipt.admissionId &&
+      (native?.state === 'pending' || native?.state === 'absent')
+    ) {
+      return { status: 'absent', submissionId };
+    }
+    // Only legacy records may use the session head, with an exact admission match.
+    if (!receipt.admissionId || (admissionId && receipt.admissionId !== admissionId)) return null;
+    const identity = { admissionId: receipt.admissionId, ...(submissionId && { submissionId }) };
     if (receipt.status === 'queued' || receipt.status === 'started') {
       keepOpen = true;
-      return { admissionId, status: 'running' };
+      return { ...identity, status: 'running' };
     }
     if (receipt.status === 'terminal') {
-      if (receipt.outcome === 'completed') return { admissionId, status: 'completed' };
+      if (receipt.outcome === 'completed') return { ...identity, status: 'completed' };
       return {
-        admissionId,
+        ...identity,
         status: 'failed',
         error: `Oria Core reports this prompt ended as "${receipt.outcome ?? 'unknown'}".`,
       };

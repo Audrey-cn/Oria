@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -13,7 +14,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { clearTimeout as clearRealTimeout, setTimeout as setRealTimeout } from 'node:timers';
+import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { compileSpeechHelper } from '../../electron/modules/voice-input/macos-speech';
+import { RECOGNITION_TIMEOUT_MS } from '../../electron/modules/voice-input/native-recognition';
 import {
   isVoiceRecognitionAvailable,
   startVoiceRecognition,
@@ -80,6 +85,27 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+// A preview can follow multiple cold process launches. Synchronize with the
+// protocol and surface an early exit before checking stop or cancellation.
+function firstPreview() {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  async function wait(result: ReturnType<typeof startVoiceRecognition>) {
+    // Keep a real deadline even when capture timers are simulated. Leave time
+    // for the caller's finally block to release the PID gate and reap the child.
+    const deadline = Promise.withResolvers<never>();
+    const timer = setRealTimeout(
+      () => deadline.reject(new Error('No first preview from the speech fixture')),
+      10_000
+    );
+    try {
+      return await Promise.race([promise, result, deadline.promise]);
+    } finally {
+      clearRealTimeout(timer);
+    }
+  }
+  return { preview: vi.fn(resolve), wait };
+}
+
 // These process fixtures use Unix shebang executables; they also run on Linux CI.
 describe.skipIf(hostPlatform === 'win32')('macOS native JSON-lines recognition', () => {
   it('finalizes spoken text on graceful stop without aborting the direct helper', async () => {
@@ -93,24 +119,10 @@ describe.skipIf(hostPlatform === 'win32')('macOS native JSON-lines recognition',
     `);
     const cancel = new AbortController();
     const stop = new AbortController();
-    let previewReady!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      previewReady = resolve;
-    });
-    const preview = vi.fn((text: string) => {
-      if (text === 'spoken before') previewReady();
-    });
+    const { preview, wait } = firstPreview();
     const result = startVoiceRecognition(cancel.signal, preview, stop.signal);
     try {
-      // Synchronize with the real child instead of imposing a 1s startup deadline
-      // that depends on how many other Vitest workers are spawning processes.
-      await Promise.race([
-        ready,
-        result.then((receipt) => {
-          throw new Error(`Helper exited before its preview: ${JSON.stringify(receipt)}`);
-        }),
-      ]);
-      expect(preview).toHaveBeenCalledWith('spoken before');
+      expect(await wait(result)).toBe('spoken before');
       stop.abort();
       await expect(result).resolves.toEqual({
         ok: true,
@@ -176,13 +188,16 @@ describe.skipIf(hostPlatform === 'win32')('macOS native JSON-lines recognition',
     helper(`
       require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       process.on('SIGTERM', () => {});
+      console.log(JSON.stringify({kind:'preview',text:'reporting terminal error'}));
       console.log(JSON.stringify({kind:'error',error:'Speech capture timed out while waiting for permission.'}));
       setInterval(() => {}, 1000);
     `);
     const controller = new AbortController();
-    const result = startVoiceRecognition(controller.signal);
+    const { preview, wait } = firstPreview();
+    const result = startVoiceRecognition(controller.signal, preview);
     try {
-      await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 5000 });
+      expect(await wait(result)).toBe('reporting terminal error');
+      expect(existsSync(pidFile)).toBe(true);
       const receipt = await Promise.race([
         result,
         new Promise((resolve) =>
@@ -456,6 +471,75 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     return executable('swiftc', source);
   }
 
+  function packagedApp() {
+    const contents = join(directory, '测试 Oria.app', 'Contents');
+    const bundle = join(contents, 'Helpers', 'OriaVoiceInput.app');
+    const helper = join(bundle, 'Contents', 'MacOS');
+    mkdirSync(helper, { recursive: true });
+    mkdirSync(join(contents, 'Resources'));
+    return { bundle, helper, resourcesPath: join(contents, 'Resources') };
+  }
+
+  it('keeps development builds on the compiler even when Electron sets resourcesPath', () => {
+    compiler('throw new Error("availability must not run the compiler")');
+    const { resourcesPath } = packagedApp();
+    Object.defineProperty(process, 'resourcesPath', { value: resourcesPath, configurable: true });
+    Object.defineProperty(process, 'defaultApp', { value: true, configurable: true });
+    try {
+      expect(isVoiceRecognitionAvailable()).toBe(true);
+      vi.stubEnv('PATH', join(directory, 'missing'));
+      expect(isVoiceRecognitionAvailable()).toBe(false);
+      expect(existsSync(join(directory, 'launches'))).toBe(false);
+    } finally {
+      Reflect.deleteProperty(process, 'resourcesPath');
+      Reflect.deleteProperty(process, 'defaultApp');
+    }
+  });
+
+  it('uses the installed helper without swiftc or a warm cache', async () => {
+    rmSync(compiler('throw new Error("compiler must not run")'));
+    const { bundle, helper, resourcesPath } = packagedApp();
+    writeFileSync(join(helper, '..', 'Info.plist'), '<plist/>');
+    renameSync(
+      executable('installed', "console.log(JSON.stringify({kind:'final',text:'packaged'}))"),
+      join(helper, 'speech-helper')
+    );
+    Object.defineProperty(process, 'resourcesPath', { value: resourcesPath, configurable: true });
+    try {
+      expect(isVoiceRecognitionAvailable()).toBe(true);
+      await expect(startVoiceRecognition()).resolves.toEqual({ ok: true, transcript: 'packaged' });
+      const launch = JSON.parse(readFileSync(join(directory, 'launches'), 'utf8'));
+      expect(launch[7]).toBe(bundle);
+      expect(readdirSync(directory).some((name) => name.startsWith('new-cc-macos-speech-'))).toBe(
+        false
+      );
+    } finally {
+      Reflect.deleteProperty(process, 'resourcesPath');
+    }
+  });
+
+  it('rejects an incomplete installed helper without invoking PATH, preserving overrides', async () => {
+    const marker = join(directory, 'unexpected-compile');
+    compiler(`require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'unexpected');`);
+    const { helper: macOS, resourcesPath } = packagedApp();
+    Object.defineProperty(process, 'resourcesPath', { value: resourcesPath, configurable: true });
+    try {
+      expect(isVoiceRecognitionAvailable()).toBe(false);
+      renameSync(executable('no-plist', ''), join(macOS, 'speech-helper'));
+      expect(isVoiceRecognitionAvailable()).toBe(false);
+      await expect(startVoiceRecognition()).resolves.toMatchObject({
+        ok: false,
+        error: expect.stringContaining('Reinstall Oria'),
+      });
+      expect(existsSync(marker)).toBe(false);
+      helper("console.log(JSON.stringify({kind:'final',text:'override'}))");
+      expect(isVoiceRecognitionAvailable()).toBe(true);
+      await expect(startVoiceRecognition()).resolves.toEqual({ ok: true, transcript: 'override' });
+    } finally {
+      Reflect.deleteProperty(process, 'resourcesPath');
+    }
+  });
+
   it('compiles once for concurrent requests and reuses only an atomically completed executable', async () => {
     const log = join(directory, 'compiles');
     compiler(`
@@ -486,6 +570,11 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     ]);
     const cache = join(directory, `new-cc-macos-speech-${process.getuid?.() ?? 'user'}`);
     expect(args[args.indexOf('-module-cache-path') + 1]).toBe(join(cache, 'module-cache'));
+    if (process.arch === 'x64') {
+      expect(args.slice(-3)).toEqual(['-explicit-module-build', '-j', '3']);
+    } else {
+      expect(args).not.toContain('-explicit-module-build');
+    }
     expect(readdirSync(cache).filter((name) => name !== 'module-cache')).toEqual([
       expect.stringMatching(/^OriaVoiceInput-[a-f0-9]{64}\.app$/u),
     ]);
@@ -554,7 +643,7 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     `);
     const cancel = new AbortController();
     const stop = new AbortController();
-    const preview = vi.fn();
+    const { preview, wait } = firstPreview();
     const result = startVoiceRecognition(cancel.signal, preview, stop.signal);
     let receipt: unknown;
     void result.then((value) => {
@@ -562,13 +651,9 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     });
     let pid: number | undefined;
     try {
-      await vi.waitFor(
-        () => {
-          expect(receipt).toBeUndefined();
-          expect(preview).toHaveBeenCalledExactlyOnceWith('你好 世界');
-        },
-        { timeout: 5000 }
-      );
+      expect(await wait(result)).toBe('你好 世界');
+      expect(receipt).toBeUndefined();
+      expect(preview).toHaveBeenCalledExactlyOnceWith('你好 世界');
       pid = Number(readFileSync(launchFiles().pid, 'utf8'));
       stop.abort();
       await expect(result).resolves.toEqual({ ok: true, transcript: '你好 世界。' });
@@ -601,11 +686,11 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
       setInterval(() => {}, 1000);
     `);
       const cancel = new AbortController();
-      const preview = vi.fn();
+      const { preview, wait } = firstPreview();
       const result = startVoiceRecognition(cancel.signal, preview);
       let pid: number | undefined;
       try {
-        await vi.waitFor(() => expect(preview).toHaveBeenCalledWith('ready'), { timeout: 5000 });
+        expect(await wait(result)).toBe('ready');
         pid = Number(readFileSync(launchFiles().pid, 'utf8'));
         cancel.abort();
         await expect(result).resolves.toEqual({ ok: false, error: 'Voice recognition cancelled.' });
@@ -639,12 +724,10 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
       setInterval(() => {}, 1000);
     `);
     const cancel = new AbortController();
-    const preview = vi.fn();
+    const { preview, wait } = firstPreview();
     const result = startVoiceRecognition(cancel.signal, preview);
     try {
-      await vi.waitFor(() => expect(preview).toHaveBeenCalledWith('ready before PID'), {
-        timeout: 5000,
-      });
+      expect(await wait(result)).toBe('ready before PID');
       expect(existsSync(launchFiles().pid)).toBe(false);
       cancel.abort();
       writeFileSync(launchServices.pidGate, 'release');
@@ -733,16 +816,14 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     `);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const controller = new AbortController();
-    const preview = vi.fn();
+    const { preview, wait } = firstPreview();
     const result = startVoiceRecognition(controller.signal, preview);
     try {
       await vi.waitFor(() => expect(existsSync(compileStarted)).toBe(true), { timeout: 5000 });
       await vi.advanceTimersByTimeAsync(31_000);
       expect(preview).not.toHaveBeenCalled();
       writeFileSync(compileRelease, 'finish');
-      await vi.waitFor(() => expect(preview).toHaveBeenCalledWith('ready after compile'), {
-        timeout: 5000,
-      });
+      expect(await wait(result)).toBe('ready after compile');
       let settled = false;
       void result.then(() => {
         settled = true;
@@ -761,12 +842,69 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     }
   });
 
+  it('enforces the 120 s development compiler deadline and reaps the driver', async () => {
+    const marker = join(directory, 'driver-pid');
+    const driver = compiler(`
+      require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+      setInterval(() => {}, 1000);
+    `);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const controller = new AbortController();
+    const started = Date.now();
+    const result = compileSpeechHelper(driver, ['example.swift'], controller.signal);
+    const observed = result.catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(existsSync(marker)).toBe(true), { timeout: 5000 });
+      const pid = Number(readFileSync(marker, 'utf8'));
+      await vi.advanceTimersByTimeAsync(119_999 - (Date.now() - started));
+      expect(() => process.kill(pid, 0)).not.toThrow();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await observed).toEqual(new Error('Swift compilation timed out.'));
+      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+    } finally {
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(1000);
+      await observed;
+    }
+  });
+
+  it.skipIf(process.arch !== 'x64')(
+    'uses legacy arguments only for an unknown build flag',
+    async () => {
+      const log = join(directory, 'driver-args');
+      const driver = executable(
+        'swiftc',
+        `
+      const args = process.argv.slice(2);
+      require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+      if (args.includes('-explicit-module-build')) {
+        console.error("error: unknown argument: '-explicit-module-build'");
+        process.exit(1);
+      }
+    `
+      );
+      await compileSpeechHelper(driver, ['example.swift']);
+      expect(
+        readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line))
+      ).toEqual([['example.swift', '-explicit-module-build', '-j', '3'], ['example.swift']]);
+    }
+  );
+
   it('surfaces compiler diagnostics and removes incomplete artifacts', async () => {
-    compiler(`console.error('SDK is missing Speech.framework'); process.exitCode = 1;`);
+    const marker = join(directory, 'invocations');
+    compiler(`
+      require('node:fs').appendFileSync(${JSON.stringify(marker)}, 'x');
+      console.error('SDK is missing Speech.framework');
+      process.exitCode = 1;
+    `);
     await expect(startVoiceRecognition()).resolves.toMatchObject({
       ok: false,
       error: expect.stringMatching(/compilation failed:.*SDK is missing Speech.framework/su),
     });
+    expect(readFileSync(marker, 'utf8')).toBe('x');
     const cache = join(directory, `new-cc-macos-speech-${process.getuid?.() ?? 'user'}`);
     expect(readdirSync(cache).filter((name) => name !== 'module-cache')).toEqual([]);
   });
@@ -795,6 +933,49 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
     });
     const cache = join(directory, `new-cc-macos-speech-${process.getuid?.() ?? 'user'}`);
     expect(readdirSync(cache).filter((name) => name !== 'module-cache')).toEqual([]);
+  });
+
+  it('lets the compiler stop a frontend in its own process group', async () => {
+    const started = join(directory, 'frontend-pid');
+    const reaped = join(directory, 'frontend-stopped');
+    compiler(`
+      const fs = require('node:fs');
+      const child = require('node:child_process').spawn(process.execPath,
+        ['-e', 'setTimeout(() => {}, 10000)'], {detached: true, stdio: 'ignore'});
+      process.on('SIGINT', () => child.kill('SIGTERM'));
+      child.once('exit', (_, signal) => {
+        fs.writeFileSync(${JSON.stringify(reaped)}, String(signal));
+        process.exit(1);
+      });
+      fs.writeFileSync(${JSON.stringify(started)}, String(child.pid));
+    `);
+    const controller = new AbortController();
+    const result = startVoiceRecognition(controller.signal);
+    try {
+      await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 5000 });
+      controller.abort();
+      await expect(result).resolves.toEqual({ ok: false, error: 'Voice recognition cancelled.' });
+      expect(readFileSync(reaped, 'utf8')).toBe('SIGTERM');
+    } finally {
+      controller.abort();
+      await result;
+    }
+  });
+
+  it('forces a compiler that ignores interrupts to exit', async () => {
+    const started = join(directory, 'compiler-started');
+    compiler(`
+      process.on('SIGINT', () => {});
+      require('node:fs').writeFileSync(${JSON.stringify(started)}, String(process.pid));
+      setInterval(() => {}, 1000);
+    `);
+    const controller = new AbortController();
+    const result = startVoiceRecognition(controller.signal);
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 5000 });
+    controller.abort();
+    await expect(result).resolves.toEqual({ ok: false, error: 'Voice recognition cancelled.' });
+    const pid = Number(readFileSync(started, 'utf8'));
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
   });
 
   it('cancels compiler descendants instead of leaving a cold compilation running in the background', async () => {
@@ -858,9 +1039,29 @@ describe.skipIf(hostPlatform === 'win32')('macOS Swift compilation cache', () =>
   });
 });
 
+// These SDK fixtures are build inputs. Use the packaging budget and module
+// strategy, independently of the development compiler and capture deadlines.
+const fixtureCompilerMs = 600_000;
+const swiftBuildAndCleanupMs = 30_000 + fixtureCompilerMs + 5_000;
+
+async function compileFixture(args: string[]): Promise<void> {
+  const run = promisify(execFile);
+  const stdout = execFileSync('/usr/bin/swiftc', ['-help-hidden'], {
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  const flags = /^\s*-explicit-module-build\s/m.test(stdout)
+    ? ['-explicit-module-build', '-j', '3']
+    : [];
+  await run('/usr/bin/swiftc', [...flags, ...args], {
+    timeout: fixtureCompilerMs,
+    killSignal: 'SIGINT',
+  });
+}
+
 it.skipIf(hostPlatform !== 'darwin')(
   'pumps the helper main RunLoop so first-start authorization callbacks can run',
-  () => {
+  async () => {
     // Exercise the real entrypoint with a Foundation timer in place of the
     // permission request. No Speech or microphone authorization is invoked.
     const source = readFileSync(
@@ -875,10 +1076,13 @@ it.skipIf(hostPlatform !== 'darwin')(
       `
       import Foundation
       import Darwin
+      let entered = DispatchTime.now().uptimeNanoseconds
+      FileHandle.standardError.write(Data("entered helper\\n".utf8))
       final class SpeechCapture: @unchecked Sendable {
         func start() {
           let timer = Timer(timeInterval: 0.02, repeats: false) { _ in
-            print("authorization callback delivered")
+            let elapsed = DispatchTime.now().uptimeNanoseconds - entered
+            print("authorization callback delivered: \\(elapsed)")
             exit(0)
           }
           RunLoop.main.add(timer, forMode: .default)
@@ -887,46 +1091,41 @@ it.skipIf(hostPlatform !== 'darwin')(
       ${bootstrap}
     `
     );
-    execFileSync(
-      '/usr/bin/swiftc',
-      ['-module-cache-path', sdkModuleCache(), harness, '-o', binary],
-      { timeout: 120_000, stdio: 'pipe' }
-    );
-    let output = '';
-    try {
-      output = execFileSync(binary, [], { timeout: 1500, encoding: 'utf8' });
-    } catch (error) {
-      output = String((error as { stdout?: string }).stdout ?? '');
-    }
-    expect(output).toContain('authorization callback delivered');
+    await compileFixture(['-module-cache-path', sdkModuleCache(), harness, '-o', binary]);
+    // On a loaded Mac a freshly linked executable can spend >1.5 s before
+    // entering Swift. Bound the process as in production, and measure the
+    // callback from entry, including main-queue dispatch and RunLoop startup.
+    const result = spawnSync(binary, [], { timeout: RECOGNITION_TIMEOUT_MS, encoding: 'utf8' });
+    const phase = result.stderr?.includes('entered helper') ? 'RunLoop callback' : 'helper launch';
+    if (result.error) throw new Error(`${phase}: ${result.error.message}`, { cause: result.error });
+    expect(result.status, `${phase}: ${result.signal ?? result.stderr}`).toBe(0);
+    const match = /^authorization callback delivered: (\d+)$/.exec(result.stdout.trim());
+    expect(match, `${phase}: ${result.stdout}`).not.toBeNull();
+    expect(Number(match?.[1]), 'entry to callback (ns)').toBeLessThan(1_500_000_000);
   },
-  120_000
+  swiftBuildAndCleanupMs + RECOGNITION_TIMEOUT_MS
 );
 
 it.skipIf(hostPlatform !== 'darwin')(
   'compiles the real Swift helper using the macOS SDK without opening the microphone',
-  () => {
+  async () => {
     platform(hostPlatform);
-    execFileSync(
-      '/usr/bin/swiftc',
-      [
-        '-module-cache-path',
-        sdkModuleCache(),
-        '-framework',
-        'Foundation',
-        '-framework',
-        'AVFoundation',
-        '-framework',
-        'Speech',
-        resolve('electron/modules/voice-input/macos-speech-helper.swift'),
-        '-o',
-        join(directory, 'compiled-helper'),
-      ],
-      { timeout: 120_000, stdio: 'pipe' }
-    );
+    await compileFixture([
+      '-module-cache-path',
+      sdkModuleCache(),
+      '-framework',
+      'Foundation',
+      '-framework',
+      'AVFoundation',
+      '-framework',
+      'Speech',
+      resolve('electron/modules/voice-input/macos-speech-helper.swift'),
+      '-o',
+      join(directory, 'compiled-helper'),
+    ]);
     expect(readFileSync(join(directory, 'compiled-helper')).length).toBeGreaterThan(0);
   },
-  120_000
+  swiftBuildAndCleanupMs
 );
 
 it.skipIf(hostPlatform !== 'darwin')(
@@ -974,23 +1173,19 @@ it.skipIf(hostPlatform !== 'darwin')(
     `
       )
     );
-    execFileSync(
-      '/usr/bin/swiftc',
-      [
-        '-module-cache-path',
-        sdkModuleCache(),
-        '-framework',
-        'Foundation',
-        '-framework',
-        'AVFoundation',
-        '-framework',
-        'Speech',
-        harness,
-        '-o',
-        binary,
-      ],
-      { timeout: 120_000, stdio: 'pipe' }
-    );
+    await compileFixture([
+      '-module-cache-path',
+      sdkModuleCache(),
+      '-framework',
+      'Foundation',
+      '-framework',
+      'AVFoundation',
+      '-framework',
+      'Speech',
+      harness,
+      '-o',
+      binary,
+    ]);
     expect(statSync(binary).mode & 0o111).not.toBe(0);
     expect(execFileSync('/usr/bin/file', [binary], { encoding: 'utf8' })).toContain('Mach-O');
     expect(
@@ -1055,5 +1250,5 @@ it.skipIf(hostPlatform !== 'darwin')(
       }
     }
   },
-  120_000
+  swiftBuildAndCleanupMs + 2 * RECOGNITION_TIMEOUT_MS
 );

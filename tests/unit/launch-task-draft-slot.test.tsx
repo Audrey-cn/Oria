@@ -1,5 +1,5 @@
 import { LazyBotRoutineModal } from '../../src/modules/bot-shell/components/LazyBotRoutineModal';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '../../src/stores/useAppStore';
 import { LAUNCH_TASK_SETUP_PROMPT } from '../../src/shared/ui/LaunchTaskDraftNotice';
@@ -13,6 +13,20 @@ afterEach(() => {
 
 const dailyPreset =
   '帮我创建一个每天早上 09:00 的「每日早报」定时巡检任务，汇总今日重点并推送简报。';
+
+function queueDailyBrief() {
+  act(() => {
+    useAppStore.setState({
+      pendingLaunchTask: { space: 'workbench', routineId: 'daily-brief', prompt: dailyPreset },
+    });
+  });
+}
+
+async function findSetupDialog() {
+  // Wait for the actual lazy import before querying the dialog on a cold worker.
+  await act(() => vi.dynamicImportSettled());
+  return within(await screen.findByRole('dialog'));
+}
 
 function installRoutineApi() {
   const runtime = {
@@ -90,9 +104,7 @@ describe('starter draft handoff', () => {
       profile: 'research',
     };
     const view = render(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
-    useAppStore.setState({
-      pendingLaunchTask: { space: 'workbench', routineId: 'daily-brief', prompt: dailyPreset },
-    });
+    queueDailyBrief();
     view.rerender(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
     expect(onChange).toHaveBeenCalledExactlyOnceWith(dailyPreset);
     // A preset inside a longer draft never shows the setup action.
@@ -105,7 +117,7 @@ describe('starter draft handoff', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '设置时间和收件人' }));
     expect(onChange).not.toHaveBeenCalledWith('');
-    const dialog = within(await screen.findByRole('dialog'));
+    const dialog = await findSetupDialog();
     expect((dialog.getByRole('textbox', { name: '提示词' }) as HTMLTextAreaElement).value).toBe(
       LAUNCH_TASK_SETUP_PROMPT.zh
     );
@@ -152,9 +164,7 @@ describe('starter draft handoff', () => {
       space: 'workbench' as const,
     };
     const view = render(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
-    useAppStore.setState({
-      pendingLaunchTask: { space: 'workbench', routineId: 'daily-brief', prompt: dailyPreset },
-    });
+    queueDailyBrief();
     view.rerender(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
     controlled.text = `${dailyPreset} 另外只看安全相关。`;
     view.rerender(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
@@ -164,7 +174,7 @@ describe('starter draft handoff', () => {
     view.rerender(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
     fireEvent.click(screen.getByRole('button', { name: '设置时间和收件人' }));
     expect(onChange).not.toHaveBeenCalledWith('');
-    const dialog = within(await screen.findByRole('dialog'));
+    const dialog = await findSetupDialog();
     fireEvent.click(dialog.getByRole('button', { name: '创建' }));
     fireEvent.click(dialog.getByRole('button', { name: '创建' }));
     expect(runtime.createHubCronJob).toHaveBeenCalledOnce();
@@ -194,14 +204,12 @@ describe('starter draft handoff', () => {
       space: 'workbench' as const,
     };
     const view = render(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
-    useAppStore.setState({
-      pendingLaunchTask: { space: 'workbench', routineId: 'daily-brief', prompt: dailyPreset },
-    });
+    queueDailyBrief();
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(dailyPreset));
     view.rerender(<LaunchTaskDraftSlot {...props} draft={controlled.text} />);
     expect(screen.getByRole('button', { name: '设置时间和收件人' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '设置时间和收件人' }));
-    const dialog = within(await screen.findByRole('dialog'));
+    const dialog = await findSetupDialog();
     fireEvent.click(dialog.getByRole('button', { name: /关闭|Close/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onChange).not.toHaveBeenCalledWith('');
@@ -212,9 +220,7 @@ describe('starter draft handoff', () => {
 
   it('keeps the preset text intact when attachments make it a conflict', () => {
     installRoutineApi();
-    useAppStore.setState({
-      pendingLaunchTask: { space: 'workbench', routineId: 'daily-brief', prompt: dailyPreset },
-    });
+    queueDailyBrief();
     const onChange = vi.fn();
     render(
       <LaunchTaskDraftSlot

@@ -175,6 +175,11 @@ export class RpeComponentManager {
         : this.initializeDesktop(previousDb);
   }
 
+  async indexReady() {
+    await this.ready;
+    return !this.unavailable;
+  }
+
   private async initializeDesktop(previousDb: string) {
     try {
       await migrateBundle({

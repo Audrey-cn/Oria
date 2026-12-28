@@ -3,6 +3,8 @@
 // 上行路径。本模块把该流程抽成纯工厂（可注入 getUserMedia / MediaRecorder / transcribe），
 // 无需渲染 InputArea 即可单测。失败不静默回退：所有失败均以显式状态上抛。
 
+import { acquireMicrophone } from '../../../shared/lib/acquireMicrophone';
+import { NO_AUDIO_CAPTURED } from '../../../shared/lib/voiceFeedback';
 import { bytesToBase64 } from '../../../shared/utils/bytesToBase64';
 import { isLoopbackTranscriptionEndpoint } from '../../../../electron/shared/voiceTranscriptionEndpoint';
 
@@ -114,6 +116,7 @@ export function createEndpointDictation(
   let state: 'idle' | 'starting' | 'recording' | 'stopping' | 'transcribing' = 'idle';
   const localEndpoint = isLoopbackTranscriptionEndpoint(endpoint);
   let disposed = false;
+  const lifetime = new AbortController();
   let partialRequest: Promise<void> | null = null;
   let recorder: MediaRecorderLike | null = null;
   let stream: MediaStream | null = null;
@@ -155,7 +158,7 @@ export function createEndpointDictation(
     chunks = [];
     if (captured.length === 0) {
       state = 'idle';
-      emit({ kind: 'startError', detail: 'No audio captured.' });
+      emit({ kind: 'startError', detail: NO_AUDIO_CAPTURED });
       return;
     }
     state = 'transcribing';
@@ -251,8 +254,9 @@ export function createEndpointDictation(
 
     state = 'starting';
     try {
-      stream = await getUserMedia(
-        deviceId ? { audio: { deviceId: { exact: deviceId } } } : { audio: true }
+      stream = await acquireMicrophone(
+        getUserMedia(deviceId ? { audio: { deviceId: { exact: deviceId } } } : { audio: true }),
+        lifetime.signal
       );
       if (disposed) {
         releaseStream();
@@ -293,6 +297,7 @@ export function createEndpointDictation(
 
   const dispose = (): void => {
     disposed = true;
+    lifetime.abort();
     clearTimer();
     if (state === 'recording' || state === 'stopping') {
       try {

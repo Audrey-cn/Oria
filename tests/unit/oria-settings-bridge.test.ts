@@ -31,6 +31,7 @@ import {
 } from '@electron/modules/session-store/settings-bridge';
 import {
   onCloseToCompanionChanged,
+  onDesktopLanguageChanged,
   registerRunModeReader,
   saveMainWindowSettings,
   setDesktopPreferences,
@@ -72,6 +73,37 @@ beforeEach(() => {
 afterEach(() => rmSync(state.directory, { force: true, recursive: true }));
 
 describe('Oria settings tools', () => {
+  it('notifies native menus only after language persistence and honors first-run preferences', () => {
+    const changed = vi.fn((language: 'zh' | 'en') => {
+      expect(sessionStore.getSettings()).toMatchObject({ language });
+    });
+    const unsubscribe = onDesktopLanguageChanged(changed);
+    try {
+      // The renderer can initialize its browser language after the native UI starts.
+      setDesktopPreferences({ language: 'zh' }, true);
+      setDesktopPreferences({ language: 'en' }, true);
+      setDesktopPreferences({ language: 'bad' });
+      saveMainWindowSettings({ fontSize: 14 });
+      expect(changed.mock.calls).toEqual([['zh']]);
+      saveMainWindowSettings({ language: 'en' });
+      expect(changed.mock.calls).toEqual([['zh'], ['en']]);
+      const save = vi.spyOn(sessionStore, 'saveSettings').mockImplementationOnce(() => {
+        throw new Error('write failed');
+      });
+      try {
+        expect(() => setDesktopPreferences({ language: 'zh' })).toThrow('write failed');
+      } finally {
+        save.mockRestore();
+      }
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(sessionStore.getSettings()).toMatchObject({ language: 'en' });
+    } finally {
+      unsubscribe();
+    }
+    setDesktopPreferences({ language: 'zh' });
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it('persists the companion dock and switches the native close preference after saving', () => {
     const nativePreference = vi.fn((enabled: boolean) => {
       expect(sessionStore.getSettings().closeToCompanion).toBe(enabled);

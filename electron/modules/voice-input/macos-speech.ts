@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import process from 'node:process';
+import speechPlist from './macos-speech-helper.plist?raw';
 import swiftSource from './macos-speech-helper.swift?raw';
 import {
   CANCELLED_ERROR,
@@ -26,26 +27,20 @@ const frameworks = [
 ];
 // LaunchServices must launch this bundle so TCC attributes consent to the helper,
 // rather than the Electron/IDE process that happened to spawn a bare executable.
-const helperPlist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>ai.oria.speech-helper</string>
-<key>CFBundleName</key><string>Oria Voice Input</string>
-<key>CFBundleExecutable</key><string>speech-helper</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>LSUIElement</key><true/>
-<key>NSSpeechRecognitionUsageDescription</key><string>Oria converts your speech into text when you start dictation.</string>
-<key>NSMicrophoneUsageDescription</key><string>Oria records your microphone when you start dictation.</string>
-</dict></plist>`;
+const helperPlist = speechPlist.trimEnd();
 const compilations = new Map<string, Promise<void>>();
 
-function isExecutable(path: string): boolean {
+function canAccessFile(path: string, mode: number): boolean {
   try {
-    accessSync(path, constants.X_OK);
+    accessSync(path, mode);
     return statSync(path).isFile();
   } catch {
     return false;
   }
+}
+
+function isExecutable(path: string): boolean {
+  return canAccessFile(path, constants.X_OK);
 }
 
 function findSwiftCompiler(): string | undefined {
@@ -56,10 +51,27 @@ function findSwiftCompiler(): string | undefined {
   return undefined;
 }
 
+// Electron sets defaultApp for a development launch (electron <project>).
+// A broken installation must not silently switch to a compiler from PATH.
+function packagedSpeechHelper(): string | undefined {
+  if (!process.resourcesPath || process.defaultApp) return undefined;
+  return join(process.resourcesPath, '..', 'Helpers', 'OriaVoiceInput.app');
+}
+
+function hasSpeechHelper(bundle: string): boolean {
+  const contents = join(bundle, 'Contents');
+  return (
+    isExecutable(join(contents, 'MacOS', 'speech-helper')) &&
+    canAccessFile(join(contents, 'Info.plist'), constants.R_OK)
+  );
+}
+
 /** Only filesystem probes: no compiler launch or permission prompt during render checks. */
 export function isMacOSSpeechAvailable(): boolean {
   const override = process.env.NEW_CC_MACOS_SPEECH_HELPER;
-  return override ? isExecutable(override) : findSwiftCompiler() !== undefined;
+  if (override) return isExecutable(override);
+  const bundle = packagedSpeechHelper();
+  return bundle ? hasSpeechHelper(bundle) : findSwiftCompiler() !== undefined;
 }
 
 function checkCancellation(signal?: AbortSignal): void {
@@ -79,20 +91,27 @@ async function waitForCompilation(job: Promise<void>, signal?: AbortSignal): Pro
 function runCompiler(compiler: string, args: string[], signal?: AbortSignal): Promise<void> {
   checkCancellation(signal);
   return new Promise((resolve, reject) => {
-    // execFile does not forward detached to spawn. Use spawn directly so swiftc
-    // and its frontend/linker children really do share a dedicated process group.
+    // Keep the driver and any in-group tools separate from Electron.
     const child = spawn(compiler, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let failure: Error | undefined;
     let stderr = '';
     let outputBytes = 0;
-    const stopCompiler = () => {
-      if (!child.pid) return;
+    let forceStop: ReturnType<typeof setTimeout> | undefined;
+    const signalCompiler = (action: 'SIGINT' | 'SIGKILL') => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
       try {
-        process.kill(-child.pid, 'SIGKILL');
+        process.kill(-child.pid, action);
       } catch {
         // The group may already be gone. Still stop the driver if necessary.
-        child.kill('SIGKILL');
+        child.kill(action);
       }
+    };
+    const stopCompiler = () => {
+      if (forceStop) return;
+      // Swift launches frontends in separate process groups. Give the driver
+      // time to forward the interrupt and reap them before forcing an exit.
+      signalCompiler('SIGINT');
+      forceStop = setTimeout(() => signalCompiler('SIGKILL'), 1000);
     };
     const timeout = setTimeout(() => {
       failure = new Error('Swift compilation timed out.');
@@ -114,6 +133,7 @@ function runCompiler(compiler: string, args: string[], signal?: AbortSignal): Pr
     });
     child.once('close', (code, terminationSignal) => {
       clearTimeout(timeout);
+      clearTimeout(forceStop);
       signal?.removeEventListener('abort', stopCompiler);
       if (signal?.aborted) reject(new Error(CANCELLED_ERROR));
       else if (failure) reject(failure);
@@ -124,6 +144,33 @@ function runCompiler(compiler: string, args: string[], signal?: AbortSignal): Pr
     signal?.addEventListener('abort', stopCompiler, { once: true });
     if (signal?.aborted) stopCompiler();
   });
+}
+
+// Intel Command Line Tools can rebuild the Swift standard library twice on
+// a cold implicit build. Ask the driver to plan dependencies once, with a
+// bounded number of parallel jobs. Leave the Apple Silicon path unchanged.
+export async function compileSpeechHelper(
+  compiler: string,
+  args: string[],
+  signal?: AbortSignal
+): Promise<void> {
+  if (process.arch === 'x64') {
+    try {
+      await runCompiler(compiler, [...args, '-explicit-module-build', '-j', '3'], signal);
+      return;
+    } catch (error) {
+      // Only an older driver rejecting the flag can use the legacy invocation.
+      if (
+        !(error instanceof Error) ||
+        !/(?:unknown|unsupported) (?:argument|option):? ['"]?-explicit-module-build\b/i.test(
+          error.message
+        )
+      ) {
+        throw error;
+      }
+    }
+  }
+  await runCompiler(compiler, args, signal);
 }
 
 async function compiledHelper(signal?: AbortSignal): Promise<string> {
@@ -163,7 +210,7 @@ async function compiledHelper(signal?: AbortSignal): Promise<string> {
       const plist = join(contents, 'Info.plist');
       const output = join(contents, 'MacOS', 'speech-helper');
       await Promise.all([writeFile(source, swiftSource), writeFile(plist, helperPlist)]);
-      await runCompiler(
+      await compileSpeechHelper(
         compiler,
         [
           ...frameworks,
@@ -223,7 +270,13 @@ export async function recognizeMacOS(
     if (override) {
       return await runNativeRecognition(resolve(override), [], signal, onPreview, stopSignal);
     }
-    const appBundle = await compiledHelper(signal);
+    const packaged = packagedSpeechHelper();
+    if (packaged && !hasSpeechHelper(packaged)) {
+      throw new Error(
+        'The packaged macOS speech helper is missing or not executable. Reinstall Oria.'
+      );
+    }
+    const appBundle = packaged ?? (await compiledHelper(signal));
     checkCancellation(signal);
     // Each launch gets private output and PID files, including concurrent callers.
     const work = await mkdtemp(join(tmpdir(), 'new-cc-speech-session-'));

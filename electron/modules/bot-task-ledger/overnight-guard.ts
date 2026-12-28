@@ -277,6 +277,7 @@ export function classifyRetryableError(error: unknown): BotTaskErrorClassificati
 
   const code = typeof record?.code === 'string' ? record.code : asRecord(record?.cause)?.code;
   if (typeof code === 'string') {
+    if (code === 'ORIA_CORE_CONFIRMED_ABSENT') return build('upstream_unavailable', true);
     if (TRANSIENT_NETWORK_CODES.has(code)) return build('network', true);
     if (TIMEOUT_CODES.has(code)) return build('timeout', true);
     if (PERMISSION_CODES.has(code)) return build('permission', false);

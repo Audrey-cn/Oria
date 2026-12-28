@@ -1,6 +1,6 @@
 import { submissionFingerprintOf } from './submission';
 import { randomUUID } from 'node:crypto';
-import { evaluateAttemptRecovery, type NativeAdmissionReceipt } from './admission-recovery';
+import { evaluateAttemptRecovery, type AdmissionProbeResult } from './admission-recovery';
 import {
   assessOperationRisk,
   checkTaskLimits,
@@ -24,6 +24,7 @@ import {
   BotTaskLedgerError,
   isTerminalBotTaskStatus,
   type BotBackendMode,
+  type BotNativeInput,
   type BotTaskApproval,
   type BotTaskApprovalDecision,
   type BotTaskApprovalInput,
@@ -197,7 +198,7 @@ export interface BotTaskGuardrailReport {
 }
 
 /** Reads what the native runtime knows about an admitted prompt; `null` means "cannot tell". */
-export type BotTaskAdmissionProbe = (task: BotTaskRecord) => Promise<NativeAdmissionReceipt | null>;
+export type BotTaskAdmissionProbe = (task: BotTaskRecord) => Promise<AdmissionProbeResult>;
 
 export interface BotTaskRecoveryOptions {
   preserveRetryDeadline?: boolean;
@@ -232,7 +233,9 @@ const RESTART_RESUME_HINT =
   'The app restarted while this task was running. Resume it to continue from the last checkpoint.';
 
 const RESTART_ADMISSION_HINT =
-  'Paused after restart. Check the task session, then choose Continue; Continue sends the prompt again.';
+  'Check the task session, attachments and previous guidance before choosing Continue. Continue sends a new prompt. Provide previous attachments or guidance again if needed.';
+const CLI_REVIEW_HINT =
+  'The CLI may have run the task. Review its output and workspace before continuing. Continue starts a new request.';
 
 const ZERO_USAGE: BotTaskTokenUsage = { input: 0, output: 0, total: 0 };
 
@@ -389,6 +392,11 @@ export class BotTaskLedgerService {
       prompt: input.prompt,
       tier,
       backend: input.backend,
+      ...(input.backend === 'oriaCore'
+        ? {
+            nativePrompt: { state: 'ready', includeAttachments: true } as const,
+          }
+        : { cliDispatch: null }),
       status: 'queued',
       budget,
       createdAt: at,
@@ -465,11 +473,180 @@ export class BotTaskLedgerService {
       }
       const at = this.now();
       const combined = task.resumeHint ? `${task.resumeHint}\n${trimmed}` : trimmed;
+      if ((task.pendingSteers?.length ?? 0) >= 32)
+        throw invalid('Too many pending steering notes.');
+      (task.pendingSteers ??= []).push({ id: randomUUID(), text: trimmed });
       task.resumeHint = combined.slice(-8_000);
       task.updatedAt = at;
       return {
         record: task,
         events: [{ type: 'task.steered', at, data: { text: trimmed } }],
+      };
+    });
+  }
+
+  async consumeSteer(taskId: string, id: string): Promise<BotTaskRecord> {
+    return this.mutate(taskId, (task) => {
+      if (!task.pendingSteers?.some((note) => note.id === id)) return null;
+      task.pendingSteers = task.pendingSteers.filter((note) => note.id !== id);
+      return { record: task };
+    });
+  }
+
+  /** CLI processes have no durable Core receipt. Fence even a crash during run(). */
+  async prepareCli(taskId: string, text: string) {
+    const id = randomUUID();
+    const record = await this.mutate(taskId, (task) => {
+      if (
+        task.status !== 'running' ||
+        task.cliDispatch ||
+        (task.nativePrompt && task.nativePrompt.state !== 'ready')
+      )
+        throw invalid('Task dispatch changed before CLI startup.');
+      if (
+        Array.isArray(task.metadata?.attachmentIds) &&
+        task.metadata.attachmentIds.length &&
+        task.nativePrompt?.includeAttachments !== false
+      )
+        throw invalid(
+          'CLI tasks cannot receive native attachments. Select Oria Core for this task.'
+        );
+      task.cliDispatch = { id, steerIds: task.pendingSteers?.map((note) => note.id) ?? [] };
+      task.updatedAt = this.now();
+      return { record: task };
+    });
+    const notes = record.pendingSteers ?? [];
+    return {
+      id,
+      text: notes.length
+        ? `${text}\n\nAdditional user guidance:\n${notes.map((note) => note.text).join('\n')}`
+        : text,
+    };
+  }
+
+  async cliNotStarted(taskId: string, id: string) {
+    await this.mutate(taskId, (task) => {
+      if (task.cliDispatch?.id !== id || task.status !== 'running')
+        throw invalid('CLI attempt changed.');
+      task.cliDispatch = null;
+      return { record: task };
+    });
+  }
+
+  /** Persist the exact input before the first possible dispatch. A proven negative reuses it. */
+  async prepareNativePrompt(
+    taskId: string,
+    sessionId: string,
+    text: string,
+    attachmentIds: string[]
+  ): Promise<BotNativeInput> {
+    const record = await this.mutate(taskId, (task) => {
+      if (
+        task.status !== 'running' ||
+        task.backend !== 'oriaCore' ||
+        task.sessionId !== sessionId ||
+        task.cliDispatch
+      )
+        throw invalid('Task session changed before submission.');
+      const previous = task.nativePrompt;
+      const notes = task.pendingSteers ?? [];
+      if (previous?.state === 'absent') {
+        if (
+          previous.sessionId !== sessionId ||
+          notes.length !== previous.steerIds.length ||
+          notes.some((note, i) => note.id !== previous.steerIds[i])
+        )
+          throw invalid('Task input changed before retry.');
+        task.nativePrompt = { ...previous, state: 'pending' };
+      } else {
+        if (previous && previous.state !== 'ready') throw invalid('Task submission is unresolved.');
+        task.nativePrompt = {
+          state: 'pending',
+          sessionId,
+          submissionId: randomUUID(),
+          text: notes.length
+            ? `${text}\n\nAdditional user guidance:\n${notes.map((note) => note.text).join('\n')}`
+            : text,
+          attachmentIds,
+          steerIds: notes.map((note) => note.id),
+        };
+      }
+      if (task.metadata) delete task.metadata.admissionId;
+      if ('admissionId' in task) delete task.admissionId;
+      task.updatedAt = this.now();
+      return {
+        record: task,
+        events: [
+          {
+            type: 'task.session_bound',
+            at: task.updatedAt,
+            data: { sessionId, submissionId: task.nativePrompt.submissionId },
+          },
+        ],
+      };
+    });
+    if (record.nativePrompt?.state !== 'pending') throw invalid('Task submission was not saved.');
+    return record.nativePrompt;
+  }
+
+  private acknowledgeNativePrompt(task: BotTaskRecord, admissionId?: string) {
+    const input = task.nativePrompt;
+    if (input?.state === 'pending' || input?.state === 'absent') {
+      task.pendingSteers = task.pendingSteers?.filter((note) => !input.steerIds.includes(note.id));
+      task.nativePrompt = {
+        state: 'accepted',
+        sessionId: input.sessionId,
+        submissionId: input.submissionId,
+      };
+    }
+    if (admissionId) task.metadata = { ...task.metadata, admissionId };
+  }
+
+  /** Only a failed local attachment read proves the submit callback was never reached. */
+  async pauseForMissingAttachment(
+    taskId: string,
+    submissionId: string,
+    error: Error
+  ): Promise<BotTaskRecord> {
+    return this.mutate(taskId, (task) => {
+      const input = task.nativePrompt;
+      if (
+        task.status !== 'running' ||
+        input?.state !== 'pending' ||
+        input.submissionId !== submissionId ||
+        !input.attachmentIds.length
+      )
+        return null;
+      task.nativePrompt = { state: 'ready', includeAttachments: true };
+      return this.applyTransition(task, 'paused', {
+        reason: 'attachment_unavailable',
+        resumeReason: 'attachment_unavailable',
+        resumeHint:
+          'An attachment could not be read. Nothing was sent. Restore the attachment and resume, or start a new task with the file selected again.',
+        error,
+      });
+    });
+  }
+
+  async acceptNativePrompt(
+    taskId: string,
+    submissionId: string,
+    admissionId?: string
+  ): Promise<BotTaskRecord> {
+    return this.mutate(taskId, (task) => {
+      const input = task.nativePrompt;
+      if (input?.state !== 'pending' || input.submissionId !== submissionId) return null;
+      this.acknowledgeNativePrompt(task, admissionId);
+      task.updatedAt = this.now();
+      return {
+        record: task,
+        events: [
+          {
+            type: 'task.session_bound',
+            at: task.updatedAt,
+            data: { sessionId: task.sessionId, admissionId },
+          },
+        ],
       };
     });
   }
@@ -837,9 +1014,10 @@ export class BotTaskLedgerService {
     // Oldest first, so subscribers see recovery in creation order.
     stranded.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
     for (const candidate of stranded) {
-      let receipt: NativeAdmissionReceipt | null = null;
+      let receipt: AdmissionProbeResult = null;
       if (
         options.probeAdmission &&
+        !this.cliNeedsReview(candidate) &&
         (candidate.status === 'running' || candidate.status === 'retrying') &&
         this.admissionNeedsVerification(candidate)
       ) {
@@ -963,25 +1141,105 @@ export class BotTaskLedgerService {
     return typeof admissionId === 'string' && admissionId.trim() ? admissionId : undefined;
   }
 
-  /** A retry the ledger scheduled itself (not a restart) never needs the native receipt. */
-  private admissionNeedsVerification(task: BotTaskRecord): boolean {
+  admissionNeedsVerification(task: BotTaskRecord): boolean {
     return (
-      this.recordedAdmissionId(task) !== undefined &&
-      (task.status !== 'retrying' || task.resumeReason === 'interrupted_by_restart')
+      this.cliNeedsReview(task) ||
+      this.recordedAdmissionId(task) !== undefined ||
+      (task.backend === 'oriaCore' && task.nativePrompt?.state !== 'ready')
     );
+  }
+
+  private cliNeedsReview(task: BotTaskRecord) {
+    return !!task.cliDispatch || (task.backend !== 'oriaCore' && task.cliDispatch === undefined);
+  }
+
+  async pauseUnconfirmedCli(taskId: string, error: unknown) {
+    return this.transitionTask(taskId, 'paused', {
+      reason: 'cli_unconfirmed',
+      resumeReason: 'cli_unconfirmed',
+      resumeHint: CLI_REVIEW_HINT,
+      error,
+    });
+  }
+
+  /** Failures after dispatch share the startup policy, even with a retry budget left. */
+  async recoverNativeFailure(
+    taskId: string,
+    receipt: AdmissionProbeResult,
+    error: unknown
+  ): Promise<BotTaskRecord> {
+    const checked = await this.mutate(taskId, (task) => {
+      if (task.status !== 'running' && task.status !== 'awaiting_approval') return null;
+      const target = this.restartRecoveryTarget(task, receipt);
+      if (task.status === 'running' && task.nativePrompt?.state === 'absent')
+        return { record: task };
+      if (target.settled && task.status === 'running')
+        return this.applyRecoverySettle(task, target.settled, this.now());
+      return this.applyTransition(task, 'paused', {
+        reason: 'admission_unverified',
+        resumeReason: 'transient_error',
+        resumeHint: RESTART_ADMISSION_HINT,
+        error,
+      });
+    });
+    if (checked.nativePrompt?.state !== 'absent' || checked.status !== 'running') return checked;
+    // The outbox raises UNKNOWN on a lost ACK even when a later fresh lookup proves absence.
+    const failure =
+      error instanceof Error && error.message === 'ORIA_CORE_ADMISSION_UNKNOWN'
+        ? Object.assign(new Error('Oria Core confirmed that the request was not admitted.'), {
+            code: 'ORIA_CORE_CONFIRMED_ABSENT',
+          })
+        : error;
+    return (await this.recordFailure(taskId, failure)).task;
   }
 
   private restartRecoveryTarget(
     task: BotTaskRecord,
-    receipt: NativeAdmissionReceipt | null = null
+    receipt: AdmissionProbeResult = null
   ): {
     status: BotTaskStatus;
     meta: BotTaskTransitionMeta;
     /** The native runtime proved the admitted prompt finished: settle instead of re-running. */
     settled?: { outputSummary?: string };
   } {
-    const admissionId = this.recordedAdmissionId(task);
-    if (admissionId && this.admissionNeedsVerification(task)) {
+    if (this.cliNeedsReview(task)) {
+      return {
+        status: 'paused',
+        meta: {
+          reason: 'cli_unconfirmed',
+          resumeReason: 'cli_unconfirmed',
+          resumeHint: CLI_REVIEW_HINT,
+        },
+      };
+    }
+    const input = task.nativePrompt;
+    // A prior negative is never evidence for the next connection or application run.
+    if (input?.state === 'absent') input.state = 'pending';
+    const expected = input && input.state !== 'ready' ? input.submissionId : undefined;
+    const recorded = this.recordedAdmissionId(task);
+    const matched =
+      expected &&
+      input &&
+      input.state !== 'ready' &&
+      input.sessionId === task.sessionId &&
+      receipt?.submissionId === expected;
+    if (matched && receipt?.status === 'absent' && !recorded && input.state === 'pending') {
+      input.state = 'absent';
+    } else if (this.admissionNeedsVerification(task)) {
+      const verified =
+        receipt &&
+        receipt.status !== 'absent' &&
+        (expected ? matched : recorded && recorded === receipt.admissionId)
+          ? receipt
+          : null;
+      const admissionId = recorded ?? verified?.admissionId;
+      if (
+        verified &&
+        admissionId &&
+        verified.admissionId === admissionId &&
+        (verified.status === 'completed' || verified.status === 'running')
+      )
+        this.acknowledgeNativePrompt(task, admissionId);
       // An admission ID proves submission. Agent turns may have side effects, so only a
       // verified native receipt can settle the task; anything else is an unknown outcome.
       const decision = evaluateAttemptRecovery(
@@ -992,7 +1250,7 @@ export class BotTaskLedgerService {
           admissionId,
           hasSideEffects: true,
         },
-        receipt
+        verified
       );
       if (decision.action === 'settle') {
         return {
@@ -1060,7 +1318,7 @@ export class BotTaskLedgerService {
     record.delivery = {
       summary:
         settled.outputSummary?.trim() ||
-        'Oria Core reports that the submitted prompt finished while the app was closed. Open the task session to review the result; it was not re-run.',
+        'Oria Core reports that the submitted prompt finished. Open the task session to review the result. It was not re-run.',
       artifacts: [],
       pendingApprovals: pendingApprovals(record),
       durationMs: Math.max(0, at - (record.startedAt ?? record.createdAt)),
@@ -1165,6 +1423,26 @@ export class BotTaskLedgerService {
     }
     if (next === 'retrying') task.nextRetryAt = meta.nextRetryAt ?? at;
     if (next === 'queued') {
+      if (task.cliDispatch) {
+        const sent = task.cliDispatch.steerIds;
+        task.pendingSteers = task.pendingSteers?.filter((note) => !sent.includes(note.id));
+        task.cliDispatch = null;
+      }
+      // Continue is an explicit new input, unlike an automatic transport retry.
+      if (task.backend === 'oriaCore' && task.nativePrompt?.state !== 'ready') {
+        const input = task.nativePrompt;
+        // Only notes frozen into the unconfirmed prompt might already have arrived.
+        // Later rejected steering remains pending. All notes stay in the event log.
+        if (input?.state === 'pending') {
+          task.pendingSteers = task.pendingSteers?.filter(
+            (note) => !input.steerIds.includes(note.id)
+          );
+        }
+        const includeAttachments = input?.state === 'absent' && input.attachmentIds.length > 0;
+        task.nativePrompt = { state: 'ready', includeAttachments };
+        if (task.metadata) delete task.metadata.admissionId;
+        if ('admissionId' in task) delete task.admissionId;
+      }
       delete task.resumeReason;
       delete task.interruptedByRestart;
     }

@@ -2,6 +2,7 @@ import { access, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { redactString } from '../../electron/shared/sentry-pii-scrubber';
 
 vi.mock('fs/promises', async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
@@ -280,7 +281,9 @@ describe('filesystem attachment IPC', () => {
     await truncate(oversizedPath, 16 * 1024 * 1024 + 1);
     await writeFile(unreadablePath, PDF);
     electronMock.selectedFilePaths = [oversizedPath, missingPath, unreadablePath, validPath];
-    vi.mocked(mockedReadFile).mockRejectedValueOnce(new Error('Permission denied'));
+    vi.mocked(mockedReadFile).mockRejectedValueOnce(
+      new Error('Permission denied for /home/oria-test/unreadable.pdf')
+    );
     const { registerFilesystemIpcHandlers } = await import('../../electron/ipc/filesystem.ipc');
     const { getLocalAttachmentStore } = await import('../../electron/modules/attachments');
     const { loggerService } = await import('../../electron/modules/logger');
@@ -299,9 +302,13 @@ describe('filesystem attachment IPC', () => {
       expect.objectContaining({
         data: {
           rejected: [
-            { path: oversizedPath, reason: 'too-large', message: expect.any(String) },
-            { path: missingPath, reason: 'read-error', message: expect.any(String) },
-            { path: unreadablePath, reason: 'read-error', message: 'Permission denied' },
+            { path: redactString(oversizedPath), reason: 'too-large', message: expect.any(String) },
+            { path: redactString(missingPath), reason: 'read-error', message: expect.any(String) },
+            {
+              path: redactString(unreadablePath),
+              reason: 'read-error',
+              message: 'Permission denied for [REDACTED]/unreadable.pdf',
+            },
           ],
         },
       }),

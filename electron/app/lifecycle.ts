@@ -53,6 +53,7 @@ import { destroyMotionOverlay } from '../modules/companion-window/flight';
 import {
   onAutoDreamEnabledChanged,
   onCloseToCompanionChanged,
+  onDesktopLanguageChanged,
 } from '../modules/session-store/desktop-preferences';
 import { ch } from '../shared/ipc-channels';
 import { loggerService } from '../modules/logger/service';
@@ -303,8 +304,8 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
         .then(() => getDefaultManagedWorktreeService().reconcile())
         .catch((error) => console.warn('[Worktree] Startup reconciliation failed:', error));
       let lastDreamCompletedAt = 0;
-      const dreamLanguage = (): 'zh' | 'en' => {
-        const stored = readDesktopDreamSettings().language;
+      const desktopLanguage = (): 'zh' | 'en' => {
+        const stored = readDesktopDreamSettings()?.language;
         const language = stored === 'zh' || stored === 'en' ? stored : app.getLocale();
         return language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
       };
@@ -333,7 +334,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
             if (settings?.companionDreamEnabled !== true) return;
             const bubble = selectDesktopCompanionBubble({
               sparks: result.briefs,
-              language: dreamLanguage(),
+              language: desktopLanguage(),
               idleMs: powerMonitor.getSystemIdleTime() * 1000,
               dailyLimit: settings.companionDreamDailyCap,
               doNotDisturb: settings.companionDoNotDisturb === true,
@@ -357,7 +358,7 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
             const generation = await createDreamGeneration(context);
             const result = await runDreamConsolidation(
               vaultPath,
-              dreamLanguage(),
+              desktopLanguage(),
               signal,
               generation
             );
@@ -909,20 +910,27 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
           }
         };
 
-        oriaTray = createOriaTray({
-          Tray,
+        // First-run renderer preferences may arrive before or after native menus.
+        let language = desktopLanguage();
+        const menuActions = {
           Menu,
+          getLanguage: () => language,
+          onOpen: () => focusOrCreateMainWindow(),
+          onQuickWindow: () => toggleCompanionQuickPanel(),
+          quickShortcut,
+          onNavigateMode: (mode: ShellModeNavigation['mode']) =>
+            focusOrCreateMainWindow({ kind: 'switch-mode', mode }),
+        };
+        oriaTray = createOriaTray({
+          ...menuActions,
+          Tray,
           nativeImage,
           iconPaths: [
             join(app.getAppPath(), 'build', 'icon-trayTemplate.png'),
             join(process.resourcesPath ?? '', 'tray', 'icon-trayTemplate.png'),
             join(app.getAppPath(), 'build', 'icon-tray-template.svg'),
           ],
-          onOpen: () => focusOrCreateMainWindow(),
-          onQuickWindow: () => toggleCompanionQuickPanel(),
-          quickShortcut,
           onToggleCompanion: toggleCompanionWindow,
-          onNavigateMode: (mode) => focusOrCreateMainWindow({ kind: 'switch-mode', mode }),
           onOpenSettings: () => focusOrCreateMainWindow({ kind: 'open-settings' }),
           getOpenAtLogin: getOpenAtLoginStatus,
           onToggleOpenAtLogin: setOpenAtLoginEnabled,
@@ -931,26 +939,27 @@ export function bootstrapElectronApp(input: { runtimeAuthority?: RuntimeAuthorit
           onQuit: () => app.quit(),
           log: console,
         });
-        if (process.platform === 'darwin' && app.dock?.setMenu) {
+        const refreshDockMenu = () => {
+          if (process.platform !== 'darwin' || !app.dock?.setMenu) return;
           try {
-            app.dock.setMenu(
-              createOriaDockMenu({
-                Menu,
-                onOpen: () => focusOrCreateMainWindow(),
-                onQuickWindow: () => toggleCompanionQuickPanel(),
-                quickShortcut,
-                onNavigateMode: (mode) => focusOrCreateMainWindow({ kind: 'switch-mode', mode }),
-              })
-            );
+            app.dock.setMenu(createOriaDockMenu(menuActions));
           } catch {
-            // ignore dock menu failures in headless environments
+            // Ignore dock menu failures in headless environments.
           }
-        }
+        };
+        refreshDockMenu();
         const refreshTrayMenu = () => oriaTray?.refreshMenu();
+        const unsubscribeLanguage = onDesktopLanguageChanged((next) => {
+          if (next === language) return;
+          language = next;
+          refreshTrayMenu();
+          refreshDockMenu();
+        });
         if (process.platform === 'darwin' && oriaTray) {
           app.on('browser-window-focus', refreshTrayMenu);
         }
         app.once('before-quit', () => {
+          unsubscribeLanguage();
           app.removeListener('browser-window-focus', refreshTrayMenu);
           oriaTray?.destroy();
           oriaTray = null;

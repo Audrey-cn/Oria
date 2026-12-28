@@ -1,6 +1,7 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
@@ -158,21 +159,22 @@ describe('bundled Oria Core provenance', () => {
     expect(isOriaCoreGeneratedPath('tests/tui_gateway/test_profiles_management.py')).toBe(false);
   });
 
-  it('matches the vendored Oria Core source tree with the same afterPack verifier (R10-D01)', () => {
+  it('matches the vendored Oria Core source tree with the same afterPack verifier (R10-D01)', async () => {
     // afterPack runs `node tools/verify-oria-core-source.mjs` before sealing the
     // packaged tree. Keep that check in unit tests so a stale localization
     // manifest or runtimeSourceSha256 fails before packaging, not in
     // electron-builder.
-    const result = spawnSync(process.execPath, [resolve('tools/verify-oria-core-source.mjs')], {
-      encoding: 'utf8',
-      cwd: process.cwd(),
-      shell: false,
-    });
-    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
-    expect(result.status, output).toBe(0);
+    // A cold scan of 22k files can exceed two minutes during parallel builds.
+    // Bound the child itself so a stalled scan cannot block the test worker.
+    const { stdout, stderr } = await promisify(execFile)(
+      process.execPath,
+      [resolve('tools/verify-oria-core-source.mjs')],
+      { encoding: 'utf8', timeout: 300_000, killSignal: 'SIGKILL' }
+    );
+    const output = (stdout + stderr).trim();
     expect(output).toMatch(
       /Verified Oria Core 0\.22\.7 source b200f5bc60e31588ba2cb60e288029c4a54ba5fa/
     );
     expect(output).toMatch(/0 unlisted/);
-  }, 120_000);
+  }, 330_000);
 });

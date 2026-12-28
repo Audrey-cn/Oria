@@ -11,8 +11,16 @@ import { getDesktopTheme, setDesktopThemeSource } from '../window-chrome/ipc';
 import { sessionStore } from './service';
 
 let runModeReader: (() => string | null) | null = null;
+const languageListeners = new Set<(language: 'zh' | 'en') => void>();
 const closePreferenceListeners = new Set<(enabled: boolean) => void>();
 const dreamPreferenceListeners = new Set<(enabled: boolean) => void>();
+
+export function onDesktopLanguageChanged(listener: (language: 'zh' | 'en') => void): () => void {
+  languageListeners.add(listener);
+  return () => {
+    languageListeners.delete(listener);
+  };
+}
 
 export function onAutoDreamEnabledChanged(listener: (enabled: boolean) => void): () => void {
   dreamPreferenceListeners.add(listener);
@@ -152,6 +160,9 @@ function persistPreferences(patch: DesktopPreferences, trustedUpdates?: Record<s
   }
   if (!Object.keys(patch).length) return stored;
   if (patch.theme) setDesktopThemeSource(patch.theme === 'auto' ? 'system' : patch.theme);
+  if (patch.language !== undefined) {
+    for (const listener of languageListeners) listener(patch.language);
+  }
   if (patch.closeToCompanion !== undefined) {
     for (const listener of closePreferenceListeners) listener(patch.closeToCompanion);
   }

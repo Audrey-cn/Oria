@@ -382,6 +382,49 @@ describe('default-project-dir IPC handlers', () => {
     expect(store.content).toBe(JSON.stringify({}, null, 2));
   });
 
+  it.each(['/new', null])('does not acknowledge a failed atomic write of %s', async (dir) => {
+    const store = fakeStore(JSON.stringify({ dir: '/old' }));
+    store.port.writeAtomic = () => {
+      throw new Error('EIO /private/path');
+    };
+    await registerWithPorts({
+      store: store.port,
+      fs: fakeFs({ existing: ['/old'] }).port,
+      env: fakeEnv(),
+    });
+    const result = await harness.handlers.get('settings:defaultProjectDir:set')!({}, dir);
+    expect(result).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(JSON.stringify(result)).not.toContain('/private/path');
+    expect(await harness.handlers.get('settings:defaultProjectDir:get')!({})).toMatchObject({
+      dir: '/old',
+    });
+  });
+
+  it('rejects both setting and clearing when storage is absent', async () => {
+    const fs = fakeFs();
+    await registerWithPorts({ store: null, fs: fs.port, env: fakeEnv() });
+    for (const dir of [null, '/new'])
+      expect(await harness.handlers.get('settings:defaultProjectDir:set')!({}, dir)).toMatchObject({
+        ok: false,
+      });
+    expect(fs.mkdirCalls).toEqual([]);
+  });
+
+  it('reports a temporarily unavailable setting separately from the effective folder', async () => {
+    const store = fakeStore(JSON.stringify({ dir: '/removed' }));
+    await registerWithPorts({
+      store: store.port,
+      fs: fakeFs({ existing: ['/fake-home'] }).port,
+      env: fakeEnv({ home: '/fake-home', packaged: true }),
+    });
+    expect(await harness.handlers.get('settings:defaultProjectDir:get')!({})).toMatchObject({
+      dir: null,
+      unavailableDir: '/removed',
+      resolvedCwd: '/fake-home',
+    });
+    expect(store.writes).toEqual([]);
+  });
+
   it('set returns the official error wording on mkdir failure and does not persist', async () => {
     const store = fakeStore(JSON.stringify({ dir: '/old' }));
     const fsPort = fakeFs({ existing: ['/old'], mkdirError: new Error('permission denied') });
@@ -552,6 +595,13 @@ describe('default-project-dir userData persistence round trip', () => {
 
     await set(target);
     fs.rmSync(target, { recursive: true, force: true });
+    expect((await get()).dir).toBeNull();
+  });
+
+  it('distinguishes a read failure from a missing preference and recovers on refresh', async () => {
+    fs.mkdirSync(configPath());
+    await expect(get()).rejects.toThrow('Could not read project directory preference');
+    fs.rmdirSync(configPath());
     expect((await get()).dir).toBeNull();
   });
 

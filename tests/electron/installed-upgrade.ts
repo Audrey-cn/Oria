@@ -4,7 +4,7 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { launchPackagedRenderer, stopIsolatedStandardGateway } from './electron-launch';
 
 // Only called by the opt-in installer rehearsal on a disposable runner.
-// Only the initial install can seed data. Windows rollback uses the verified offline profile.
+// Only the initial install can seed data. Beta.15 restores an offline copy on every platform.
 export async function verifyInstalledUpgrade(
   executable: string,
   profile: string,
@@ -27,8 +27,10 @@ export async function verifyInstalledUpgrade(
     const component = await page.evaluate(() =>
       window.electronAPI.rpeWorkflow!.component!({ type: 'state' })
     );
+    const usesDesktopV1 =
+      version === '1.0.0-beta.15' || process.env.ORIA_UPGRADE_CANDIDATE === 'true';
     expect(component.current).toMatchObject({
-      version: process.env.ORIA_UPGRADE_CANDIDATE === 'true' ? '2.5.0' : '2.4.2',
+      version: usesDesktopV1 ? '2.5.0' : '2.4.2',
       track: 'bundled',
     });
     expect(component.problem).not.toBe('review-required');

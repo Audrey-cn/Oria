@@ -13,7 +13,8 @@ export async function runRoutedCli(
   service: Pick<RoutedCliService, 'run' | 'stop'>,
   input: BotCliRunInput,
   signal: AbortSignal,
-  options?: { isolatedWorkspace?: boolean }
+  options?: { isolatedWorkspace?: boolean },
+  onNotStarted?: () => void
 ): Promise<{ runId: string; text: string } | undefined> {
   if (signal.aborted) return;
   let runId: string | undefined;
@@ -44,6 +45,7 @@ export async function runRoutedCli(
       options
     );
     if (started.ok) runId = started.runId;
+    else if (!started.mayHaveStarted && !runId) onNotStarted?.();
     if (started.ok && (await completed) && !signal.aborted && text.trim()) {
       return { runId: started.runId, text: text.trim() };
     }

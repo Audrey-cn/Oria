@@ -221,10 +221,16 @@ for (const [theme, colorScheme] of [
     const choices = wizard.locator('.onboarding-avatar-choice .object-companion');
     await expect(choices).toHaveCount(9);
     await expectTransparentPortrait(choices.first());
-    await expect(wizard).toHaveCSS(
-      'background-color',
-      effective === 'light' ? 'rgba(32, 42, 54, 0.3)' : 'rgba(9, 13, 21, 0.62)'
-    );
+    const canvas = await wizard.evaluate((overlay) => {
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'var(--oria-surface-canvas)';
+      overlay.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    expect(canvas).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+    await expect(wizard).toHaveCSS('background-color', canvas);
   });
 }
 

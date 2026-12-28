@@ -65,6 +65,11 @@ import {
   type EndpointDictationController,
   type EndpointDictationStatus,
 } from '../model/endpointDictation';
+import {
+  describeEmptyRecording,
+  describeTranscriptionFailure,
+  NO_AUDIO_CAPTURED,
+} from '../../../shared/lib/voiceFeedback';
 import { bytesToBase64 } from '../../../shared/utils/bytesToBase64';
 import { ContextChipList, type ComposerContextChip } from './ContextChipList';
 import { StatusNotice, type ComposerQueuedTurn } from './StatusNotice';
@@ -1393,11 +1398,21 @@ export function InputArea({
         break;
       case 'startError':
         setIsVoiceListening(false);
-        setVoiceStatus(describeVoiceStartError(status.detail));
+        setVoiceStatus(
+          status.detail === NO_AUDIO_CAPTURED
+            ? describeEmptyRecording(language === 'zh')
+            : describeVoiceStartError(status.detail)
+        );
         break;
       case 'transcribeError':
         setIsVoiceListening(false);
-        setVoiceStatus(voiceLabels.transcribeError);
+        setVoiceStatus(
+          describeTranscriptionFailure(
+            status.detail,
+            language === 'zh',
+            voiceLabels.transcribeError
+          )
+        );
         break;
       case 'idle':
         setIsVoiceListening(false);

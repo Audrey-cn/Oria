@@ -416,18 +416,22 @@ export function OnboardingWizard<Preset extends string>({
     }
   }
 
-  function invalidateConnection() {
+  function invalidateDiagnosis() {
     modelAttempt.current += 1;
-    savedProvider.current = null;
     setModelBusy(false);
     setModelStatus('');
     setConnectedModel(null);
-    setCandidates([]);
-    setChosenModel('');
-    setNoticeAcknowledged(false);
     setPendingConfirmation(null);
     setSaveKeyPrompt(null);
     setKeySavedNotice(null);
+  }
+
+  function invalidateConnection() {
+    invalidateDiagnosis();
+    savedProvider.current = null;
+    setCandidates([]);
+    setChosenModel('');
+    setNoticeAcknowledged(false);
   }
 
   function chooseProvider(next: Provider) {
@@ -477,12 +481,15 @@ export function OnboardingWizard<Preset extends string>({
       // Show what the provider actually offers instead of picking one silently.
       const discovered: DiscoveredModel[] = result.models ?? [];
       setCandidates(discovered);
+      const picked = discovered.some((entry) => entry.id === chosenModel) ? chosenModel : '';
+      if (!picked) setChosenModel('');
+      const warning = modelWarning(discovered, chosenModel);
+      if (warning !== chosenWarning) setNoticeAcknowledged(false);
       if (action === 'test') {
         setModelStatus(t.model.testPassed);
         return;
       }
       const manual = modelId.trim();
-      const picked = discovered.some((entry) => entry.id === chosenModel) ? chosenModel : '';
       const model = manual || picked;
       if (!model) {
         if (discovered.length) {
@@ -499,7 +506,7 @@ export function OnboardingWizard<Preset extends string>({
         );
         return;
       }
-      if (!manual && modelWarning(discovered, picked) && !noticeAcknowledged) {
+      if (!manual && warning && (!noticeAcknowledged || warning !== chosenWarning)) {
         setModelStatus(t.model.acknowledgeRequired);
         return;
       }
@@ -994,10 +1001,12 @@ export function OnboardingWizard<Preset extends string>({
                             className="onboarding-choice onboarding-candidate"
                             aria-pressed={chosenModel === candidate.id}
                             onClick={() => {
+                              // Keep the list and any already saved key. A pending probe
+                              // belongs to the previous choice and cannot advance this step.
+                              invalidateDiagnosis();
                               setModelId('');
                               setChosenModel(candidate.id);
                               setNoticeAcknowledged(false);
-                              setPendingConfirmation(null);
                             }}
                           >
                             <span className="onboarding-choice-title">
@@ -1025,7 +1034,10 @@ export function OnboardingWizard<Preset extends string>({
                                 type="checkbox"
                                 className="onboarding-check-input"
                                 checked={noticeAcknowledged}
-                                onChange={(event) => setNoticeAcknowledged(event.target.checked)}
+                                onChange={(event) => {
+                                  invalidateDiagnosis();
+                                  setNoticeAcknowledged(event.target.checked);
+                                }}
                               />
                               <span className="onboarding-check-box" aria-hidden="true">
                                 {noticeAcknowledged && <Check size={12} strokeWidth={1.75} />}
@@ -1086,6 +1098,16 @@ export function OnboardingWizard<Preset extends string>({
               {step === 2 && (
                 <>
                   <h1 id="onboarding-title">{t.launch.title}</h1>
+                  {connectedModel && (
+                    <p className="onboarding-status break-all">
+                      {t.model.summary(
+                        connectedModel.providerName ??
+                          t.model.providerNames[connectedModel.provider],
+                        connectedModel.endpoint?.origin ?? recipient?.origin ?? '',
+                        connectedModel.model
+                      )}
+                    </p>
+                  )}
                   <div className="onboarding-spaces" role="group" aria-label={t.launch.spaces}>
                     {SPACES.map((option) => (
                       <button

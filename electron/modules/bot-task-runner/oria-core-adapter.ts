@@ -384,7 +384,7 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
       const sharedSessionId =
         typeof task.sessionId === 'string' &&
         task.sessionId.trim() &&
-        task.metadata?.isolatedSession !== true
+        (task.metadata?.isolatedSession !== true || task.nativePrompt?.state === 'absent')
           ? task.sessionId.trim()
           : undefined;
       let attachedSharedSession = false;
@@ -429,12 +429,14 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
             cwd: ownedCwd ?? resolvedCwd,
           });
         } catch (error) {
-          if (isProfileMismatchError(error)) throw error;
+          if (isProfileMismatchError(error) || task.nativePrompt?.state === 'absent') throw error;
           // Session was deleted, moved to a different workspace, or cannot be resumed;
           // fall through to creating a fresh session bound strictly to resolvedCwd.
         }
       }
       if (!attachedSharedSession) {
+        if (task.nativePrompt?.state === 'absent')
+          throw new Error('Resume requires the original task session.');
         if (resolvedCwd !== null) {
           const project = await service.upsertProjectPath(ownerId, {
             path: resolvedCwd,
@@ -474,28 +476,54 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
       }
       if (cancelled || settled) return;
       const isInitialAttempt =
-        !isResume && !task.checkpoint && task.retryCount === 0 && !task.resumeReason;
+        task.nativePrompt?.state === 'ready'
+          ? task.nativePrompt.includeAttachments
+          : !isResume && !task.checkpoint && task.retryCount === 0 && !task.resumeReason;
       const attachmentIds = isInitialAttempt ? taskAttachmentIds(task) : [];
-      const basePrompt = botTaskPrompt(task);
+      // Durable notes are appended once at the ledger's dispatch boundary.
+      const basePrompt = botTaskPrompt(
+        sink.preparePrompt ? { ...task, resumeHint: undefined } : task
+      );
       const effectivePrompt = preSubmitSteers.length
         ? `${basePrompt}\n\nAdditional user guidance:\n${preSubmitSteers.join('\n')}`
         : basePrompt;
+      const prepared = sink.preparePrompt
+        ? await sink.preparePrompt(sessionId, effectivePrompt, attachmentIds)
+        : undefined;
+      if (cancelled || settled) return;
+      const files = prepared?.attachmentIds ?? attachmentIds;
       promptSubmitted = true;
       const receipt = await service.submitPrompt(ownerId, {
         sessionId,
-        text: effectivePrompt,
-        ...(attachmentIds.length ? { attachmentIds } : {}),
+        text: prepared?.text ?? effectivePrompt,
+        ...(prepared && { submissionId: prepared.submissionId }),
+        ...(files.length ? { attachmentIds: files } : {}),
       });
-      if (
-        !cancelled &&
-        'admissionId' in receipt &&
-        typeof receipt.admissionId === 'string' &&
-        receipt.admissionId.trim()
-      ) {
-        sink.session?.(sessionId, receipt.admissionId);
+      if (cancelled || settled) return;
+      const admissionId = text(object(receipt).admissionId).trim() || undefined;
+      if (prepared && sink.acceptPrompt) sink.acceptPrompt(prepared.submissionId, admissionId);
+      else if (admissionId) sink.session?.(sessionId, admissionId);
+      // An exact retry can return the terminal receipt without another completion event.
+      const outcome = object(object(receipt).receipt);
+      if (admissionId && outcome.status === 'terminal' && outcome.outcome === 'completed') {
+        backendSettled = true;
+        resolveBackendEnded();
+        settle({
+          ok: true,
+          briefing: {
+            summary:
+              summary.trim() ||
+              'Oria Core reports the task finished. Open the session to review its result.',
+            artifacts: [...artifacts],
+          },
+        });
       }
     })().catch((error: unknown) => {
-      if (!cancelled && !settled) settle({ ok: false, error });
+      if (!cancelled && !settled) {
+        // A rejected RPC does not identify a live turn that we may interrupt.
+        if (promptSubmitted) backendSettled = true;
+        settle({ ok: false, error });
+      }
     });
     const stop = async () => {
       await launch;
@@ -532,10 +560,9 @@ export class OriaCoreBotTaskExecutor implements BotTaskExecutor {
       const trimmed = guidance.trim();
       if (!trimmed || cancelled || settled || !service.steer) return false;
       // Never block IPC on `await launch` (gateway cold-boot/waitForReady can take minutes).
-      // Queue pre-submit guidance in-memory so it travels with the imminent submitPrompt,
-      // while returning immediately with deliveredLive=false (durable resumeHint is already saved).
+      // The ledger includes pending guidance at dispatch. Only a standalone sink needs a buffer.
       if (!sessionId || !promptSubmitted) {
-        if (preSubmitSteers.length < 32) preSubmitSteers.push(trimmed);
+        if (!sink.preparePrompt && preSubmitSteers.length < 32) preSubmitSteers.push(trimmed);
         return false;
       }
       let timer: ReturnType<typeof setTimeout> | undefined;

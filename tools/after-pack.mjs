@@ -8,6 +8,7 @@ import {
   withOriaCoreVerificationIsolation,
 } from './oria-core-verification-isolation.mjs';
 import { checkAsar } from './verify-engine-binding.mjs';
+import { stageMacSpeechHelper } from './stage-macos-speech-helper.mjs';
 import { verifyRpeRuntime } from './rpe-runtime.mjs';
 import { sealPackagedOriaCoreSource } from './packaged-oria-core-source.mjs';
 import {
@@ -141,9 +142,9 @@ export async function verifyPreparedOriaCoreRuntime(context, resources, manifest
   }
 }
 
-async function compactMessagingSdks({ pythonRoot, sitePackages, target, pythonMinor }) {
+async function transformPackagedPython({ pythonRoot, sitePackages, target, pythonMinor }) {
   // The copied runtime and regenerated caches have now passed both digest
-  // checks. Compact the staging tree only and include the archives in its seal.
+  // checks. Relocate and compact only the staging tree, before sealing it.
   const host = `${process.platform}-${process.arch}`;
   const runDirectly = host === target || (host === 'darwin-arm64' && target === 'darwin-x64');
   const compiler = pythonRuntimeExecutable(
@@ -152,6 +153,21 @@ async function compactMessagingSdks({ pythonRoot, sitePackages, target, pythonMi
     pythonMinor
   );
   await withOriaCoreVerificationIsolation((env) => {
+    const relocation = runPythonVerification(
+      compiler,
+      [
+        '-I',
+        '-B',
+        '-S',
+        fileURLToPath(new URL('./relocate-python-entrypoints.py', import.meta.url)),
+        sitePackages,
+        pythonRoot,
+        target,
+        pythonMinor,
+      ],
+      { env, timeout: 120_000, label: 'Relocate packaged Python entry points' }
+    );
+    console.log(relocation.stdout.trim());
     runPythonVerification(
       compiler,
       [
@@ -243,9 +259,13 @@ export default async function afterPack(context) {
     bytecode: { target, pythonVersion },
     bundleWhatsApp: process.env.ORIA_BUNDLE_WHATSAPP_BRIDGE === '1',
     // Validate and regenerate the pinned Python tree before changing it.
-    beforeSeal: () => stagePackagedPython(runtimeRoot, target, pythonVersion, compactMessagingSdks),
+    beforeSeal: () =>
+      stagePackagedPython(runtimeRoot, target, pythonVersion, transformPackagedPython),
   });
   verifyRpeRuntime(packagedPythonAlias(path.join(runtimeRoot, 'python'), target), process.env);
+  if (context.electronPlatformName === 'darwin') {
+    await stageMacSpeechHelper(resources, electronBuilderArchitectures.get(context.arch)?.name);
+  }
   await repairPackagedNodePtyHelper(context);
   await stageWindowsClassicLevel(context, resources);
 }

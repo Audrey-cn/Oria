@@ -672,8 +672,8 @@ export function BotConversationPane({
               ? '已实时注入纠偏指令，任务将继续推进。'
               : 'Steering guidance injected live without interrupting.'
             : language === 'zh'
-              ? '已记录纠偏指令，将在下个检查点生效。'
-              : 'Steering guidance recorded for the next checkpoint.'
+              ? '补充指令已保存，尚未确认送达。请在任务中核对。'
+              : 'Guidance saved. Delivery is not yet confirmed. Check the task for updates.'
         );
         return;
       }

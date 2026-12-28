@@ -172,6 +172,22 @@ export function createJsonReview(now = Date.now) {
         (previous && (!anchor || !current(anchor, scope) || turns.get(ownerId) !== anchor))
       )
         return changed;
+      // An inspection of unchanged text is not consent to replace an
+      // applied selection. Keep it binding until the new ticket is applied.
+      const selected = applied.get(ownerId);
+      const sameText =
+        selected && selected.command === input.original.trim() ? selected : undefined;
+      const reselect =
+        sameText &&
+        (!current(sameText, scope) ||
+          !isDeepStrictEqual(first, sameText.stamp) ||
+          !isDeepStrictEqual(draft, sameText.draft));
+      const expires =
+        previous && anchor
+          ? anchor.expires
+          : sameText && !reselect
+            ? sameText.expires
+            : now() + ttl;
       const ticket = randomUUID();
       pending.set(ownerId, {
         draft,
@@ -187,9 +203,15 @@ export function createJsonReview(now = Date.now) {
           : draftCommand(draft),
         directText: route && route.kind !== 'clarify' ? input.original.trim() : undefined,
         stamp: first,
-        expires: previous && anchor ? anchor.expires : now() + ttl,
+        expires,
       });
-      return { kind: 'ready', ticket, draft, previous };
+      return {
+        kind: reselect ? 'reselect' : 'ready',
+        ticket,
+        draft,
+        previous,
+        expiresInMs: Math.max(0, expires - now()),
+      };
     } catch (error) {
       if (error instanceof Unavailable) return { kind: 'clarify', reason: error.reason };
       return changed;

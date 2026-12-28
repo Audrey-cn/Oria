@@ -60,14 +60,17 @@ interface DirBridgeOptions {
 }
 
 function createModelSettingsStub(options: DirBridgeOptions = {}) {
+  let current = options.dir ?? null;
   const getDefaultProjectDir = vi.fn(async () => ({
-    dir: options.dir ?? null,
+    dir: current,
     defaultLabel: options.defaultLabel ?? '~/Dev',
-    resolvedCwd: '/Users/dev/Dev',
+    resolvedCwd: current ?? options.defaultLabel ?? '~/Dev',
   }));
-  const setDefaultProjectDir = vi.fn(
-    options.set ?? (async (dir: string | null): Promise<SetResult> => ({ ok: true, dir }))
-  );
+  const setDefaultProjectDir = vi.fn(async (dir: string | null): Promise<SetResult> => {
+    const result = (await options.set?.(dir)) ?? { ok: true, dir };
+    if (result.ok) current = result.dir;
+    return result;
+  });
   const pickDefaultProjectDir = vi.fn(
     options.pick ?? (async () => ({ canceled: false, dir: '/x' }))
   );
@@ -111,19 +114,19 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
     const block = dirBlock(renderer);
 
     expect(dirValue(renderer)).toBe('/tmp/proj');
-    expect(dirDescription(renderer)).toBe('/tmp/proj');
+    expect(dirDescription(renderer)).toBe('Fixed folder.');
     expect(findButton(block, 'Change')).toBeDefined();
     expect(findButton(block, 'Clear')).toBeDefined();
     expect(findButton(block, 'Choose')).toBeUndefined();
   });
 
-  it('renders Not set with the Defaults to fallback when no directory is stored', async () => {
+  it('renders Use default with the Defaults to fallback when no directory is stored', async () => {
     stubWindow(createModelSettingsStub({ dir: null, defaultLabel: '~/Dev' }));
 
     const renderer = await renderSection();
     const block = dirBlock(renderer);
 
-    expect(dirValue(renderer)).toBe('Not set');
+    expect(dirValue(renderer)).toBe('Use default');
     expect(dirDescription(renderer)).toBe('Defaults to ~/Dev.');
     expect(findButton(block, 'Choose')).toBeDefined();
     expect(findButton(block, 'Clear')).toBeUndefined();
@@ -161,7 +164,7 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
     expect(renderer.root.findAllByProps({ 'data-default-project-dir': 'block' })).toHaveLength(0);
   });
 
-  it('choose persists the picked directory and shows the success note', async () => {
+  it('only explicit Save writes a picked directory and checks the result', async () => {
     const modelSettings = createModelSettingsStub({
       dir: null,
       pick: async () => ({ canceled: false, dir: '/x' }),
@@ -175,11 +178,19 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
       buttonByName(block, 'Choose').props.onClick();
     });
 
-    expect(modelSettings.setDefaultProjectDir).toHaveBeenCalledWith('/x');
+    expect(modelSettings.setDefaultProjectDir).not.toHaveBeenCalled();
     expect(dirValue(renderer)).toBe('/x');
-    expect(renderedText(dirBlock(renderer))).toContain(
-      'Default project directory updated — start a new chat (Ctrl/⌘+N) for it to take effect'
-    );
+    expect(dirDescription(renderer)).toContain('Unsaved');
+    await act(async () => {
+      const save = buttonByName(dirBlock(renderer), 'Save');
+      save.props.onClick();
+      save.props.onClick();
+    });
+    expect(modelSettings.setDefaultProjectDir).toHaveBeenCalledOnce();
+    expect(modelSettings.setDefaultProjectDir).toHaveBeenCalledWith('/x');
+    expect(modelSettings.getDefaultProjectDir).toHaveBeenCalledTimes(2);
+    expect(dirValue(renderer)).toBe('/x');
+    expect(renderedText(dirBlock(renderer))).toContain('Default project directory updated.');
     expect(findButton(dirBlock(renderer), 'Clear')).toBeDefined();
   });
 
@@ -197,10 +208,10 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
     });
 
     expect(modelSettings.setDefaultProjectDir).not.toHaveBeenCalled();
-    expect(dirValue(renderer)).toBe('Not set');
+    expect(dirValue(renderer)).toBe('Use default');
   });
 
-  it('choose surfaces the ok-envelope error and keeps the previous value', async () => {
+  it('keeps a failed draft for retry and restores the stored path on cancel', async () => {
     const modelSettings = createModelSettingsStub({
       dir: '/tmp/proj',
       pick: async () => ({ canceled: false, dir: '/blocked' }),
@@ -214,14 +225,23 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
       buttonByName(dirBlock(renderer), 'Change').props.onClick();
     });
 
+    await act(async () => {
+      buttonByName(dirBlock(renderer), 'Save').props.onClick();
+    });
     expect(modelSettings.setDefaultProjectDir).toHaveBeenCalledWith('/blocked');
-    expect(dirValue(renderer)).toBe('/tmp/proj');
-    expect(renderedText(dirBlock(renderer).findByProps({ role: 'alert' }))).toBe(
-      'Could not create directory: permission denied'
+    expect(dirValue(renderer)).toBe('/blocked');
+    expect(dirDescription(renderer)).toContain('/tmp/proj');
+    expect(renderedText(dirBlock(renderer).findByProps({ role: 'alert' }))).toContain(
+      'Could not save'
     );
+    await act(async () => {
+      buttonByName(dirBlock(renderer), 'Cancel').props.onClick();
+    });
+    expect(dirValue(renderer)).toBe('/tmp/proj');
+    expect(modelSettings.setDefaultProjectDir).toHaveBeenCalledOnce();
   });
 
-  it('clear is only offered when a directory is set and resets the row to Not set', async () => {
+  it('clear is only offered when a directory is set and resets the row to Use default', async () => {
     const modelSettings = createModelSettingsStub({ dir: '/tmp/proj', defaultLabel: '~/Dev' });
     stubWindow(modelSettings);
 
@@ -232,8 +252,12 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
       buttonByName(dirBlock(renderer), 'Clear').props.onClick();
     });
 
+    expect(modelSettings.setDefaultProjectDir).not.toHaveBeenCalled();
+    await act(async () => {
+      buttonByName(dirBlock(renderer), 'Save').props.onClick();
+    });
     expect(modelSettings.setDefaultProjectDir).toHaveBeenCalledWith(null);
-    expect(dirValue(renderer)).toBe('Not set');
+    expect(dirValue(renderer)).toBe('Use default');
     expect(dirDescription(renderer)).toBe('Defaults to ~/Dev.');
     expect(findButton(dirBlock(renderer), 'Clear')).toBeUndefined();
     expect(findButton(dirBlock(renderer), 'Choose')).toBeDefined();
@@ -252,10 +276,17 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
       buttonByName(dirBlock(renderer), 'Clear').props.onClick();
     });
 
-    expect(dirValue(renderer)).toBe('/tmp/proj');
-    expect(renderedText(dirBlock(renderer).findByProps({ role: 'alert' }))).toBe(
-      'Could not clear: disk on fire'
+    await act(async () => {
+      buttonByName(dirBlock(renderer), 'Save').props.onClick();
+    });
+    expect(dirDescription(renderer)).toContain('/tmp/proj');
+    expect(renderedText(dirBlock(renderer).findByProps({ role: 'alert' }))).toContain(
+      'Could not clear'
     );
+    await act(async () => {
+      buttonByName(dirBlock(renderer), 'Cancel').props.onClick();
+    });
+    expect(dirValue(renderer)).toBe('/tmp/proj');
   });
 
   it('disables both buttons while an operation is in flight', async () => {
@@ -286,13 +317,62 @@ describe('Default project directory settings row (F16 bridge consumer)', () => {
     expect(buttonByName(dirBlock(renderer), 'Clear').props.disabled).toBe(false);
   });
 
+  it('recovers a failed read and preserves an offline directory on picker cancellation', async () => {
+    const api = createModelSettingsStub({ pick: async () => ({ dir: null, canceled: true }) });
+    const offline = {
+      dir: null,
+      unavailableDir: '/offline',
+      resolvedCwd: '/fallback',
+      defaultLabel: '~',
+    };
+    api.getDefaultProjectDir
+      .mockRejectedValueOnce(new Error('read'))
+      .mockResolvedValueOnce(offline);
+    stubWindow(api);
+    const tree = await renderSection();
+    expect(findButton(dirBlock(tree), 'Choose')).toBeUndefined();
+    await act(async () => {
+      buttonByName(dirBlock(tree), 'Refresh').props.onClick();
+    });
+    expect(dirDescription(tree)).toContain('/fallback');
+    await act(async () => {
+      buttonByName(dirBlock(tree), 'Change').props.onClick();
+    });
+    expect(dirValue(tree)).toBe('/offline');
+    expect(api.setDefaultProjectDir).not.toHaveBeenCalled();
+  });
+
+  it('keeps a draft when another window changed the folder before readback, and retries', async () => {
+    const api = createModelSettingsStub();
+    stubWindow(api);
+    const tree = await renderSection();
+    await act(async () => {
+      buttonByName(dirBlock(tree), 'Choose').props.onClick();
+    });
+    api.getDefaultProjectDir.mockResolvedValueOnce({
+      dir: '/other',
+      resolvedCwd: '/other',
+      defaultLabel: '~',
+    });
+    await act(async () => {
+      buttonByName(dirBlock(tree), 'Save').props.onClick();
+    });
+    expect(dirValue(tree)).toBe('/x');
+    expect(dirDescription(tree)).toContain('/other');
+    expect(renderedText(dirBlock(tree))).not.toContain('updated');
+    await act(async () => {
+      buttonByName(dirBlock(tree), 'Save').props.onClick();
+    });
+    expect(renderedText(dirBlock(tree))).toContain('updated');
+  });
+
   it('renders localized zh copy', async () => {
     stubWindow(createModelSettingsStub({ dir: null, defaultLabel: '~/Dev' }));
 
     const renderer = await renderSection('zh');
 
     expect(renderedText(renderer.root)).toContain('默认项目目录');
-    expect(dirValue(renderer)).toBe('未设置');
+    expect(dirValue(renderer)).toBe('跟随默认');
     expect(dirDescription(renderer)).toBe('默认使用 ~/Dev。');
   });
 });

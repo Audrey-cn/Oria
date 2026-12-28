@@ -13,30 +13,37 @@ npm run oria-core:source:verify
 npm run oria-core:python:prepare:arm64
 npm run oria-core:python:verify
 npm run build
-npx electron-builder --mac --arm64
+npx electron-builder --mac dmg zip --arm64 --publish never
 codesign --verify --deep --strict --verbose=2 'release/mac-arm64/Oria.app'
 npm run verify:package-runtime
 npm run verify:packaged-oria-core-runtime -- --target darwin-arm64
 npm run test:electron:packaged
 ```
 
-### Intel Mac status
+## Intel Mac build
 
-This release ships an Apple silicon installer. On an Intel Mac with macOS 15.6,
-the source build passed the desktop startup, settings reload and quit tests.
-The signed Intel bundle passed integrity verification but its history worker
-stalled on the first Python `_ctypes` import, before the gateway was ready.
-The packaged RPE check stalled on the same import. No Intel installer is
-distributed. Leave hardened runtime enabled.
+The [release workflow](../../.github/workflows/release.yml) builds both
+architectures. Use a native Intel host to check the x64 package. The pinned
+Intel interpreter is CPython 3.14.11. An earlier build stalled during the
+first `_ctypes` import, so verify the signed interpreter and the packaged
+Gateway as well as the desktop. Keep hardened runtime enabled.
 
-For a source build, use `npm run oria-core:python:prepare:x64`. Native builds
-of Python dependencies may also need a Rust toolchain. If the supplied Python
-build references a missing archiver, set `AR="$(xcrun --find ar)"` and
+```bash
+node tools/install-locked.mjs
+npm run verify:oria-core-lock
+npm run oria-core:source:verify
+npm run oria-core:python:prepare:x64
+npm run oria-core:python:verify -- --target darwin-x64
+npm run build
+npx electron-builder --mac dmg zip --x64 --publish never
+codesign --verify --deep --strict --verbose=2 'release/mac/Oria.app'
+npm run verify:package-runtime
+npm run verify:packaged-oria-core-runtime -- --target darwin-x64
+```
+
+Some native Python dependencies need a Rust toolchain. If a build
+references a missing archiver, set `AR="$(xcrun --find ar)"` and
 `RANLIB="$(xcrun --find ranlib)"` in the build environment.
-
-To retest an Intel package, build with `electron-builder --mac --x64`, run
-`verify:packaged-oria-core-runtime` with `--target darwin-x64` against
-`release/mac/Oria.app`, and check first launch in a fresh profile.
 
 ## Size and contents
 

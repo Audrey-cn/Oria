@@ -51,6 +51,7 @@ export function createModelSettingsApi(ipcRenderer: IpcRenderer) {
     getDefaultProjectDir: () =>
       ipcRenderer.invoke(ch('settings:defaultProjectDir:get')) as Promise<{
         dir: string | null;
+        unavailableDir?: string;
         defaultLabel: string;
         resolvedCwd: string;
       }>,

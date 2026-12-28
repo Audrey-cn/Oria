@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { classifyDiscoveredModel } from '../../../shared/lib/modelDiscoveryFilter';
 import {
@@ -11,13 +11,39 @@ import {
   Toggle,
 } from '../../../shared/ui';
 import type { AppSettings } from '../../../types';
+import { acquireMicrophone } from '../../../shared/lib/acquireMicrophone';
+import {
+  describeEmptyRecording,
+  describeTranscriptionFailure,
+} from '../../../shared/lib/voiceFeedback';
 import { bytesToBase64 } from '../../../shared/utils/bytesToBase64';
+
+interface MicCapture {
+  acquisition: AbortController;
+  stream?: MediaStream;
+  context?: AudioContext;
+  frame?: number;
+  recorder?: MediaRecorder;
+  stopping?: boolean;
+  sample?: Blob;
+  url?: string;
+}
+
+function releaseMicInput(attempt: MicCapture) {
+  attempt.acquisition.abort();
+  if (attempt.frame !== undefined) cancelAnimationFrame(attempt.frame);
+  attempt.frame = undefined;
+  attempt.stream?.getTracks().forEach((track) => track.stop());
+  attempt.stream = undefined;
+  if (attempt.context) void Promise.resolve(attempt.context.close()).catch(() => undefined);
+  attempt.context = undefined;
+}
 
 // 镜像自 Codex v26.818.41509 voice 页听写组（settings.general.dictation* R1 标签）。
 // 真实绑定：听写开关/麦克风 → AppSettings 持久化；转写端点（含 Bearer 密钥）→
 // OpenAI 兼容 /v1/audio/transcriptions 上行（Groq / OpenAI / 本地兼容服务），2026-09-10
 // 起已接入 composer 听写主流程（endpointDictation 工厂）；测试连接 GET /v1/models。
-// 无端点时听写走平台原生识别（voiceInput.start IPC，仅 Windows 真实现）。
+// 无端点时听写走平台原生识别（voiceInput.start IPC，Windows 和 macOS）。
 
 export function VoiceSettingsSection({
   settings,
@@ -43,128 +69,232 @@ export function VoiceSettingsSection({
     setEditingCustom(false);
   }, [settings.voiceTranscriptionEndpoint, settings.voiceTranscriptionApiKey]);
 
+  const zh = settings.language === 'zh';
+  const deviceId = settings.voiceDictationDeviceId;
+  const enumeration = useRef<symbol | null>(null);
   const enumerate = useCallback(() => {
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+    const attempt = Symbol();
+    enumeration.current = attempt;
+    if (!navigator.mediaDevices?.enumerateDevices) {
       setDevices([]);
       return;
     }
     void navigator.mediaDevices
       .enumerateDevices()
-      .then((list) => setDevices(list.filter((device) => device.kind === 'audioinput')))
-      .catch(() => setDevices([]));
+      .then((list) => {
+        if (attempt === enumeration.current)
+          setDevices(list.filter((device) => device.kind === 'audioinput'));
+      })
+      .catch(() => {
+        if (attempt === enumeration.current) setDevices([]);
+      });
   }, []);
 
   useEffect(() => {
     enumerate();
+    const media = navigator.mediaDevices;
+    media?.addEventListener?.('devicechange', enumerate);
+    return () => {
+      enumeration.current = null;
+      media?.removeEventListener?.('devicechange', enumerate);
+    };
   }, [enumerate]);
 
-  // ── 麦克风测试 ──
-  const [testState, setTestState] = useState<'idle' | 'recording' | 'recorded' | 'transcribing'>(
-    'idle'
-  );
+  // Every attempt owns its stream and sample. A grant can arrive long after
+  // cancellation, a device change or leaving this page.
+  const capture = useRef<MicCapture | null>(null);
+  const [testState, setTestState] = useState<
+    'idle' | 'starting' | 'recording' | 'stopping' | 'recorded' | 'transcribing'
+  >('idle');
   const [testLevel, setTestLevel] = useState(0);
   const [testError, setTestError] = useState('');
   const [testUrl, setTestUrl] = useState('');
   const [transcript, setTranscript] = useState('');
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef(0);
+  const transcribeAttempt = useRef(0);
 
-  const stopTest = useCallback(() => {
-    recorderRef.current?.stop();
-    cancelAnimationFrame(rafRef.current);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    setTestLevel(0);
+  const disposeTest = useCallback(() => {
+    const current = capture.current;
+    capture.current = null;
+    if (!current) return;
+    if (current.recorder) {
+      const recorder = current.recorder;
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      recorder.onerror = null;
+      if (!current.stopping && recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          /* The stream still needs releasing. */
+        }
+      }
+    }
+    releaseMicInput(current);
+    if (current.url) URL.revokeObjectURL(current.url);
   }, []);
 
-  const startTest = useCallback(async () => {
+  const resetTest = useCallback(() => {
+    disposeTest();
+    setTestLevel(0);
+    setTestUrl('');
     setTestError('');
     setTranscript('');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: settings.voiceDictationDeviceId
-          ? { deviceId: { exact: settings.voiceDictationDeviceId } }
-          : true,
-      });
-      streamRef.current = stream;
-      const context = new AudioContext();
-      const source = context.createMediaStreamSource(stream);
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const buffer = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        analyser.getByteFrequencyData(buffer);
-        const avg = buffer.reduce((sum, value) => sum + value, 0) / buffer.length;
-        setTestLevel(Math.min(100, Math.round((avg / 128) * 100)));
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      tick();
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        const url = URL.createObjectURL(new Blob(chunksRef.current, { type: recorder.mimeType }));
-        setTestUrl(url);
-        void context.close();
-        setTestState('recorded');
-      };
-      recorder.start();
-      recorderRef.current = recorder;
-      setTestState('recording');
-    } catch (error) {
-      setTestError(
-        error instanceof DOMException && error.name === 'NotAllowedError'
-          ? (t.voiceMicTestDenied ?? 'Microphone access was denied.')
-          : error instanceof Error
-            ? error.message
-            : String(error)
-      );
-    }
-  }, [settings.voiceDictationDeviceId, t]);
+    setTestState('idle');
+  }, [disposeTest]);
 
-  const transcribeTest = useCallback(async () => {
-    if (chunksRef.current.length === 0) return;
-    setTestState('transcribing');
+  useLayoutEffect(() => {
+    resetTest();
+    return disposeTest;
+  }, [deviceId, resetTest, disposeTest]);
+
+  useLayoutEffect(() => {
+    transcribeAttempt.current++;
     setTranscript('');
-    try {
-      const blob = new Blob(chunksRef.current, {
-        type: recorderRef.current?.mimeType ?? 'audio/webm',
-      });
-      const buffer = await blob.arrayBuffer();
-      const audioBase64 = bytesToBase64(new Uint8Array(buffer));
-      const api = typeof window === 'undefined' ? undefined : window.electronAPI?.voiceInput;
-      if (typeof api?.transcribe !== 'function') {
-        setTestError('Voice transcription bridge not available.');
-        setTestState('recorded');
-        return;
-      }
-      const result = await api.transcribe({
-        audioBase64,
-        endpoint: settings.voiceTranscriptionEndpoint,
-        model: settings.voiceTranscriptionModel,
-        apiKey: settings.voiceTranscriptionApiKey || undefined,
-      });
-      if (result.ok && result.transcript) {
-        setTranscript(result.transcript);
-        setTestState('recorded');
-      } else {
-        setTestError(result.error ?? 'Transcription failed.');
-        setTestState('recorded');
-      }
-    } catch (error) {
-      setTestError(error instanceof Error ? error.message : String(error));
-      setTestState('recorded');
-    }
+    setTestState((state) => (state === 'transcribing' ? 'recorded' : state));
   }, [
     settings.voiceTranscriptionEndpoint,
     settings.voiceTranscriptionModel,
     settings.voiceTranscriptionApiKey,
   ]);
+
+  const failTest = (error: unknown) => {
+    resetTest();
+    setTestError(
+      error instanceof DOMException && error.name === 'NotAllowedError'
+        ? (t.voiceMicTestDenied ?? 'Microphone access was denied.')
+        : error instanceof Error
+          ? error.message
+          : String(error)
+    );
+  };
+
+  const stopTest = () => {
+    const current = capture.current;
+    if (!current?.recorder || current.stopping) return;
+    current.stopping = true;
+    setTestState('stopping');
+    try {
+      current.recorder.stop();
+      releaseMicInput(current);
+      setTestLevel(0);
+    } catch (error) {
+      failTest(error);
+    }
+  };
+
+  const startTest = async () => {
+    if (capture.current && !capture.current.sample) return;
+    resetTest();
+    const attempt: MicCapture = { acquisition: new AbortController() };
+    capture.current = attempt;
+    setTestState('starting');
+    try {
+      attempt.stream = await acquireMicrophone(
+        navigator.mediaDevices.getUserMedia({
+          audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+        }),
+        attempt.acquisition.signal
+      );
+      if (capture.current !== attempt) {
+        releaseMicInput(attempt);
+        return;
+      }
+      enumerate();
+      const context = new AudioContext();
+      attempt.context = context;
+      const source = context.createMediaStreamSource(attempt.stream);
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const buffer = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        if (capture.current !== attempt || !attempt.context) return;
+        analyser.getByteFrequencyData(buffer);
+        const avg = buffer.reduce((sum, value) => sum + value, 0) / buffer.length;
+        setTestLevel(Math.min(100, Math.round((avg / 128) * 100)));
+        attempt.frame = requestAnimationFrame(tick);
+      };
+      tick();
+      const recorder = new MediaRecorder(attempt.stream);
+      attempt.recorder = recorder;
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (event) => {
+        if (capture.current === attempt && event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        if (capture.current === attempt)
+          failTest(
+            zh
+              ? '录音失败，请检查麦克风后重试。'
+              : 'Recording failed. Check the microphone and try again.'
+          );
+      };
+      recorder.onstop = () => {
+        if (capture.current !== attempt || attempt.sample) return;
+        releaseMicInput(attempt);
+        attempt.recorder = undefined;
+        setTestLevel(0);
+        try {
+          if (chunks.length === 0) {
+            failTest(describeEmptyRecording(zh));
+            return;
+          }
+          attempt.sample = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          attempt.url = URL.createObjectURL(attempt.sample);
+          setTestUrl(attempt.url);
+          setTestState('recorded');
+        } catch (error) {
+          failTest(error);
+        }
+      };
+      recorder.start();
+      setTestState('recording');
+    } catch (error) {
+      if (capture.current === attempt) {
+        failTest(
+          zh && error instanceof DOMException && error.name === 'TimeoutError'
+            ? '麦克风启动超时，请检查输入设备和麦克风权限后重试。'
+            : error
+        );
+      }
+    }
+  };
+
+  const transcribeTest = async () => {
+    const current = capture.current;
+    if (!current?.sample?.size) return;
+    const attempt = ++transcribeAttempt.current;
+    const active = () => capture.current === current && attempt === transcribeAttempt.current;
+    setTestState('transcribing');
+    setTranscript('');
+    setTestError('');
+    try {
+      const buffer = await current.sample.arrayBuffer();
+      if (!active()) return;
+      const api = window.electronAPI?.voiceInput;
+      if (!api?.transcribe) throw new Error('Voice transcription bridge not available.');
+      const result = await api.transcribe({
+        audioBase64: bytesToBase64(new Uint8Array(buffer)),
+        endpoint: settings.voiceTranscriptionEndpoint,
+        model: settings.voiceTranscriptionModel,
+        apiKey: settings.voiceTranscriptionApiKey || undefined,
+      });
+      if (!active()) return;
+      if (result.ok && result.transcript) setTranscript(result.transcript);
+      else
+        setTestError(
+          describeTranscriptionFailure(
+            result.error,
+            zh,
+            result.error ?? (zh ? '转写失败，请重试。' : 'Transcription failed.')
+          )
+        );
+    } catch (error) {
+      if (active()) setTestError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (active()) setTestState('recorded');
+    }
+  };
 
   const testEndpoint = useCallback(async () => {
     const attempt = ++endpointAttempt.current;
@@ -200,24 +330,23 @@ export function VoiceSettingsSection({
     }
   }, [settings.voiceTranscriptionEndpoint, settings.voiceTranscriptionApiKey]);
 
-  useEffect(
-    () => () => {
-      stopTest();
-      if (testUrl) URL.revokeObjectURL(testUrl);
-    },
-    [stopTest, testUrl]
-  );
-
-  // 设备值唯一化：deviceId 可能为空（mock/未授权枚举），空值会让选项 key 冲突；
-  // 缺 id 时用序号合成稳定 value，保证 Select 选项可区分。
+  // Before access is granted, browsers may return anonymous microphones.
+  // Only a real device ID may be pinned and sent as an exact constraint.
   const options = [
     { value: '', label: t.voiceMicrophoneSystemDefault ?? 'System default' },
-    ...(devices ?? []).map((device, index) => ({
-      value: device.deviceId || `mic-${index}`,
-      label: device.label || `${t.voiceMicrophone ?? 'Microphone'} ${index + 1}`,
-    })),
+    ...(devices ?? [])
+      .filter((device) => device.deviceId)
+      .map((device, index) => ({
+        value: device.deviceId,
+        label: device.label || `${t.voiceMicrophone ?? 'Microphone'} ${index + 1}`,
+      })),
   ];
-  const zh = settings.language === 'zh';
+  const missingDevice = !!deviceId && !options.some((option) => option.value === deviceId);
+  if (missingDevice)
+    options.push({
+      value: deviceId,
+      label: zh ? '已保存的麦克风暂不可用' : 'Saved microphone unavailable',
+    });
   const model = settings.voiceTranscriptionModel || '';
   const saved = model !== '' && !models.includes(model);
   const customLabel = zh ? '自定义模型 ID' : 'Custom model ID';
@@ -253,17 +382,26 @@ export function VoiceSettingsSection({
                 description={t.voiceMicrophoneDesc}
                 rowId="voice.microphone"
               >
-                {devices && devices.length === 0 ? (
-                  <span className="text-sm text-text-400">
-                    {t.voiceMicrophoneNone ?? 'No microphone found'}
-                  </span>
-                ) : (
+                <div className="flex flex-col items-end gap-1">
                   <Select
                     options={options}
-                    value={settings.voiceDictationDeviceId}
-                    onChange={(value) => onUpdate({ voiceDictationDeviceId: value })}
+                    placeholder=""
+                    value={deviceId}
+                    onChange={(value) => {
+                      resetTest();
+                      onUpdate({ voiceDictationDeviceId: value });
+                    }}
                   />
-                )}
+                  {missingDevice && devices !== null ? (
+                    <Button size="sm" variant="secondary" onClick={enumerate}>
+                      {zh ? '重新检测麦克风' : 'Refresh microphones'}
+                    </Button>
+                  ) : devices?.length === 0 ? (
+                    <span className="text-sm text-text-400">
+                      {t.voiceMicrophoneNone ?? 'No microphone found'}
+                    </span>
+                  ) : null}
+                </div>
               </SettingsField>
             </SettingsRowStack>
           </SettingsCard>
@@ -390,7 +528,20 @@ export function VoiceSettingsSection({
                 rowId="voice.mic-test"
               >
                 <div className="flex w-full items-center justify-end gap-3">
-                  {testState === 'recording' ? (
+                  {testState === 'starting' ? (
+                    <>
+                      <span className="text-xs text-text-400">
+                        {zh ? '等待麦克风…' : 'Waiting for microphone…'}
+                      </span>
+                      <Button variant="secondary" size="sm" onClick={resetTest}>
+                        {zh ? '取消' : 'Cancel'}
+                      </Button>
+                    </>
+                  ) : testState === 'stopping' ? (
+                    <span className="text-xs text-text-400">
+                      {zh ? '正在停止录音…' : 'Stopping recording…'}
+                    </span>
+                  ) : testState === 'recording' ? (
                     <>
                       <div className="h-1.5 w-28 overflow-hidden rounded-[3px] bg-control">
                         <div
@@ -416,6 +567,7 @@ export function VoiceSettingsSection({
                         variant="secondary"
                         size="sm"
                         data-voice-test-start
+                        disabled={missingDevice}
                         onClick={startTest}
                       >
                         {t.voiceMicTestStart ?? 'Start recording'}
@@ -438,7 +590,9 @@ export function VoiceSettingsSection({
                 </div>
               </SettingsField>
               {testError ? (
-                <div className="px-4 pb-3 text-sm leading-[18px] text-danger">{testError}</div>
+                <div role="alert" className="px-4 pb-3 text-sm leading-[18px] text-danger">
+                  {testError}
+                </div>
               ) : null}
               {transcript ? (
                 <div

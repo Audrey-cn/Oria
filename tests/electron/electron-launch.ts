@@ -102,20 +102,33 @@ export async function launchElectronApp(
   rendererErrors: string[];
 }> {
   const appPath = join(__dirname, '..', '..');
-  const createdUserDataDir = !options.userDataDir;
-  const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'new-cc-electron-')));
-  const app = await electron.launch({
-    ...(options.executablePath ? { executablePath: options.executablePath } : {}),
-    args: buildElectronLaunchArgs({ appPath, userDataDir, executablePath: options.executablePath }),
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      NEW_CC_E2E: '1',
-      NEW_CC_RUNTIME_AUTHORITY: options.executablePath ? 'oriaCore' : 'legacy-dev',
-      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
-      ...options.env,
-    },
-  });
+  const suppliedProfile = options.userDataDir;
+  const userDataDir = suppliedProfile ?? (await mkdtemp(join(tmpdir(), 'new-cc-electron-')));
+  const removeTemporaryProfile = async () => {
+    if (suppliedProfile == null) await rm(userDataDir, { recursive: true, force: true });
+  };
+  let app: ElectronApplication;
+  try {
+    app = await electron.launch({
+      ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+      args: buildElectronLaunchArgs({
+        appPath,
+        userDataDir,
+        executablePath: options.executablePath,
+      }),
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        NEW_CC_E2E: '1',
+        NEW_CC_RUNTIME_AUTHORITY: options.executablePath ? 'oriaCore' : 'legacy-dev',
+        ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+        ...options.env,
+      },
+    });
+  } catch (error) {
+    await removeTemporaryProfile();
+    throw error;
+  }
 
   const cleanup = async () => {
     try {
@@ -123,9 +136,7 @@ export async function launchElectronApp(
     } catch {
       // ignore
     }
-    if (createdUserDataDir) {
-      await rm(userDataDir, { recursive: true, force: true });
-    }
+    await removeTemporaryProfile();
   };
 
   const page = await getRendererWindow(app).catch(async (error) => {

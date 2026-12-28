@@ -17,6 +17,7 @@ import {
   type ResolveApprovalOptions,
 } from '../bot-task-ledger';
 import { getVaultConfig } from '../memory/vault';
+import { PromptAttachmentUnavailableError } from '../oria-engine/prompt-attachment-error';
 import { hashRsiRoutineId, recordRsiRoutineTaskSettlement } from '../rsi/routine-evolve';
 import { readAcceptedRoutineTuning } from '../rsi/vault-review';
 import {
@@ -49,6 +50,8 @@ interface Attempt {
   output: string;
   stderr: string;
   rpeSession?: BotTaskRpeSession;
+  includedSteers?: Set<string>;
+  steering?: Set<Promise<BotTaskRecord | undefined>>;
   handle?: Promise<BotTaskExecutionHandle>;
   stop?: Promise<void>;
   approvals: Map<string, (decision: BotTaskApprovalDecision) => void>;
@@ -191,6 +194,7 @@ export class BotTaskRunnerService {
       const retryMetadata: Record<string, unknown> = { ...task.metadata };
       delete retryMetadata.submissionId;
       delete retryMetadata.submissionFingerprint;
+      delete retryMetadata.admissionId;
       const existingRetry = (await this.ledger.listTasks({ botId: task.botId })).find(
         (candidate) => candidate.metadata?.retryOfTaskId === taskId
       );
@@ -358,18 +362,30 @@ export class BotTaskRunnerService {
       const task = await this.ledger.recordSteer(taskId, cleanText);
       return { task, attempt: this.active.get(taskId) };
     });
-    let deliveredLive = false;
     const handle = persisted.attempt?.accepting
       ? await persisted.attempt.handle?.catch(() => undefined)
       : undefined;
-    if (persisted.attempt?.accepting && handle?.steer) {
+    const note = persisted.task.pendingSteers?.at(-1);
+    if (
+      persisted.attempt?.accepting &&
+      handle?.steer &&
+      note &&
+      !persisted.attempt.includedSteers?.has(note.id)
+    ) {
+      const steering = (persisted.attempt.steering ??= new Set());
+      const delivery = Promise.resolve()
+        .then(() => handle.steer!(cleanText))
+        .catch(() => false)
+        .then((accepted) => (accepted ? this.ledger.consumeSteer(taskId, note.id) : undefined));
+      steering.add(delivery);
       try {
-        deliveredLive = await handle.steer(cleanText);
-      } catch {
-        deliveredLive = false;
+        const task = await delivery;
+        if (task) return { task, deliveredLive: true };
+      } finally {
+        steering.delete(delivery);
       }
     }
-    return { task: persisted.task, deliveredLive };
+    return { task: persisted.task, deliveredLive: false };
   }
 
   async cancelTask(taskId: string, reason = 'user_cancelled'): Promise<BotTaskRecord> {
@@ -432,7 +448,9 @@ export class BotTaskRunnerService {
             if (task.status === 'running') {
               await this.ledger.transitionTask(
                 task.id,
-                task.tier === 'overnight' ? 'retrying' : 'paused',
+                task.tier === 'overnight' || this.ledger.admissionNeedsVerification(task)
+                  ? 'retrying'
+                  : 'paused',
                 {
                   reason: 'interrupted_by_restart',
                   resumeReason: 'interrupted_by_restart',
@@ -599,6 +617,40 @@ export class BotTaskRunnerService {
         write(async () => {
           await this.ledger.bindSession(attempt.taskId, sessionId, admissionId);
         }),
+      prepareCli: (text) =>
+        this.enqueue(async () => {
+          if (!attempt.accepting || this.stopping)
+            throw new Error('Task stopped before CLI startup.');
+          const input = await this.ledger.prepareCli(attempt.taskId, text);
+          if (!attempt.accepting || this.stopping)
+            throw new Error('Task stopped during CLI startup.');
+          return input;
+        }),
+      cliNotStarted: (id) =>
+        this.enqueue(async () => {
+          if (!attempt.accepting || this.stopping) throw new Error('CLI attempt stopped.');
+          await this.ledger.cliNotStarted(attempt.taskId, id);
+          if (!attempt.accepting || this.stopping) throw new Error('CLI fallback stopped.');
+        }),
+      preparePrompt: (sessionId, text, attachmentIds) =>
+        this.enqueue(async () => {
+          if (!attempt.accepting || this.stopping)
+            throw new Error('Task stopped before submission.');
+          const input = await this.ledger.prepareNativePrompt(
+            attempt.taskId,
+            sessionId,
+            text,
+            attachmentIds
+          );
+          if (!attempt.accepting || this.stopping)
+            throw new Error('Task stopped during submission.');
+          attempt.includedSteers = new Set(input.steerIds);
+          return input;
+        }),
+      acceptPrompt: (submissionId, admissionId) =>
+        write(async () => {
+          await this.ledger.acceptNativePrompt(attempt.taskId, submissionId, admissionId);
+        }),
       approvalResolved: (approvalId, decision, note) =>
         write(async () => {
           const task = await this.requireTask(attempt.taskId);
@@ -650,20 +702,58 @@ export class BotTaskRunnerService {
             });
             void recordRsiRoutineTaskSettlement(completed);
           } else {
-            // Prefer the backend's structured error, retaining HTTP/code fields.
+            // CLI adapters can already include the stderr tail in their exit error.
+            const stderr = attempt.stderr.trim();
             const error =
-              result.error instanceof Error && attempt.stderr
-                ? Object.assign(
-                    new Error(`${result.error.message}\n${attempt.stderr}`),
-                    result.error
-                  )
+              result.error instanceof Error &&
+              stderr &&
+              !result.error.message.trimEnd().endsWith(stderr)
+                ? Object.assign(new Error(`${result.error.message}\n${stderr}`), result.error)
                 : result.error;
+            if (task.cliDispatch) {
+              await this.ledger.pauseUnconfirmedCli(task.id, error);
+              this.stopAttempt(attempt);
+              return;
+            }
+            if (task.backend === 'oriaCore' && this.ledger.admissionNeedsVerification(task)) {
+              if (
+                result.error instanceof PromptAttachmentUnavailableError &&
+                task.nativePrompt?.state === 'pending' &&
+                task.nativePrompt.attachmentIds.length
+              ) {
+                await this.ledger.pauseForMissingAttachment(
+                  task.id,
+                  task.nativePrompt.submissionId,
+                  result.error
+                );
+                this.stopAttempt(attempt);
+                return;
+              }
+              // Do not block cancellation or shutdown while a disconnected Core recovers.
+              void this.recoverNativeFailure(attempt, task, error).catch(this.onError);
+              return;
+            }
             const failure = await this.ledger.recordFailure(task.id, error);
             void recordRsiRoutineTaskSettlement(failure.task);
           }
           this.stopAttempt(attempt);
         }),
     };
+  }
+
+  private async recoverNativeFailure(attempt: Attempt, task: BotTaskRecord, error: unknown) {
+    const receipt = await Promise.resolve()
+      .then(() => this.options.probeAdmission?.(task))
+      .catch(() => null);
+    await this.enqueue(async () => {
+      if (this.stopping || this.active.get(task.id) !== attempt || attempt.stop) return;
+      try {
+        const recovered = await this.ledger.recoverNativeFailure(task.id, receipt ?? null, error);
+        void recordRsiRoutineTaskSettlement(recovered);
+      } finally {
+        this.stopAttempt(attempt);
+      }
+    });
   }
 
   private scheduleOracle(task: BotTaskRecord) {
@@ -798,6 +888,9 @@ export class BotTaskRunnerService {
         const handle = await attempt.handle?.catch(() => undefined);
         if (pause && handle?.pause) await handle.pause();
         else await handle?.cancel();
+        // A resumed attempt must see any late live acknowledgement before freezing its prompt.
+        // The Core adapter bounds steering even when the engine never replies.
+        if (attempt.steering?.size) await Promise.all(attempt.steering);
         stopped = true;
       } catch (error) {
         this.onError(error);

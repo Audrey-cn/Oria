@@ -1,13 +1,16 @@
 import type { MenuItemConstructorOptions, NativeImage } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import type { MacOSPermissionStatus, OriaPrivacyPane } from './macos-permissions';
-import { createOriaTray, type OriaTrayDeps } from './tray';
+import { createOriaDockMenu, createOriaTray, type OriaTrayDeps } from './tray';
 
 function trayFixture(overrides: Partial<OriaTrayDeps> = {}) {
   let template: MenuItemConstructorOptions[] = [];
   const setContextMenu = vi.fn();
+  const destroy = vi.fn();
+  const setToolTip = vi.fn();
   class TestTray {
-    setToolTip = vi.fn();
+    setToolTip = setToolTip;
+    destroy = destroy;
     setContextMenu = setContextMenu;
     on = vi.fn();
     isDestroyed = () => false;
@@ -32,6 +35,9 @@ function trayFixture(overrides: Partial<OriaTrayDeps> = {}) {
   });
   return {
     tray,
+    destroy,
+    items: () => template,
+    setToolTip,
     privacyItems: () =>
       template.find((item) => item.label === '系统权限与隐私')?.submenu as
         MenuItemConstructorOptions[] | undefined,
@@ -120,3 +126,148 @@ describe('macOS tray', () => {
     expect(getMacOSPermissionStatus).not.toHaveBeenCalled();
   });
 });
+
+describe('native menu language', () => {
+  it('updates the Linux tray in place while keeping the shortcut, actions, preferences and custom status', () => {
+    let language: 'en' | 'zh' = 'en';
+    const onNavigateMode = vi.fn();
+    const onQuickWindow = vi.fn();
+    const onToggleCompanion = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onToggleOpenAtLogin = vi.fn();
+    const { tray, items, setToolTip } = trayFixture({
+      platform: 'linux',
+      getLanguage: () => language,
+      quickShortcut: 'Alt+Space',
+      onQuickWindow,
+      onNavigateMode,
+      onToggleCompanion,
+      getOpenAtLogin: () => true,
+      onToggleOpenAtLogin,
+      onOpenSettings,
+    });
+    const labels = () =>
+      items()
+        .map((item) => item.label)
+        .filter(Boolean);
+    const item = (label: string) => items().find((entry) => entry.label === label);
+    expect(labels()).toEqual([
+      'Oria · Running',
+      'Open Oria',
+      'Open Companion Panel (Alt+Space)',
+      'Show/Hide Desktop Companion',
+      'Switch to Bot Space',
+      'Switch to Workbench',
+      'Open at Login',
+      'Settings…',
+      'Quit Oria',
+    ]);
+    expect(setToolTip).toHaveBeenLastCalledWith('Oria');
+    expect(item('Open at Login')?.checked).toBe(true);
+    click(item('Open Companion Panel (Alt+Space)'));
+    click(item('Show/Hide Desktop Companion'));
+    click(item('Settings…'));
+    click(item('Switch to Bot Space'));
+    expect(onQuickWindow).toHaveBeenCalledTimes(1);
+    expect(onToggleCompanion).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    language = 'zh';
+    tray?.refreshMenu();
+    expect(labels()[0]).toBe('Oria 光屿 · 运行中');
+    expect(labels()).toContain('唤起桌面陪伴面板 (Alt+Space)');
+    expect(setToolTip).toHaveBeenLastCalledWith('Oria 光屿');
+    expect(item('开机自动启动')?.checked).toBe(true);
+    expect(onToggleOpenAtLogin).not.toHaveBeenCalled();
+    click(item('切到工作台'));
+    expect(onNavigateMode.mock.calls).toEqual([['bots'], ['workbench']]);
+
+    tray?.setStatus('Oria · 2');
+    tray?.setTooltip('Oria [2]');
+    language = 'en';
+    tray?.refreshMenu();
+    expect(labels()[0]).toBe('Oria · 2');
+    expect(labels()).toContain('Open Oria');
+    expect(setToolTip).toHaveBeenLastCalledWith('Oria [2]');
+  });
+
+  it('translates unknown login state and all macOS permission statuses', async () => {
+    const statuses: Record<OriaPrivacyPane, MacOSPermissionStatus> = {
+      'screen-capture': 'denied',
+      accessibility: 'granted',
+      microphone: 'not-determined',
+      notifications: 'unknown',
+    };
+    const onOpenPrivacyPane = vi.fn();
+    const { items } = trayFixture({
+      getLanguage: () => 'en',
+      getOpenAtLogin: () => undefined,
+      onToggleOpenAtLogin: vi.fn(),
+      getMacOSPermissionStatus: (pane) => statuses[pane],
+      onOpenPrivacyPane,
+    });
+    expect(items().find((item) => item.type === 'checkbox')?.label).toBe(
+      'Open at Login (Status Unknown)'
+    );
+    const submenu = items().find((item) => item.label === 'Privacy & Permissions')
+      ?.submenu as MenuItemConstructorOptions[];
+    expect(submenu.map((item) => item.label)).toEqual([
+      'Screen Recording (Denied)',
+      'Accessibility (Granted)',
+      'Microphone and Speech Recognition (Not Requested)',
+      'Notifications (Unknown)',
+    ]);
+    await click(submenu[2]);
+    expect(onOpenPrivacyPane).toHaveBeenCalledWith('microphone');
+  });
+
+  it('rebuilds the macOS Dock actions in the current language', () => {
+    let language: 'zh' | 'en' = 'zh';
+    let items: MenuItemConstructorOptions[] = [];
+    const onNavigateMode = vi.fn();
+    const rebuild = () =>
+      createOriaDockMenu({
+        Menu: {
+          buildFromTemplate: (template) => {
+            items = template;
+            return {} as Electron.Menu;
+          },
+        },
+        getLanguage: () => language,
+        onOpen: vi.fn(),
+        onQuickWindow: vi.fn(),
+        quickShortcut: '⌥ Space',
+        onNavigateMode,
+      });
+    rebuild();
+    expect(items[0]?.label).toBe('打开 Oria 主窗口');
+    language = 'en';
+    rebuild();
+    expect(items.map((item) => item.label).filter(Boolean)).toEqual([
+      'Open Oria Main Window',
+      'Open Companion Panel (⌥ Space)',
+      'Switch to Bot Space',
+      'Switch to Workbench',
+    ]);
+    click(items.find((item) => item.label === 'Switch to Bot Space'));
+    expect(onNavigateMode).toHaveBeenCalledWith('bots');
+  });
+});
+
+it.each(['linux', 'darwin', 'win32'] as const)(
+  'detaches the tray once and only defers native destruction on Linux (%s)',
+  async (platform) => {
+    const { tray, destroy, setContextMenu, setToolTip } = trayFixture({ platform });
+    expect(tray).not.toBeNull();
+    tray!.destroy();
+    tray!.destroy();
+    tray!.refreshMenu();
+    tray!.setStatus('late update');
+    tray!.setTooltip('late tooltip');
+    expect(setContextMenu).toHaveBeenCalledOnce();
+    expect(setToolTip).toHaveBeenCalledOnce();
+    expect(destroy).toHaveBeenCalledTimes(platform === 'linux' ? 0 : 1);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(destroy).toHaveBeenCalledOnce();
+  }
+);

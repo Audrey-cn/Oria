@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useBotTasks } from '../../src/modules/bot-shell/hooks/useBotTasks';
@@ -261,6 +261,8 @@ describe('useBotQueueAndSubmit dispatch choice lifecycle', () => {
   }
 
   afterEach(() => {
+    // Unsubscribe mounted hooks before resetting the shared queue.
+    cleanup();
     writeBotQueues({});
     queueReady.clear();
     queueRunning.clear();
@@ -349,6 +351,7 @@ describe('useBotQueueAndSubmit dispatch choice lifecycle', () => {
       ['第一条', 'chat'],
       ['第二条', 'chat'],
     ]);
+    expect(result.current.queuedItems).toEqual(botComposerQueues.get(queueKey));
   });
 
   it('preserves attachments on a queued hosted message without downgrading mode', async () => {
@@ -373,6 +376,7 @@ describe('useBotQueueAndSubmit dispatch choice lifecycle', () => {
     });
     expect(botComposerQueues.get(queueKey)?.[0]?.mode).toBe('overnight');
     expect(botComposerQueues.get(queueKey)?.[0]?.attachments).toHaveLength(1);
+    expect(result.current.queuedItems).toEqual(botComposerQueues.get(queueKey));
     expect(notifyComposer).not.toHaveBeenCalled();
     expect(result.current.mode).toBe('chat');
   });

@@ -7,6 +7,10 @@ on:
         description: 'Rehearse installed upgrades and rollback from Beta.14 (no publication)'
         type: boolean
         default: false
+      beta15_baseline:
+        description: 'Rehearse Beta.15 with offline restore on every platform (no upload or publication, incompatible with legacy and direct downgrade)'
+        type: boolean
+        default: false
       verify_rosetta:
         description: 'Also exercise Intel binaries under translation on Apple silicon during the desktop rehearsal'
         type: boolean
@@ -27,6 +31,12 @@ permissions:
   contents: read
 
 env:
+  ORIA_INVALID_REHEARSAL: >-
+    ${{ (inputs.beta15_baseline && (inputs.legacy_baseline || inputs.direct_windows_downgrade)) ||
+        (inputs.legacy_baseline && inputs.verify_rosetta) ||
+        (!(inputs.verify_upgrade || inputs.beta15_baseline) &&
+          (inputs.legacy_baseline || inputs.direct_windows_downgrade || inputs.verify_rosetta)) }}
+  ORIA_BETA15_BASELINE: ${{ inputs.beta15_baseline }}
   ORIA_LEGACY_BASELINE: ${{ inputs.legacy_baseline }}
 
 jobs:
@@ -37,10 +47,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: ${{ fromJSON(inputs.verify_upgrade && !inputs.legacy_baseline && '["macos-latest","macos-26-intel"]' || '["macos-latest"]') }}
+        host: ${{ fromJSON((inputs.verify_upgrade || inputs.beta15_baseline) && !inputs.legacy_baseline && '["macos-latest","macos-26-intel"]' || '["macos-latest"]') }}
     runs-on: ${{ matrix.host }}
     timeout-minutes: 60
     steps:
+      - name: Validate rehearsal options before building
+        if: env.ORIA_INVALID_REHEARSAL == 'true'
+        run: |
+          echo "Select an upgrade rehearsal first. Beta.15 requires offline restore and excludes legacy mode. Rosetta excludes legacy mode."
+          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -87,16 +102,16 @@ jobs:
         run: node tools/verify-package-runtime.mjs --executable release/mac/Oria.app/Contents/MacOS/Oria --resources release/mac/Oria.app/Contents/Resources
       - run: node tools/verify-release-assets.mjs mac
       - name: Check managed connectors on macOS
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        if: github.event_name == 'workflow_dispatch' && (inputs.verify_upgrade || inputs.beta15_baseline)
         run: npx --no-install playwright test tests/electron/connector-broker-lifecycle.spec.ts --config playwright.electron.config.ts --reporter=list
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        if: github.event_name == 'workflow_dispatch' && (inputs.verify_upgrade || inputs.beta15_baseline)
         run: node tools/rehearse-desktop-upgrade.mjs
       - name: Rehearse the Intel desktop under Rosetta on Apple silicon
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade && inputs.verify_rosetta && !inputs.legacy_baseline && runner.arch == 'ARM64'
+        if: github.event_name == 'workflow_dispatch' && (inputs.verify_upgrade || inputs.beta15_baseline) && inputs.verify_rosetta && !inputs.legacy_baseline && runner.arch == 'ARM64'
         run: node tools/rehearse-desktop-upgrade.mjs --intel
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
+        if: ${{ !inputs.verify_upgrade && !inputs.beta15_baseline && !inputs.legacy_baseline && !inputs.direct_windows_downgrade && !inputs.verify_rosetta }}
         with:
           name: oria-macos
           path: release-upload/
@@ -107,6 +122,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
+      - name: Validate rehearsal options before building
+        if: env.ORIA_INVALID_REHEARSAL == 'true'
+        run: |
+          echo "Select an upgrade rehearsal first. Beta.15 requires offline restore and excludes legacy mode. Rosetta excludes legacy mode."
+          exit 1
       - name: Preserve exact Oria Core line endings on Windows checkout
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
@@ -132,20 +152,31 @@ jobs:
       - run: npm run verify:package-runtime
       - run: node tools/verify-release-assets.mjs windows
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        if: github.event_name == 'workflow_dispatch' && (inputs.verify_upgrade || inputs.beta15_baseline)
         run: node tools/rehearse-desktop-upgrade.mjs ${{ inputs.direct_windows_downgrade && '--direct-downgrade' || '' }}
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
+        if: ${{ !inputs.verify_upgrade && !inputs.beta15_baseline && !inputs.legacy_baseline && !inputs.direct_windows_downgrade && !inputs.verify_rosetta }}
         with:
           name: oria-windows-x64
           path: release-upload/
           if-no-files-found: error
 
   release-linux:
-    name: Linux (x64 .AppImage)
-    runs-on: ubuntu-latest
+    name: Linux (x64 .AppImage, ${{ matrix.host }})
+    # Rebuild and exercise native modules on the release baseline. Beta.15's
+    # node-pty requires GLIBC_2.42, so run the legacy desktop on a second host.
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON((inputs.verify_upgrade || inputs.beta15_baseline) && '["ubuntu-24.04","ubuntu-26.04"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.host }}
     timeout-minutes: 45
     steps:
+      - name: Validate rehearsal options before building
+        if: env.ORIA_INVALID_REHEARSAL == 'true'
+        run: |
+          echo "Select an upgrade rehearsal first. Beta.15 requires offline restore and excludes legacy mode. Rosetta excludes legacy mode."
+          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -166,25 +197,27 @@ jobs:
           ORIA_GITHUB_DESKTOP_CLIENT_ID: ${{ vars.ORIA_GITHUB_DESKTOP_CLIENT_ID }}
         run: npm run build:release
       - run: npx electron-builder --linux AppImage --x64 --publish never
-      - name: Check the sandboxed desktop launcher inside the AppImage
+      - name: Check the launcher and runtime from the final AppImage
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
           images=("$PWD"/release/*.AppImage)
           test "${#images[@]}" = 1
-          cd "$(mktemp -d)"
-          "${images[0]}" --appimage-extract '*.desktop'
-          entries=(squashfs-root/*.desktop)
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          (cd "$stage" && "${images[0]}" --appimage-extract >/dev/null)
+          app="$stage/squashfs-root"
+          entries=("$app"/*.desktop)
           test "${#entries[@]}" = 1
           test "$(grep '^Exec=' "${entries[0]}")" = 'Exec=AppRun %U'
-      - run: npm run verify:package-runtime
+          npm run verify:package-runtime -- --executable "$app/oria" --resources "$app/resources"
       - run: node tools/verify-release-assets.mjs linux
       - name: Exercise the installed desktop through upgrade, rollback and re-upgrade
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_upgrade
+        if: github.event_name == 'workflow_dispatch' && (inputs.verify_upgrade || inputs.beta15_baseline) && matrix.host == 'ubuntu-26.04'
         run: xvfb-run -a node tools/rehearse-desktop-upgrade.mjs
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'workflow_dispatch' || !inputs.verify_upgrade
+        if: ${{ matrix.host == 'ubuntu-24.04' && !inputs.verify_upgrade && !inputs.beta15_baseline && !inputs.legacy_baseline && !inputs.direct_windows_downgrade && !inputs.verify_rosetta }}
         with:
           name: oria-linux-x64
           path: release-upload/
@@ -192,7 +225,7 @@ jobs:
 
   publish-draft-release:
     name: Publish Draft GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !inputs.verify_upgrade && !inputs.beta15_baseline && !inputs.legacy_baseline && !inputs.direct_windows_downgrade && !inputs.verify_rosetta
     needs: [release-mac, release-win, release-linux]
     permissions:
       contents: write

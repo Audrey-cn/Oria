@@ -51,7 +51,10 @@ export default defineConfig({
           ...sharedTestConfig,
           name: 'jsdom-vm',
           include: vmPoolFiles,
-          pool: 'vmThreads',
+          // On Node 22, terminating a thread with pending VM finalizers can
+          // abort the runner during Environment::CleanupHandles. Keep VM
+          // isolation and worker reuse, but stop child processes instead.
+          pool: process.versions.node.startsWith('22.') ? 'vmForks' : 'vmThreads',
         },
       },
       {

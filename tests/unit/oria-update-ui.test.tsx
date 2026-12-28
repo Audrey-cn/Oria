@@ -170,6 +170,38 @@ describe('Oria update reminders', () => {
     expect(api.quitAndInstall).not.toHaveBeenCalled();
   });
 
+  it.each(['windows', 'macos', 'linux', 'unknown'])(
+    'offers a backup guide and a separate install decision on %s',
+    async (os) => {
+      const { api } = updater();
+      vi.stubGlobal('electronAPI', {
+        autoUpdater: api,
+        getAppVersion: async () => '1.0.0-beta.15',
+        platformDetect: { getInfo: async () => (os === 'unknown' ? null : { os }) },
+      });
+      api.checkForUpdates.mockResolvedValue({
+        ...available,
+        status: 'ready',
+        version: '1.0.0-beta.16',
+      });
+      render(about());
+      click('Check for updates');
+      fireEvent.click(
+        await screen.findByText(/Backup and rollback guide.*v1.0.0-beta.15 → v1.0.0-beta.16/)
+      );
+      expect(api.quitAndInstall).not.toHaveBeenCalled();
+      click('Restart and install v1.0.0-beta.16');
+      const message = screen.getByRole('alertdialog').textContent;
+      expect(message).toContain('quit Oria and its gateway');
+      expect(message).toContain('entire user data folder and workspace');
+      if (os === 'windows' || os === 'unknown')
+        expect(message).toContain('Windows rollback requires the pre-upgrade offline backup');
+      else expect(message).not.toContain('Windows');
+      click('Later');
+      expect(api.quitAndInstall).not.toHaveBeenCalled();
+    }
+  );
+
   it('keeps recheck and manual download available when the installer refuses to start', async () => {
     const { api } = updater();
     api.checkForUpdates.mockResolvedValue({ ...available, status: 'ready' });

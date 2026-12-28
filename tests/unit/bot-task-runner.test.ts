@@ -63,6 +63,47 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function pendingOracle() {
+  const answer = deferred<undefined>();
+  const entered = Promise.withResolvers<number>();
+  const verify = vi.fn(() => {
+    entered.resolve(performance.now());
+    return answer.promise;
+  });
+
+  async function whilePending<T>(
+    ledger: BotTaskLedgerService,
+    execution: Execution,
+    action: () => Promise<T>
+  ) {
+    const checkpoint = vi.spyOn(ledger, 'recordCheckpoint');
+    const timer = setTimeout(() => entered.reject(new Error('Oracle did not start')), 4_000);
+    try {
+      execution.sink.settled({ ok: true, briefing: { summary: 'Awaiting Oracle' } });
+      const started = await entered.promise;
+      expect(verify).toHaveBeenCalledTimes(1);
+      checkpoint.mockClear(); // Ignore the settlement checkpoint preceding verification.
+      // Keep the 200 ms bound on queue responsiveness. The real disk must
+      // finish persisting the change before the Oracle's 3.5 s fallback.
+      const [result] = await Promise.all([
+        action(),
+        vi.waitFor(
+          () => expect(checkpoint).toHaveBeenCalledWith(execution.task.id, expect.anything()),
+          { interval: 5, timeout: 200 }
+        ),
+      ]);
+      expect(performance.now() - started).toBeLessThan(3_500);
+      return result;
+    } finally {
+      clearTimeout(timer);
+      checkpoint.mockRestore();
+      answer.resolve(undefined);
+    }
+  }
+
+  return { verify, whilePending };
+}
+
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe('bot task runner', () => {
@@ -630,8 +671,7 @@ describe('bot task runner', () => {
   it('allows cancellation while the Oracle is pending and fences its late delivery', async () => {
     const ledger = createLedger();
     const backend = controlledExecutor();
-    const verification = deferred<undefined>();
-    const verify = vi.fn(() => verification.promise);
+    const { verify, whilePending } = pendingOracle();
     const onError = vi.fn();
     const runner = createRunner(
       ledger,
@@ -643,11 +683,8 @@ describe('bot task runner', () => {
     );
     const task = await runner.submitAndRun(input({ tier: 'overnight' }));
     const execution = await waitExecutions(backend, 1);
-    execution.sink.settled({ ok: true, briefing: { summary: 'Awaiting Oracle' } });
-    await vi.waitFor(() => expect(verify).toHaveBeenCalledTimes(1), { interval: 5 });
-    const cancelled = await Promise.race([runner.cancelTask(task.id), delay(200).then(() => null)]);
-    expect(cancelled?.status).toBe('cancelled');
-    verification.resolve(undefined);
+    const cancelled = await whilePending(ledger, execution, () => runner.cancelTask(task.id));
+    expect(cancelled.status).toBe('cancelled');
     const next = await runner.submitAndRun(input());
     const nextExecution = await waitExecutions(backend, 2);
     nextExecution.sink.settled({ ok: true, briefing: { summary: 'Queue still works' } });
@@ -659,8 +696,7 @@ describe('bot task runner', () => {
   it('shuts down while the Oracle is pending and ignores its eventual result', async () => {
     const ledger = createLedger();
     const backend = controlledExecutor();
-    const verification = deferred<undefined>();
-    const verify = vi.fn(() => verification.promise);
+    const { verify, whilePending } = pendingOracle();
     const runner = createRunner(
       ledger,
       { oriaCore: backend.executor },
@@ -668,15 +704,7 @@ describe('bot task runner', () => {
     );
     const task = await runner.submitAndRun(input({ tier: 'overnight' }));
     const execution = await waitExecutions(backend, 1);
-    execution.sink.settled({ ok: true, briefing: { summary: 'Awaiting Oracle' } });
-    await vi.waitFor(() => expect(verify).toHaveBeenCalledTimes(1), { interval: 5 });
-    expect(
-      await Promise.race([
-        runner.shutdownForRestart().then(() => 'stopped'),
-        delay(200).then(() => 'blocked'),
-      ])
-    ).toBe('stopped');
-    verification.resolve(undefined);
+    await whilePending(ledger, execution, () => runner.shutdownForRestart());
     expect((await ledger.getTask(task.id))?.status).toBe('retrying');
     expect((await ledger.getTask(task.id))?.delivery).toBeUndefined();
     expect(execution.handle.cancel).toHaveBeenCalledTimes(1);
@@ -812,6 +840,27 @@ describe('bot task runner', () => {
     await delay(120);
     expect(backend.executions).toHaveLength(3);
   });
+
+  it.each([true, false])(
+    'retains CLI stderr exactly once when the backend included it: %s',
+    async (included) => {
+      const ledger = createLedger();
+      const backend = controlledExecutor('codex-cli');
+      const runner = createRunner(ledger, { 'codex-cli': backend.executor });
+      const task = await runner.submitAndRun(input({ backend: 'codex-cli', tier: 'overnight' }));
+      const { sink } = await waitExecutions(backend, 1);
+      await sink.prepareCli!(task.prompt);
+      const detail = 'Not inside a trusted directory and --skip-git-repo-check was not specified.';
+      const status = 'codex exited with code 1.';
+      sink.output({ stream: 'stderr', text: `${detail}\n` });
+      sink.settled({ ok: false, error: new Error(included ? `${status}\n${detail}` : status) });
+      const paused = await waitTask(ledger, task.id, (record) => {
+        expect(record.status).toBe('paused');
+      });
+      expect(paused.resumeReason).toBe('cli_unconfirmed');
+      expect(paused.lastError?.message).toBe(`${status}\n${detail}`);
+    }
+  );
 
   it('fails authentication errors immediately without scheduling a retry', async () => {
     const ledger = createLedger();

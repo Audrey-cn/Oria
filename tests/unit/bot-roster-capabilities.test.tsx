@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BotMaterialHandoff } from '../../src/modules/bot-shell/components/BotMaterialHandoff';
 import { botShellPromptWithContext } from '../../src/modules/bot-shell/hooks/useBotShellPromptContext';
@@ -178,31 +178,25 @@ describe('pre-handoff connector notice', () => {
     window.removeEventListener('oria:open-settings', opened);
   });
 
-  it('shows nothing when the target has the connector or its status is unknown', async () => {
-    const { rerender } = render(
+  it.each([
+    { status: 'connected', connectors: [{ id: 'gmail', enabled: true }] },
+    { status: 'unknown', connectors: undefined },
+  ])('shows no warning when the target connector is $status', async ({ connectors }) => {
+    const loadTargetConnectors = vi.fn(async () => connectors);
+    render(
       <BotMaterialHandoff
         source={source}
         targets={targets}
         language="en"
         onDeliver={vi.fn()}
-        loadTargetConnectors={async () => [{ id: 'gmail', enabled: true }]}
+        loadTargetConnectors={loadTargetConnectors}
         onClose={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('option', { name: /Ops/ }));
-    await Promise.resolve();
-    expect(screen.queryByText(/isn’t connected/)).toBeNull();
-    rerender(
-      <BotMaterialHandoff
-        source={source}
-        targets={targets}
-        language="en"
-        onDeliver={vi.fn()}
-        loadTargetConnectors={async () => undefined}
-        onClose={vi.fn()}
-      />
-    );
-    await Promise.resolve();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: /Ops/ }));
+    });
+    expect(loadTargetConnectors).toHaveBeenCalledExactlyOnceWith(targets[0]);
     expect(screen.queryByText(/isn’t connected/)).toBeNull();
   });
 });

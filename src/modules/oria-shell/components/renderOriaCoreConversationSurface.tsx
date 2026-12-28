@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type CSSProperties,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -86,6 +87,8 @@ import { OriaCoreConversationMessageList } from './OriaCoreConversationMessageLi
 import { resolveWelcomePromptProject } from '../model/resolveWelcomePromptProject';
 import { WorkbenchWelcome } from './WorkbenchWelcome';
 import { isOriaCoreInterruptedTurnText } from '../model/projectOriaCoreProductShell';
+
+export const INITIAL_COMPOSER_HEIGHT = 156;
 
 const FullAccessWarning = lazy(() =>
   import('./FullAccessWarning').then((m) => ({ default: m.FullAccessWarning }))
@@ -342,6 +345,7 @@ function OriaCoreConversationSurface({
   const floatingDock = dockSlot && !inlineDecision && !inlineProgress;
   const dockRef = useRef<HTMLDivElement>(null);
   const [dockHeight, setDockHeight] = useState(0);
+  const bottomInset = composerHeight + (floatingDock ? dockHeight : 0);
   useLayoutEffect(() => {
     const dock = dockRef.current;
     if (!dock) return;
@@ -631,7 +635,7 @@ function OriaCoreConversationSurface({
                 isStreaming={Boolean(projection.streamingText)}
                 streamingText={projection.streamingText}
                 showUserMessageNavigationRail
-                bottomInset={composerHeight + (floatingDock ? dockHeight : 0) + 24}
+                bottomInset={bottomInset + 24}
                 timelineTail={
                   inlineDecision || inlineProgress || vaultReceipts.length > 0 ? (
                     <>
@@ -763,10 +767,13 @@ function OriaCoreConversationSurface({
             data-oria-core-welcome
             data-companion-reach="welcome"
             className="flex flex-col items-center overflow-y-auto py-6"
-            style={{
-              marginRight: overviewRightInset || undefined,
-              height: `calc(100% - ${composerHeight + (floatingDock ? dockHeight : 0)}px)`,
-            }}
+            style={
+              {
+                marginRight: overviewRightInset || undefined,
+                height: `calc(100% - ${bottomInset}px)`,
+                '--welcome-inset-correction': `${(bottomInset - INITIAL_COMPOSER_HEIGHT) / 2}px`,
+              } as CSSProperties
+            }
           >
             <div className="flex w-full shrink-0 justify-center">
               {welcomeAvailable && (

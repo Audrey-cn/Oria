@@ -683,7 +683,7 @@ describe('local connections and profile-scoped capability sync', () => {
     expect(connectors.checkCodexApps).toHaveBeenCalledTimes(1);
   });
   it('remembers only the selected IDs per profile without rescanning or persisting results', async () => {
-    const { connectors } = localSetup();
+    const { connectors, oriaCore } = localSetup();
     const view = render(scoped('work'));
     fireEvent.click(screen.getByText('本机连接'));
     fireEvent.click(screen.getByRole('switch', { name: 'Claude Desktop' }));
@@ -696,10 +696,12 @@ describe('local connections and profile-scoped capability sync', () => {
       'cursor',
       'hermes',
     ]);
-    view.rerender(scoped('private'));
+    await act(async () => view.rerender(scoped('private')));
+    expect(oriaCore.getHubMcpCatalog).toHaveBeenLastCalledWith({ profile: 'private' });
     fireEvent.click(screen.getByText('本机连接'));
     expect(screen.getByRole('switch', { name: 'Claude Desktop' })).toBeChecked();
-    view.rerender(scoped('work'));
+    await act(async () => view.rerender(scoped('work')));
+    expect(oriaCore.getHubMcpCatalog).toHaveBeenLastCalledWith({ profile: 'work' });
     fireEvent.click(screen.getByText('本机连接'));
     expect(screen.getByRole('switch', { name: 'Claude Desktop' })).not.toBeChecked();
     expect(screen.queryByText('匹配的服务 (2)')).toBeNull();
@@ -1144,7 +1146,7 @@ describe('Setup requirements and consent', () => {
       ),
     });
   const app = {
-    client_id: ('test.' + 'apps.googleusercontent.com'),
+    client_id: 'test.' + 'apps.googleusercontent.com',
     client_secret: 'example-only',
     redirect_uris: ['http://127.0.0.1:27891/callback'],
   };
@@ -1263,6 +1265,7 @@ describe('Setup requirements and consent', () => {
     const modal = within(await screen.findByRole('dialog'));
     await modal.findByText(/连接时使用当前伙伴已保存的配置/);
     fireEvent.click(modal.getByRole('button', { name: '安装' }));
+    expect(await modal.findByRole('button', { name: '测试连接' })).toBeEnabled();
     expect(api.oriaCore.installHubMcpEntry).toHaveBeenCalledExactlyOnceWith({
       name: 'microsoft-365',
       profile: null,

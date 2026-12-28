@@ -50,7 +50,8 @@ interface ServiceOptions {
   dbPath: string;
   /** Omit only for ephemeral integrations/tests. The application always supplies this path. */
   statePath?: string;
-  previousStatePath?: string;
+  /** Packaged desktop only. False keeps the index and Host untouched until restart. */
+  indexReady?: Promise<boolean>;
   /** Used only when an owner has no persisted setting. */
   defaultEnabled?: boolean;
   /** Trusted main-process identity, never an IPC/renderer input. */
@@ -142,22 +143,41 @@ export function createRpeWorkflowService(options: ServiceOptions) {
   const enabledOwners = new Set<number>();
   const initializedOwners = new Set<number>();
   const links = new Map<string, RpeTaskLinkage>();
-  const store = options.statePath
-    ? createRpeWorkflowStore(options.statePath, options.previousStatePath)
-    : undefined;
-  const restored = store?.load();
-  const profiles = new Map((restored?.owners ?? []).map((profile) => [profile.key, profile]));
-  const mcpSessions = restored?.mcpSessions ?? [];
-  const savedOwners = new Set(profiles.keys());
-  const unclaimedProfiles = [...profiles.keys()];
+  const store = options.statePath ? createRpeWorkflowStore(options.statePath) : undefined;
+  const profiles = new Map<string, RpeWorkflowState['owners'][number]>();
+  const mcpSessions: NonNullable<RpeWorkflowState['mcpSessions']> = [];
+  const savedOwners = new Set<string>();
+  const unclaimedProfiles: string[] = [];
   const bindings = new Map<number, string>();
-  const durableLinks = new Map<string, RpeDurableLinkage>(
-    (restored?.links ?? []).map((link) => [link.operationId, link])
-  );
+  const durableLinks = new Map<string, RpeDurableLinkage>();
   const confirmingOperations = new Set<string>();
   const executingOperations = new Set<string>();
   let disposed = false;
   let rpeHostVersion: string | null = null;
+  // Loading before migration would bind the wrong owners even if all Host
+  // commands waited for the selected database. Gate reads and writes together.
+  function restore(ready: boolean) {
+    if (!ready || disposed) return false;
+    const state = store?.load();
+    if (!state) return true;
+    for (const profile of state.owners) {
+      profiles.set(profile.key, profile);
+      savedOwners.add(profile.key);
+      unclaimedProfiles.push(profile.key);
+    }
+    for (const session of state.mcpSessions ?? []) mcpSessions.push(session);
+    for (const link of state.links) durableLinks.set(link.operationId, link);
+    return true;
+  }
+  const indexReady = options.indexReady?.then(restore, () => false);
+  if (!indexReady) restore(true);
+  function afterIndex<A extends unknown[], T>(action: (...args: A) => Promise<T>) {
+    if (!indexReady) return action;
+    return async (...args: A) => {
+      if (!(await indexReady) || disposed) throw new Error('review-required');
+      return action(...args);
+    };
+  }
   function owner(ownerId: number): string {
     if (disposed) throw new Error('RPE workflow service is disposed');
     if (ownerId < 0 && !botRpeOwner(ownerId))
@@ -489,6 +509,15 @@ export function createRpeWorkflowService(options: ServiceOptions) {
   }
 
   async function getStatus(ownerId: number, useCached = false): Promise<RpeWorkflowStatus> {
+    if (indexReady && !(await indexReady))
+      return {
+        enabled: false,
+        available: false,
+        reason: 'review-required',
+        bundledOriaCoreVersion: options.bundledOriaCoreVersion,
+        rpeHostVersion: null,
+        capabilities: null,
+      };
     const key = owner(ownerId);
     let entry = probes.get(key);
     if (!entry || (entry.expires !== Infinity && (!useCached || entry.expires <= Date.now()))) {
@@ -550,25 +579,33 @@ export function createRpeWorkflowService(options: ServiceOptions) {
       registration.bindWorkspace(canonical);
       workspace = canonical;
     }
-    const hostOwner = owner(ownerId);
-    if (!options.buildMcpConfig || !enabledOwners.has(ownerId) || !isRpeHostIdentifier(sessionId)) {
+    if (!options.buildMcpConfig || !isRpeHostIdentifier(sessionId)) {
       return null;
     }
     const scope = ownerId > 0 ? proposalScope(context?.text ?? '') : null;
+    const probe = async () => {
+      if (indexReady && !(await indexReady)) return null;
+      const hostOwner = owner(ownerId);
+      if (!enabledOwners.has(ownerId)) return null;
+      const status = await getStatus(
+        ownerId,
+        scope === null && !/\bRPE\b|\.(?:csv|xlsx|json)\b|工作簿|去重/iu.test(context?.text ?? '')
+      );
+      return { hostOwner, status };
+    };
     // The optional connector must not hold a chat turn for the full cold-start scan.
     // Keep the shared probe alive so subsequent turns can use its verified result.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const status = await Promise.race([
-      getStatus(
-        ownerId,
-        scope === null && !/\bRPE\b|\.(?:csv|xlsx|json)\b|工作簿|去重/iu.test(context?.text ?? '')
-      ),
+    const checked = await Promise.race([
+      probe(),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), CAPABILITY_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
+    if (!checked) return null;
+    const { hostOwner, status } = checked;
     if (
-      !status?.available ||
+      !status.available ||
       status.capabilities?.mcpStdio === false ||
       (scope !== null && status.capabilities?.scopedJson !== true) ||
       !enabledOwners.has(ownerId)
@@ -1590,23 +1627,23 @@ export function createRpeWorkflowService(options: ServiceOptions) {
       rpeHostVersion = null;
     },
     getMcpServerConfig,
-    withdrawRule,
-    getRuleSharing: sharing.getRuleSharing,
-    setRuleSharing: sharing.setRuleSharing,
-    setEnabled,
-    listTasks,
-    readBotOperations,
-    claimBotProposal: botClaims.claimBotProposal,
-    listReviews,
-    startTask,
-    adoptMcpTask,
-    showTask,
-    confirmTask,
-    cancelTask,
-    reconcileTask,
-    precheckAttachment,
-    executeOperation,
-    handoffOperation,
+    withdrawRule: afterIndex(withdrawRule),
+    getRuleSharing: afterIndex(sharing.getRuleSharing),
+    setRuleSharing: afterIndex(sharing.setRuleSharing),
+    setEnabled: afterIndex(setEnabled),
+    listTasks: afterIndex(listTasks),
+    readBotOperations: afterIndex(readBotOperations),
+    claimBotProposal: afterIndex(botClaims.claimBotProposal),
+    listReviews: afterIndex(listReviews),
+    startTask: afterIndex(startTask),
+    adoptMcpTask: afterIndex(adoptMcpTask),
+    showTask: afterIndex(showTask),
+    confirmTask: afterIndex(confirmTask),
+    cancelTask: afterIndex(cancelTask),
+    reconcileTask: afterIndex(reconcileTask),
+    precheckAttachment: afterIndex(precheckAttachment),
+    executeOperation: afterIndex(executeOperation),
+    handoffOperation: afterIndex(handoffOperation),
     dispose() {
       disposed = true;
       probes.clear();

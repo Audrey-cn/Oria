@@ -108,6 +108,18 @@ export function AboutSettingsSection({
   ];
   const checking = update.status === 'checking';
   const ready = update.status === 'ready';
+  const showWindowsRollback = !platformInfo || platformInfo.os === 'windows';
+  const backup = zh
+    ? '升级前请完全退出 Oria 和网关，离线备份整个用户数据目录和工作区。'
+    : 'Before upgrading, quit Oria and its gateway. Back up the entire user data folder and workspace offline.';
+  const rollback = showWindowsRollback
+    ? zh
+      ? 'Windows 回退必须恢复升级前的离线备份。没有备份请保留新版。'
+      : 'Windows rollback requires the pre-upgrade offline backup. Without it, stay on the newer version.'
+    : zh
+      ? '回退前请另存新版数据。回退不会撤销已写出的文件。'
+      : 'Before rolling back, save a separate copy of the upgraded data. Files already written will remain.';
+  const targetVersion = ready || update.status === 'available' ? update.version : undefined;
   const error =
     update.status === 'error'
       ? tLang(settings.language, 'settings.about.updateError')
@@ -214,6 +226,26 @@ export function AboutSettingsSection({
                 )}
               </SettingsRow>
             )}
+            {targetVersion && (
+              <details className="px-3 py-2 text-xs leading-5 text-text-300">
+                <summary className="cursor-pointer text-text-100">
+                  {zh ? '备份与回退指南' : 'Backup and rollback guide'} · v{appVersion} → v
+                  {targetVersion}
+                </summary>
+                <p>
+                  {zh ? '先完成或取消任务。' : 'Finish or cancel active tasks first. '}
+                  {backup}
+                </p>
+                <p>{rollback}</p>
+                {showWindowsRollback && (
+                  <p>
+                    {zh
+                      ? '在 Windows 上，请先单独保存新版数据，再把完整备份恢复到原路径，最后启动旧版。切勿用旧版直接打开新版数据。'
+                      : 'On Windows, save the upgraded data separately, restore the complete backup to its original location, then start the older app. Never open upgraded data directly in the older app.'}
+                  </p>
+                )}
+              </details>
+            )}
             {update.status === 'unavailable' && (
               <SettingsRow
                 layout="responsive"
@@ -228,13 +260,13 @@ export function AboutSettingsSection({
             )}
             {error && <SettingsStateRow state="error" title={error} action={manualDownload} />}
             {failedLink === releaseUrl && linkError}
-            {confirmVersion && ready && (
+            {confirmVersion && ready && confirmVersion === update.version && (
               <ConfirmDialog
                 title={zh ? `安装 Oria v${confirmVersion}？` : `Install Oria v${confirmVersion}?`}
                 message={
                   zh
-                    ? 'Oria 将关闭并重启。请先保存工作，运行中的任务可能会中断。'
-                    : 'Oria will close and restart. Save your work first. Running tasks may be interrupted.'
+                    ? `Oria 将重启，任务可能中断。请先保存工作。${backup}${rollback}如需备份，请选「稍后」。`
+                    : `Oria will restart. Save your work first. Running tasks may be interrupted. ${backup} ${rollback} Choose Later if you still need to back up.`
                 }
                 confirmLabel={zh ? '立即重启并安装' : 'Restart and install now'}
                 cancelLabel={zh ? '稍后' : 'Later'}

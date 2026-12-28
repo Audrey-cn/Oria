@@ -613,7 +613,9 @@ function BotCustodyStageCard({
   );
   const pendingApprovals =
     taskLedger && !suppressPendingApprovals ? task.approvals.filter((item) => !item.decision) : [];
-  const latestSteerNote = task.resumeHint?.trim().split('\n').filter(Boolean).at(-1);
+  const latestSteerNote =
+    task.pendingSteers?.at(-1)?.text ??
+    (!paused ? task.resumeHint?.trim().split('\n').filter(Boolean).at(-1) : undefined);
 
   const headingText = (() => {
     if (completed) return zh ? '托管执行完成' : 'Custody execution complete';
@@ -713,9 +715,24 @@ function BotCustodyStageCard({
             ))}
           </ol>
 
+          {paused && task.resumeHint && (
+            <p className="bot-custody-steer-echo">
+              {zh && task.resumeReason === 'cli_unconfirmed'
+                ? '命令行工具可能已执行任务。请先核对输出和工作区，继续将发起新请求。'
+                : zh && task.resumeReason === 'attachment_unavailable'
+                  ? '附件读取失败，任务尚未发送。请恢复原附件后继续，或重新选择文件并新建任务。'
+                  : zh &&
+                      (task.nativePrompt?.state === 'pending' ||
+                        task.nativePrompt?.state === 'accepted') &&
+                      (task.resumeReason === 'transient_error' ||
+                        task.resumeReason === 'interrupted_by_restart')
+                    ? '请先核对原会话、附件和补充指令。继续将发送新请求，如仍需要原附件或指令，请重新提供。'
+                    : task.resumeHint}
+            </p>
+          )}
           {latestSteerNote && !terminal && (
             <p className="bot-custody-steer-echo" data-custody-steer-echo>
-              <span>{zh ? '已注入补充指令：' : 'Latest steering note: '}</span>
+              <span>{zh ? '补充指令：' : 'Latest steering note: '}</span>
               <span>{latestSteerNote}</span>
             </p>
           )}

@@ -65,7 +65,10 @@ export function CompanionMissionStrip({
   const open = !!key && key === opened && !receipt;
   const feedback = submission && keyOf(submission.item) === key ? submission : undefined;
   useEffect(() => {
-    if (expanded === false || opened !== key) setOpened(undefined);
+    // A click on the newly committed row may precede this passive effect.
+    if (opened !== undefined && (expanded === false || opened !== key)) {
+      setOpened((current) => (current === opened ? undefined : current));
+    }
   }, [expanded, key, opened]);
   useEffect(() => {
     if (!receipt) return;

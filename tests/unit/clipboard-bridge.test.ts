@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => ({
@@ -551,6 +552,33 @@ describe('clipboard-bridge PNG save (savePngDataUrlViaPort)', () => {
       'data:image/png;base64,',
       `data:image/png;base64,${Buffer.from('plain text not png!').toString('base64')}`,
     ]) {
+      expect(decodePngDataUrl(bad)).toBeNull();
+    }
+  });
+
+  it('accepts a valid PNG at the byte limit and rejects one extra byte even at the same encoded length', async () => {
+    const { decodePngDataUrl, SAVE_PNG_MAX_BYTES } =
+      await import('@electron/modules/clipboard-bridge');
+    function withTextChunk(size: number) {
+      const base = minimalPng();
+      const chunk = Buffer.alloc(size - base.length, 65);
+      chunk.writeUInt32BE(chunk.length - 12, 0);
+      chunk.write('tEXtNote\0', 4, 'ascii');
+      chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+      return pngDataUrl(Buffer.concat([base.subarray(0, -12), chunk, base.subarray(-12)]));
+    }
+    const exact = withTextChunk(SAVE_PNG_MAX_BYTES);
+    const over = withTextChunk(SAVE_PNG_MAX_BYTES + 1);
+    expect(over.length).toBe(exact.length);
+    expect(decodePngDataUrl(exact)?.byteLength).toBe(SAVE_PNG_MAX_BYTES);
+    expect(decodePngDataUrl(over)).toBeNull();
+  });
+
+  it('keeps optional padding and MIME case support without ignoring internal junk', async () => {
+    const { decodePngDataUrl } = await import('@electron/modules/clipboard-bridge');
+    const plain = pngDataUrl().replace(/=+$/, '');
+    expect(decodePngDataUrl(plain.replace('image/png', 'IMAGE/PNG'))).toEqual(minimalPng());
+    for (const bad of [plain + '===', plain + '!', plain.replace('iVB', 'i VB'), plain + '=A']) {
       expect(decodePngDataUrl(bad)).toBeNull();
     }
   });

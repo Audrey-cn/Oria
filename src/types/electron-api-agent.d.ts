@@ -534,6 +534,7 @@ declare global {
       >;
       getDefaultProjectDir?: () => Promise<{
         dir: string | null;
+        unavailableDir?: string;
         defaultLabel: string;
         resolvedCwd: string;
       }>;

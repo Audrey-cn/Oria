@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { useLayoutEffect } from 'react';
 import {
   act,
   cleanup,
@@ -402,6 +403,26 @@ describe('companion renderer', () => {
     await waitFor(() => expect(scroller.scrollTop).toBe(400));
   });
 
+  it('keeps a click before passive effects on the first and replacement approvals', () => {
+    setup('companion-popover');
+    function EarlyClick({ id }: { id: string }) {
+      const mission = {
+        ...snapshot,
+        items: [{ ...snapshot.items[0], id, approvalId: id, title: id }],
+      } as CompanionMissionSnapshot;
+      // Click after the new row is committed, before the previous opening is cleared.
+      useLayoutEffect(() => {
+        screen.getByText(id).click();
+      }, [id]);
+      return <CompanionMicroPanel expanded snapshot={mission} onRestore={vi.fn()} />;
+    }
+    const { rerender } = render(<EarlyClick id="first" />);
+    expect(screen.getByRole('button', { name: /first/ })).toHaveAttribute('aria-expanded', 'true');
+    rerender(<EarlyClick id="second" />);
+    expect(screen.getByRole('button', { name: /second/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '细看' })).toBeEnabled();
+  });
+
   it('restores Workbench from Inspect and surfaces a resolved voice failure', async () => {
     const api = setup('companion-popover');
     api.getMissionState.mockResolvedValue({
@@ -413,7 +434,12 @@ describe('companion renderer', () => {
     });
     render(<QuickApp />);
     fireEvent.click(await screen.findByText('允许操作'));
-    fireEvent.click(screen.getByRole('button', { name: '细看' }));
+    const inspect = screen.getByRole('button', { name: '细看' });
+    expect(screen.getByRole('button', { name: /允许操作/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    fireEvent.click(inspect);
     await waitFor(() =>
       expect(api.approvalAction).toHaveBeenCalledWith({
         action: 'inspect',

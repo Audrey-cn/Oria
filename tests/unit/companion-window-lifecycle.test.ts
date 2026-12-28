@@ -58,6 +58,8 @@ import type {
   GatedOriaCoreRuntimeService,
   OriaCoreHostEvent,
 } from '../../electron/modules/oria-engine/service-types';
+// Resolve the application graph before any case installs fake timers or starts its deadline.
+import { bootstrapElectronApp } from '../../electron/app/lifecycle';
 
 const mocks = vi.hoisted(() => ({
   appOn: vi.fn(),
@@ -974,7 +976,6 @@ describe('main-window close to companion', () => {
     'preserves native minimize and reveals the companion when enabled=%s',
     async (enabled) => {
       vi.useFakeTimers();
-      const { bootstrapElectronApp } = await import('../../electron/app/lifecycle');
       const main = windowSurface();
       main.isMinimized = () => true;
       mocks.getMainWindow.mockReturnValue(main);
@@ -1004,7 +1005,6 @@ describe('main-window close to companion', () => {
 
   it.runIf(process.platform === 'darwin')('leaves Command-M to native minimize', async () => {
     vi.useFakeTimers();
-    const { bootstrapElectronApp } = await import('../../electron/app/lifecycle');
     const main = windowSurface();
     mocks.getMainWindow.mockReturnValue(main);
     mocks.getSettings.mockReturnValue({ closeToCompanion: true, reduceMotion: true });
@@ -1155,7 +1155,6 @@ describe('main-window close to companion', () => {
         )
       );
       mocks.getMainWindow.mockReturnValue(main);
-      const { bootstrapElectronApp } = await import('../../electron/app/lifecycle');
       bootstrapElectronApp();
       const onCreated = mocks.appOn.mock.calls.find(
         ([name]) => name === 'browser-window-created'

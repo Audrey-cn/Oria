@@ -14,7 +14,7 @@
 - `testTranscriptionEndpoint()` probes `GET {base}/v1/models` (with auth) for the settings
   page "Test connection"; 401/403 surface a distinct unauthorized error.
 - `isVoiceRecognitionAvailable()` checks native prerequisites synchronously: Windows
-  returns `true`; macOS requires an executable helper override or an executable `swiftc`;
+  returns `true`; macOS checks the helper override, the installed app bundle, or a development compiler;
   Linux returns `false`. This lightweight filesystem check does not request permissions,
   compile Swift, open the microphone, or prove that recognition is available at runtime.
 
@@ -35,13 +35,27 @@
 
 ## macOS Helper
 
-`NEW_CC_MACOS_SPEECH_HELPER` selects an executable helper override. Without an override,
-Oria compiles the Swift helper once with `swiftc` and reuses a deterministic SHA256
-cache under `os.tmpdir()`. Compilation uses a temporary location and publishes the
-completed executable atomically. The Swift source is embedded in the main-process
-bundle with `?raw`; packaged execution does not depend on a source file beside the app.
-The default compilation path requires Xcode Command Line Tools. Missing tools and
-compilation failures return explicit errors rather than silently changing recognition paths.
+`NEW_CC_MACOS_SPEECH_HELPER` selects an executable helper override. Otherwise,
+packaged Oria opens `Contents/Helpers/OriaVoiceInput.app` via LaunchServices.
+The macOS packaging hook compiles the Swift source for the package architecture
+and macOS 13 deployment target, verifies the architecture, and stages the app
+for nested signing. It uses the same `ai.oria.speech-helper` identifier and usage
+descriptions as the development helper. End users do not need Xcode Command Line
+Tools. An incomplete installation reports a reinstall error, with no PATH fallback.
+
+In development, Oria compiles the Swift helper once with `swiftc` and reuses a
+deterministic SHA256 cache under `os.tmpdir()`. Compilation uses a temporary
+location and publishes the completed executable atomically. The Swift source
+and shared plist are imported with `?raw`.
+
+For Intel development builds, the Swift driver builds module dependencies explicitly with up to three
+parallel jobs. This avoids rebuilding the same SDK modules in separate implicit import
+contexts on a cold start. A driver that rejects the explicit build flag can use the
+original invocation. Compilation errors, cancellation and timeouts do not trigger a
+second build. Apple Silicon keeps its existing compiler arguments. The compiler has
+a 120-second deadline, separate from the capture timer. Cancellation, timeout and
+excessive output interrupt the driver so it can stop frontends in separate process
+groups. If the driver is still running after one second, Oria forces its group to exit.
 
 The app's `build.mac.extendInfo` supplies `NSSpeechRecognitionUsageDescription` and
 `NSMicrophoneUsageDescription`. The compiled helper also embeds these permission usage
@@ -88,7 +102,7 @@ late previews and the eventual result.
 ## Safety Boundary
 
 - Native recognition has a hard 30-second helper timeout; endpoint transcription has a
-  60-second timeout. macOS compilation is a separate bounded preparation step.
+  60-second timeout. development builds bound Swift compilation separately.
 - Native recognition permits one active process. Cancelling, switching conversations, or closing
   the input window stops capture. The composer clears that request's preview and discards its eventual transcript.
 - With an endpoint configured, dictation audio is sent to that service. Without one,
@@ -122,7 +136,7 @@ Compile the helper on macOS without executing it or requesting microphone access
 /usr/bin/swiftc -framework Foundation -framework AVFoundation -framework Speech electron/modules/voice-input/macos-speech-helper.swift -o /tmp/new-cc-macos-speech-verify
 ```
 
-This is a compile-only check. The service's runtime compile additionally embeds the
+This is a compile-only check. Development and packaging also embed the
 helper usage-description plist. In restricted environments, set `CLANG_MODULE_CACHE_PATH`
 and `SWIFT_MODULECACHE_PATH` to writable temporary directories if the compiler's
 normal module cache is unavailable.

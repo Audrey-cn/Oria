@@ -15,8 +15,9 @@ import {
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { BUNDLED, LEGACY_BUNDLE, ComponentFailure, sha } from './component-catalog';
+import { BUNDLED, LEGACY_BUNDLE, ComponentFailure, hash, sha } from './component-catalog';
 import { checkGeneration, prepareLedger, snapshotRpeDatabase } from './component-sandbox';
+import { createRpeWorkflowStore } from './store';
 
 export const ledgerRef = z.strictObject({
   id: z.string().uuid(),
@@ -60,7 +61,10 @@ export async function migrateBundle(input: {
   const { previousDb, dbPath, python } = input;
   const base = path.dirname(previousDb),
     dest = path.dirname(dbPath),
-    old = path.join(base, 'components');
+    old = path.join(base, 'components'),
+    priorIndex = path.join(base, 'state.json'),
+    index = path.join(base, 'state-v1.json'),
+    seed = path.join(dest, 'initial-index.json');
   await mkdir(base, { recursive: true, mode: 0o700 });
   await fileInfo(base, true);
   async function source() {
@@ -104,7 +108,8 @@ export async function migrateBundle(input: {
     if (!info && (entry || wal)) stop();
     if (await fileInfo(db + '-journal')) stop();
     // A change is a reason to ask, never a reason to replace a newer ledger.
-    const stamp = JSON.stringify([
+    const previousIndex = (await fileInfo(priorIndex)) ? await readFile(priorIndex) : undefined;
+    const ledgerStamp = [
       entry?.id,
       entry?.build,
       info?.ino.toString(),
@@ -112,12 +117,49 @@ export async function migrateBundle(input: {
       info?.size.toString(),
       wal?.size ? wal.mtimeNs.toString() : null,
       wal?.size ? wal.size.toString() : null,
-    ]);
-    return { previous, db, stamp, isolated: !!entry };
+    ];
+    // Keep the v1 marker readable by Beta.15. A legacy owner may opt out
+    // without touching SQLite, so identify the index by content as well.
+    const legacyStamp = JSON.stringify(ledgerStamp);
+    const stamp = previousIndex
+      ? JSON.stringify([...ledgerStamp, hash(previousIndex)])
+      : legacyStamp;
+    return { previous, db, stamp, legacyStamp, previousIndex, isolated: !!entry, hasDb: !!info };
   }
   const origin = await source();
   if (origin.previous?.pinned && origin.previous.active !== BUNDLED.sha256) stop();
+  async function assertUnchanged() {
+    const last = await source();
+    if (last.stamp !== origin.stamp || last.previous?.pinned !== origin.previous?.pinned) stop();
+  }
   const bound = path.join(dest, 'origin.json');
+  // Publish only after the directory commit. A crash can leave the seed
+  // alone or both names for one inode. Never replace a separately saved index.
+  async function publishIndex(stamp: string) {
+    const staged = await lstat(seed, { bigint: true }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
+    if (!staged) return;
+    if (
+      !staged.isFile() ||
+      stamp !== origin.stamp ||
+      !origin.previousIndex ||
+      !(await readFile(seed)).equals(origin.previousIndex)
+    )
+      stop();
+    if (staged.nlink === 1n) await link(seed, index);
+    else {
+      const target = await lstat(index, { bigint: true });
+      if (
+        staged.nlink !== 2n ||
+        !staged.ino ||
+        staged.ino !== target.ino ||
+        staged.dev !== target.dev
+      )
+        stop();
+    }
+    await unlink(seed);
+  }
   if (await fileInfo(dest, true)) {
     await fileInfo(path.join(dest, 'components'), true);
     const prior = marker.parse(await read(bound));
@@ -127,8 +169,17 @@ export async function migrateBundle(input: {
     )
       stop();
     await checkGeneration(python, dbPath);
+    await assertUnchanged();
+    await publishIndex(prior.source);
+    const present = await fileInfo(index);
+    if (origin.previousIndex && !present) stop();
     if (prior.source !== origin.stamp) {
-      if (!(await input.confirmResume()) || (await source()).stamp !== origin.stamp) stop();
+      const sameLegacyCopy =
+        prior.source === origin.legacyStamp &&
+        origin.previousIndex &&
+        (await readFile(index)).equals(origin.previousIndex);
+      if (!sameLegacyCopy && !(await input.confirmResume())) stop();
+      await assertUnchanged();
       const temp = bound + '.' + randomUUID();
       await writeFile(temp, JSON.stringify({ ...prior, source: origin.stamp }), {
         flag: 'wx',
@@ -138,6 +189,18 @@ export async function migrateBundle(input: {
       await rename(temp, bound);
     }
     return;
+  }
+  // A Beta.15 crash may have left an index before the directory rename.
+  // Only an identical copy or a standalone first-launch preference is safe.
+  const existing = (await fileInfo(index)) ? await readFile(index) : undefined;
+  if (existing) {
+    if (origin.previousIndex) {
+      if (!existing.equals(origin.previousIndex)) stop();
+    } else {
+      const store = createRpeWorkflowStore(index);
+      const state = store.load();
+      if (origin.hasDb || store.warning || state.links.length || state.mcpSessions?.length) stop();
+    }
   }
   const stage = await mkdtemp(path.join(base, '.upgrade-'));
   try {
@@ -163,24 +226,17 @@ export async function migrateBundle(input: {
       JSON.stringify({ version: 1, source: origin.stamp }),
       options
     );
-    const priorIndex = path.join(base, 'state.json'),
-      index = path.join(base, 'state-v1.json');
-    if ((await fileInfo(priorIndex)) && !(await fileInfo(index))) {
-      const copy = path.join(stage, 'initial-index.json');
-      await writeFile(copy, await readFile(priorIndex), options);
-      await link(copy, index).catch((e: NodeJS.ErrnoException) => {
-        if (e.code !== 'EEXIST') throw e;
-      });
-      await unlink(copy);
-    }
-    const last = await source();
+    if (origin.previousIndex && !existing)
+      await writeFile(path.join(stage, 'initial-index.json'), origin.previousIndex, options);
+    await assertUnchanged();
     if (
-      last.stamp !== origin.stamp ||
-      last.previous?.pinned !== origin.previous?.pinned ||
+      (existing ? !(await readFile(index)).equals(existing) : await fileInfo(index)) ||
       (await fileInfo(dest, true))
     )
       stop();
     await rename(stage, dest);
+    await assertUnchanged();
+    await publishIndex(origin.stamp);
   } catch (error) {
     await rm(stage, { recursive: true, force: true }).catch(() => {});
     throw error;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 
 import { tLang } from '../../../shared/i18n';
@@ -33,138 +33,174 @@ function getDefaultProjectDirBridge(): DefaultProjectDirBridge | undefined {
   return { getDefaultProjectDir, setDefaultProjectDir, pickDefaultProjectDir };
 }
 
-function DefaultProjectDirSetting({ language }: { language: AppSettings['language'] }) {
+interface WorkspaceSettingsProps {
+  language: AppSettings['language'];
+  onDirtyChange?: (dirty: boolean) => void;
+}
+
+function DefaultProjectDirSetting({ language, onDirtyChange }: WorkspaceSettingsProps) {
   const lang = language === 'zh' ? 'zh' : 'en';
   const tk = useCallback(
     (key: string, params?: Record<string, string>) => tLang(lang, key, params),
     [lang]
   );
 
-  const [dir, setDir] = useState<string | null>(null);
-  const [fallback, setFallback] = useState('');
-  const [busy, setBusy] = useState(false);
+  type Snapshot = Awaited<ReturnType<DefaultProjectDirBridge['getDefaultProjectDir']>>;
+  const [saved, setSaved] = useState<Snapshot>();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [pending, setPending] = useState(true);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const busy = useRef(false);
+  const original = saved?.unavailableDir ?? saved?.dir ?? null;
+  const dirty = draft !== original;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  const key = (name: string) => tk('settings.oriaCoreWorkspace.defaultDir' + name);
 
   useEffect(() => {
-    // Mirror of the official guard: the bridge only exists inside Electron,
-    // so guard the WHOLE chain (non-Electron contexts do nothing).
     const api = getDefaultProjectDirBridge();
     if (!api) return;
     let alive = true;
+    setPending(true);
+    setError('');
     void api
       .getDefaultProjectDir()
       .then((result) => {
         if (!alive) return;
-        setDir(result.dir);
-        setFallback(result.defaultLabel);
+        setSaved(result);
+        setDraft(result.unavailableDir ?? result.dir);
       })
       .catch(() => {
-        if (alive) setError(tk('settings.oriaCoreWorkspace.defaultDirUpdateFailed'));
+        if (alive) setError('ReadFailed');
+      })
+      .finally(() => {
+        if (alive) setPending(false);
       });
     return () => {
       alive = false;
     };
-  }, [tk]);
+  }, [reload]);
 
-  const choose = useCallback(async () => {
-    const api = getDefaultProjectDirBridge();
-    if (!api) return;
-    setBusy(true);
+  function edit(next: string | null) {
+    setDraft(next);
     setNote('');
     setError('');
-    try {
-      const picked = await api.pickDefaultProjectDir();
-      if (picked.canceled || !picked.dir) return;
-      // Oria ok-envelope (F16 deviation from the official throw-on-error):
-      // check `ok` before reading `dir`.
-      const result = await api.setDefaultProjectDir(picked.dir);
-      if (result.ok) {
-        setDir(result.dir);
-        setNote(tk('settings.oriaCoreWorkspace.defaultDirUpdated'));
-      } else {
-        setError(result.error || tk('settings.oriaCoreWorkspace.defaultDirUpdateFailed'));
-      }
-    } catch (cause) {
-      setError(
-        cause instanceof Error && cause.message
-          ? cause.message
-          : tk('settings.oriaCoreWorkspace.defaultDirUpdateFailed')
-      );
-    } finally {
-      setBusy(false);
-    }
-  }, [tk]);
+  }
 
-  const clear = useCallback(async () => {
+  async function run(action: 'choose' | 'save') {
     const api = getDefaultProjectDirBridge();
-    if (!api) return;
-    setBusy(true);
+    if (!api || !saved || busy.current) return;
+    busy.current = true;
+    setPending(true);
     setNote('');
-    setError('');
     try {
-      const result = await api.setDefaultProjectDir(null);
-      if (result.ok) {
-        setDir(null);
-      } else {
-        setError(result.error || tk('settings.oriaCoreWorkspace.defaultDirClearFailed'));
+      if (action === 'choose') {
+        const picked = await api.pickDefaultProjectDir();
+        if (!picked.canceled && picked.dir) edit(picked.dir);
+        return;
       }
-    } catch (cause) {
-      setError(
-        cause instanceof Error && cause.message
-          ? cause.message
-          : tk('settings.oriaCoreWorkspace.defaultDirClearFailed')
-      );
+      if (!dirty) return;
+      const result = await api.setDefaultProjectDir(draft);
+      if (!result.ok) {
+        setError(draft ? 'UpdateFailed' : 'ClearFailed');
+        return;
+      }
+      const current = await api.getDefaultProjectDir();
+      setSaved(current);
+      if (current.dir !== result.dir || current.unavailableDir) {
+        setError('VerifyFailed');
+        return;
+      }
+      edit(result.dir);
+      setNote('Updated');
+    } catch {
+      setError(action === 'choose' ? 'PickFailed' : 'UpdateFailed');
     } finally {
-      setBusy(false);
+      busy.current = false;
+      setPending(false);
     }
-  }, [tk]);
+  }
 
-  const bridgePresent = getDefaultProjectDirBridge() !== undefined;
-  if (!bridgePresent) return null;
-
+  if (!getDefaultProjectDirBridge()) return null;
+  const fallback = saved?.resolvedCwd || saved?.defaultLabel || '~';
   return (
     <SettingsRow
       layout="stack"
-      title={tk('settings.oriaCoreWorkspace.defaultDirTitle')}
-      description={tk('settings.oriaCoreWorkspace.defaultDirDesc')}
+      title={key('Title')}
+      description={key('Desc')}
       icon={<FolderOpen size={16} />}
     >
       <div data-default-project-dir="block" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
+        {saved ? (
+          <>
             <div
               data-default-project-dir="value"
               className="break-all text-sm font-medium text-text-100"
             >
-              {dir ?? tk('settings.oriaCoreWorkspace.defaultDirNotSet')}
+              {draft ?? key('NotSet')}
             </div>
             <p
               data-default-project-dir="description"
-              className="mt-0.5 break-all text-[11px] leading-4 text-text-500"
+              className="break-all text-xs leading-4 text-text-500"
             >
-              {dir ??
-                tk('settings.oriaCoreWorkspace.defaultDirDefaultsTo', { label: fallback || '~' })}
+              {dirty
+                ? tk('settings.oriaCoreWorkspace.defaultDirDraft', { label: original ?? fallback })
+                : saved.unavailableDir
+                  ? tk('settings.oriaCoreWorkspace.defaultDirUnavailable', { label: fallback })
+                  : draft
+                    ? key('Fixed')
+                    : tk('settings.oriaCoreWorkspace.defaultDirDefaultsTo', { label: fallback })}
             </p>
-          </div>
-          <SettingsActionGroup>
-            <Button size="sm" onClick={() => void choose()} disabled={busy}>
-              <FolderOpen size={13} />
-              {dir
-                ? tk('settings.oriaCoreWorkspace.defaultDirChange')
-                : tk('settings.oriaCoreWorkspace.defaultDirChoose')}
-            </Button>
-            {dir ? (
-              <Button size="sm" variant="secondary" onClick={() => void clear()} disabled={busy}>
-                {tk('settings.oriaCoreWorkspace.defaultDirClear')}
+            <SettingsActionGroup>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void run('choose')}
+                disabled={pending}
+              >
+                <FolderOpen size={13} />
+                {draft ? key('Change') : key('Choose')}
               </Button>
-            ) : null}
-          </SettingsActionGroup>
-        </div>
-        {note ? <p className="text-xs text-success">{note}</p> : null}
+              {draft ? (
+                <Button size="sm" variant="secondary" onClick={() => edit(null)} disabled={pending}>
+                  {key('Clear')}
+                </Button>
+              ) : null}
+              {dirty ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => edit(original)}
+                    disabled={pending}
+                  >
+                    {tk('common.cancel')}
+                  </Button>
+                  <Button size="sm" onClick={() => void run('save')} disabled={pending}>
+                    {tk('common.save')}
+                  </Button>
+                </>
+              ) : null}
+            </SettingsActionGroup>
+          </>
+        ) : pending ? (
+          <span role="status">{tk('settings.oriaCoreChat.loading')}</span>
+        ) : (
+          <Button size="sm" onClick={() => setReload((n) => n + 1)}>
+            {tk('settings.oriaCoreChat.refresh')}
+          </Button>
+        )}
+        {note ? (
+          <p role="status" className="text-xs text-success">
+            {key(note)}
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="text-xs text-danger">
-            {error}
+            {key(error)}
           </p>
         ) : null}
       </div>
@@ -172,13 +208,13 @@ function DefaultProjectDirSetting({ language }: { language: AppSettings['languag
   );
 }
 
-export function WorkspaceSettingsSection({ language }: { language: AppSettings['language'] }) {
+export function WorkspaceSettingsSection({ language, onDirtyChange }: WorkspaceSettingsProps) {
   if (!getDefaultProjectDirBridge()) return null;
   return (
     <SettingsSection title={language === 'zh' ? '项目目录' : 'Project directory'}>
       <SettingsCard>
         <SettingsRowStack>
-          <DefaultProjectDirSetting language={language} />
+          <DefaultProjectDirSetting language={language} onDirtyChange={onDirtyChange} />
         </SettingsRowStack>
       </SettingsCard>
     </SettingsSection>

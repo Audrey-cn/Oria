@@ -694,6 +694,8 @@ describe.skipIf(!hostRuntimeAvailable)(
     // presence does not mean the filesystem supports xattrs. If the write is
     // unsupported or the tool/API is missing, skip only this row.
     const quarantineXattr: { set: (target: string) => void } | { skip: string } = (() => {
+      // Vitest collects the rows of skipped suites even when Python is unavailable.
+      if (!hostRuntimeAvailable) return { skip: 'fixture Python unavailable' };
       const probePath = path.join(os.tmpdir(), `newcc-xattr-probe-${process.pid}-${Date.now()}`);
       const cleanup = () => {
         try {

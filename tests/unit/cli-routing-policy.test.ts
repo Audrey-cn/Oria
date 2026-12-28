@@ -179,8 +179,8 @@ describe.skipIf(process.platform === 'win32')('CLI engine discovery', () => {
     ]) {
       writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
     }
-    const dirs = await engineSearchDirectories(root, pathBin);
-    expect(dirs).toEqual(
+    const candidates = engineSearchDirectories(root, pathBin);
+    expect(candidates).toEqual(
       expect.arrayContaining([
         pathBin,
         nvmBin,
@@ -191,6 +191,9 @@ describe.skipIf(process.platform === 'win32')('CLI engine discovery', () => {
         join(root, '.npm-global/bin'),
       ])
     );
+    // Check the complete search list above, but only execute our fixtures.
+    // A system-wide Codex installation otherwise takes precedence over nvm.
+    const dirs = candidates.filter((dir) => dir === pathBin || dir === nvmBin);
     const env = { PATH: dirs.join(':') };
     await expect(testEngineBinary('claude-code', dirs, env)).resolves.toMatchObject({
       ok: true,

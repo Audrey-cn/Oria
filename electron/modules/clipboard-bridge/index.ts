@@ -233,6 +233,13 @@ export function isValidPngBuffer(buffer: Uint8Array): boolean {
   return false;
 }
 
+const PNG_DATA_PREFIX = 'data:image/png;base64,';
+
+function withoutBase64Padding(value: string): string {
+  if (value.endsWith('==')) return value.slice(0, -2);
+  return value.endsWith('=') ? value.slice(0, -1) : value;
+}
+
 /**
  * Decode a `data:image/png;base64,…` payload (unknown-typed so malformed IPC
  * input fails closed instead of throwing). Returns `null` unless the MIME is
@@ -241,15 +248,14 @@ export function isValidPngBuffer(buffer: Uint8Array): boolean {
  */
 export function decodePngDataUrl(dataUrl: unknown): Uint8Array | null {
   const raw = typeof dataUrl === 'string' ? dataUrl.trim() : '';
-  if (raw.length > Math.ceil(SAVE_PNG_MAX_BYTES / 3) * 4 + 22) return null;
-  const match = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(raw);
-  if (!match?.[1]) return null;
-
-  const binary = Buffer.from(match[1], 'base64');
-  // `Buffer.from(base64)` tolerates junk; re-encode to prove round-trip
-  // fidelity so a truncated or corrupted payload can never pass.
-  if (binary.toString('base64').replace(/=+$/, '') !== match[1].replace(/=+$/, '')) return null;
+  if (raw.length > Math.ceil(SAVE_PNG_MAX_BYTES / 3) * 4 + PNG_DATA_PREFIX.length) return null;
+  if (raw.slice(0, PNG_DATA_PREFIX.length).toLowerCase() !== PNG_DATA_PREFIX) return null;
+  // Avoid retaining a regexp capture over a multi-megabyte string. The
+  // canonical round trip rejects ignored characters and internal padding.
+  const payload = withoutBase64Padding(raw.slice(PNG_DATA_PREFIX.length));
+  const binary = Buffer.from(payload, 'base64');
   if (binary.byteLength === 0 || binary.byteLength > SAVE_PNG_MAX_BYTES) return null;
+  if (withoutBase64Padding(binary.toString('base64')) !== payload) return null;
   if (!isValidPngBuffer(binary)) return null;
   return binary;
 }

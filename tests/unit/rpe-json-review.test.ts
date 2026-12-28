@@ -174,6 +174,86 @@ it('a repeated send cannot silently ignore an invalidated binding', async () => 
       /changed/
     );
 });
+it.each(['expired', 'different file'])(
+  'asks for fresh selection after %s with identical draft text',
+  async (reason) => {
+    const text = 'minify stock.json as small.json';
+    await review.review(scope(), await ready());
+    now += 119000;
+    expect(await review.review(scope(), inspect(text))).toMatchObject({
+      kind: 'ready',
+      expiresInMs: 1000,
+    });
+    if (reason === 'expired') now += 2000;
+    else {
+      await rename(file, file + '.old');
+      await writeFile(file, '{}');
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await review.review(scope(), inspect(text))).toMatchObject({
+        kind: 'reselect',
+        draft: copy,
+      });
+      await expect(review.begin(scope())(text, copy)).rejects.toThrow(/changed/);
+    }
+    const next = await review.review(scope(), inspect(text));
+    if (next.kind !== 'reselect') throw new Error('missing replacement offer');
+    expect(await review.review(scope(), apply(next.ticket))).toEqual({ kind: 'applied', text });
+    expect(await review.review(scope(), inspect(text))).toMatchObject({
+      kind: 'ready',
+      draft: copy,
+    });
+    expect(typeof (await review.begin(scope())(text, copy))).toBe('function');
+    expect(await readdir(root)).not.toContain('small.json');
+  }
+);
+
+it('rejects a replacement ticket if the source changes before re-selection', async () => {
+  const text = 'minify stock.json as small.json';
+  await review.review(scope(), await ready());
+  now += 121000;
+  const result = await review.review(scope(), inspect(text));
+  if (result.kind !== 'reselect') throw new Error('missing replacement offer');
+  await writeFile(file, '[2]');
+  expect(await review.review(scope(), apply(result.ticket))).toMatchObject({ reason: 'changed' });
+  await expect(review.begin(scope())(text, copy)).rejects.toThrow(/changed/);
+});
+
+it.each([
+  '帮我写一个读取 package.json 的测试，断言版本号存在',
+  '帮我写一个读取 package.json 的测试，检查 version 字段非空',
+  '解释 TypeScript 如何读取 package.json 的内容',
+  '请解释 TypeScript 如何读取 package.json 的内容',
+  'Write a test that reads package.json and checks the version.',
+  'Write a test that reads package.json and asserts that the version field exists.',
+  'Explain how to read package.json.',
+  'How do I read ts.config.json in Node.js?',
+  '请解释如何读取 package.json。',
+  '如何读取 package.json？',
+])('keeps unambiguous code examples in ordinary chat: %s', (text) => {
+  expect(resolveJsonTurn(text)).toEqual({ intent: null, plan: null });
+});
+it.each([
+  '帮我写一个读取 package.json 的测试，断言版本号存在，然后上传文件',
+  '解释 TypeScript 如何读取 package.json 的内容并写入 output.json',
+  '请解释 TypeScript 如何读取 package.json 的内容并上传',
+  'Write a test that reads package.json and checks the version, then save it.',
+  'Write a test that reads package.json and checks other.json',
+  'Explain how to read package.json. Save a copy as copy.json.',
+  'Explain how to read package.json and save a copy as copy.json.',
+  'Explain how to read package.json. Upload it.',
+  'Explain how to read package.json.Save a copy.',
+  'How do I read package.json? Delete it afterwards.',
+  'Explain how to read package.json or copy.json',
+  '请解释如何读取 package.json。保存为 copy.json。',
+  '请解释如何读取 package.json。上传它。',
+  '请解释如何读取 package.json？删除它。',
+  '请解释如何读取 package.json！转发文件。',
+  '如何读取 package.json 或 copy.json？',
+])('holds mixed file operations for clarification: %s', (text) => {
+  expect(naturalIntent(text)).toEqual({ kind: 'clarify' });
+  expect(planJsonReview(text)?.kind).toBe('clarify');
+});
 
 it('does not offer full text beyond the host byte limit', async () => {
   await writeFile(file, ' '.repeat(8190) + '{}');

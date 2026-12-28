@@ -1,3 +1,6 @@
+// Stable error value shared by the transcription bridge and its UI clients.
+export const EMPTY_TRANSCRIPT = 'Empty transcript returned.';
+
 /** Only explicit loopback hosts use recording-time dictation previews. */
 export function isLoopbackTranscriptionEndpoint(endpoint: string): boolean {
   try {

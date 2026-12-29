@@ -18,19 +18,32 @@ const digests = {
     '-x64.zip': '54279d7cb2e493b6308510f0ce9d34864af555e798b23a42ab66ecfe9b46e944',
     '.AppImage': '49b602274bb8d728330f5c5208652ee543dfcb32967957ea36f96dd49d75cade',
   },
+  '1.0.0-beta.16': {
+    '.exe': '584225ec9786fab8998a24d85328f25532d1482484d3e06eef77f0f97876db7b',
+    '-arm64.zip': 'f04c415a0c9b73f1711e125b2d2f3011e48cedbec427e066f1e32579566e5c45',
+    '-x64.zip': 'b5a749e4cf5f136a0ff5d37dd4f4a438d7011902c9078f2f6c61a9b6f6309b15',
+    '.AppImage': 'dd19b1ae17a3a58f3fa332a3b12196e2efc420c35b38a377457374fb9e6b0289',
+  },
 };
 
-export function upgradeBaseline({ legacy, beta15, direct, platform }) {
-  if (legacy && beta15) throw new Error('Select only one upgrade baseline.');
-  if (beta15 && direct) throw new Error('Beta.15 requires an offline restore.');
-  const previous = beta15 ? '1.0.0-beta.15' : legacy ? '1.0.0-beta.12' : '1.0.0-beta.14';
+export function upgradeBaseline({ legacy, beta15, beta16 = false, direct, platform }) {
+  if ([legacy, beta15, beta16].filter(Boolean).length > 1)
+    throw new Error('Select only one upgrade baseline.');
+  const desktopV1 = beta15 || beta16;
+  if (desktopV1 && direct) throw new Error('Desktop v1 requires an offline restore.');
+  const previous = beta16
+    ? '1.0.0-beta.16'
+    : beta15
+      ? '1.0.0-beta.15'
+      : legacy
+        ? '1.0.0-beta.12'
+        : '1.0.0-beta.14';
   return {
     previous,
     checksums: digests[previous],
-    schema: beta15 ? 1 : 0,
-    rpe: beta15 ? '2.5.0' : '2.4.2',
-    // Beta.15 shares the candidate's ledger. Always restore the original
-    // before opening it again. Older Windows builds also need this by default.
-    offlineRestore: beta15 || (platform === 'win32' && !direct),
+    schema: desktopV1 ? 1 : 0,
+    rpe: desktopV1 ? '2.5.0' : '2.4.2',
+    // Restore the original ledger before reopening it with the older build.
+    offlineRestore: desktopV1 || (platform === 'win32' && !direct),
   };
 }

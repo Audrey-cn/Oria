@@ -1,6 +1,87 @@
+# Oria Beta 1.0 (1.0.0-beta.17)
+
+[公测版 · Public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.17) · 1.0.0-beta.17
+
+> [!WARNING]
+> **升级前先备份。** 处理完待办任务，完全退出 Oria，停止网关，离线备份完整用户数据目录和工作区。回退时先另存 Beta.17 的完整资料，再一起恢复旧版程序和升级前的备份。两份数据不会自动合并，回退也不会撤销已写出的文件。没有完整旧备份时，请保留当前程序和资料。
+>
+> **Back up before upgrading.** Finish pending tasks, quit Oria and stop its gateway. Back up the entire profile and workspace offline. To roll back, save the Beta.17 data separately, then restore the previous app and its matching backup together. Data does not merge automatically. Rollback leaves written files in place. Keep your current app and data if you lack a complete backup.
+
+## 这次更新
+
+- 本次维护更新将 WebSocket 库 `ws` 升至 8.23.4，纳入上游安全修复。HTML 过滤库 DOMPurify 升至 3.5.2。
+- 更新编辑器、语法高亮和构建工具等依赖，补充安装包启动、升级和体积检查的回归测试。
+
+## 安装与更新
+
+本版通过 GitHub Releases 以预发行版分发。Windows 安装版和 Linux AppImage 用户可在「关于」中检查公测更新。Mac 用户请手动下载。
+
+- macOS 请选与芯片匹配的 DMG 或 ZIP。Apple 芯片用 arm64，Intel 用 x64。通过 Rosetta 运行 Intel 版可能需要数分钟。Mac 版使用临时签名，未经 Apple 公证。
+- Windows x64 使用 EXE 安装程序，未签名。Linux x64 使用 AppImage，请先用普通账号运行 `unshare -Ur true`。若失败，请暂缓运行，启动器可能关闭 Chromium 沙箱。
+- 安装前核对 [SHA-256 校验值](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.17/SHA256SUMS.txt)。请保持系统防护开启。若系统阻止运行或校验值不符，请保留原版。
+
+## What's new
+
+- This maintenance release updates the WebSocket library `ws` to 8.23.4 with an upstream security fix and the HTML sanitizer DOMPurify to 3.5.2.
+- It updates editor, syntax highlighting and build dependencies and expands regression tests for packaged app startup, upgrades and package size checks.
+
+## Installation and updates
+
+This beta is a GitHub prerelease. Users of the Windows installer or Linux AppImage can check for beta updates in About. Mac users should download the build manually.
+
+- Choose a DMG or ZIP for your Mac. Use arm64 for Apple silicon and x64 for Intel. Running the Intel build under Rosetta can take several minutes. Mac builds are ad hoc signed and have not been notarized by Apple.
+- The Windows x64 EXE installer is unsigned. For the Linux x64 AppImage, run `unshare -Ur true` as a regular user first. If it fails, hold off on launching the app because the launcher may disable the Chromium sandbox.
+- Verify the [SHA-256 checksums](https://github.com/Audrey-cn/Oria/releases/download/v1.0.0-beta.17/SHA256SUMS.txt) before installing. Keep system protections enabled. Stay on your current version if blocked or if a checksum differs.
+
+[完整变更 · Full changelog](https://github.com/Audrey-cn/Oria/compare/v1.0.0-beta.16...v1.0.0-beta.17)
+
+# Oria Beta 1.0 (1.0.0-beta.16)
+
+[历史公测 · Previous beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.16) · 1.0.0-beta.16
+
+> [!WARNING]
+> **升级前先备份。** 处理完待办任务，完全退出 Oria，停止网关，离线备份完整用户数据目录和工作区。需要回退时，先另存 Beta.16 的完整数据，再一起恢复旧版程序和升级前的备份。两份数据不会自动合并，回退也不会撤销已写出的文件。没有完整旧备份时，请保留当前程序和资料。
+>
+> **Back up before upgrading.** Finish pending tasks, quit Oria, and stop its gateway. Back up the entire profile and workspace offline. To roll back, save the Beta.16 data separately, then restore the older app and its matching backup together. Changes do not merge automatically. Rollback does not undo files already written. Keep your current version and data if you have no complete backup.
+
+## 这次更新
+
+- **任务中断后更容易判断是否需要重试。** Oria 会核对 Core 是否收到上一次输入，避免重复发送附件或补充说明。无法确定 CLI 是否收到请求时，任务会暂停，供你检查后继续。
+- **目录修改可以先确认再保存。** 选择或清除默认项目目录后，点击保存才会生效。原目录暂时不可用时会保留设置并显示当前使用的目录。已有会话的工作区不变。
+- **听写失败时有明确的下一步。** 没有录到音频时可重新录制。有录音但未识别到文字时可重试转写。离开设置会释放延迟返回的麦克风音轨。macOS 包内已包含听写助手，首次使用无需编译 Swift。
+- **文件审核和组件恢复。** JSON 命令过期或文件变化时，可以重新核对来源和目标，发送仍需单独确认。组件迁移遇到不一致时会保留现有记录，暂停等待核对。请勿手动合并或删除索引。
+- **桌面集成。** Linux 主窗口使用 Oria 图标。托盘和 macOS Dock 菜单会随界面语言切换。修复了 Linux 从托盘退出时的清理顺序，以及部分内置命令对构建机路径的依赖。
+
+## 安装与更新
+
+本次通过 GitHub Releases 分发。Mac 用户请手动选择与芯片匹配的安装包。使用 Windows 安装版或 Linux AppImage 的 Beta 用户可以在“关于”里检查更新，确认备份后再下载和安装。如果检查受限，请到本页手动下载。
+
+- macOS 请按芯片选择 arm64 或 x64 的 DMG 或 ZIP。Apple 芯片建议使用原生 arm64 版。在 Apple 芯片上用 Rosetta 运行 Intel 包可能需要数分钟。一次 M1 Max 实测中，首次设置约 141 秒完成，约 177 秒看到聊天界面。再升级时也曾出现网关已就绪、界面仍加载超过 60 秒的情况。托管机转译测试也有超时。本次构建仅有临时签名，未经 Apple 公证。实测 Intel Mac 的 Gatekeeper 评估拒绝了该包。请保持系统防护开启，遇到阻止时继续使用原版本。新副本首次启动时系统检查和网关初始化合计可能超过 20 秒。
+- Windows x64 使用 EXE 安装包，未进行 Authenticode 签名。Linux x64 使用 AppImage，需可用的应用沙箱。没有托盘服务时可能看不到托盘图标。WSLg 实测出现 GTK 缩放警告，主窗口可正常显示。
+- 如果计划在 Linux 回退到 Beta.15，请先确认旧版终端能在目标系统运行。旧版终端模块依赖 GLIBC 2.42，在 Ubuntu 24.04 上无法加载。
+- 安装前请核对随附的 `SHA256SUMS.txt`。系统拒绝运行或摘要不一致时，请保留原版本。
+
+## What's new
+
+- **Interrupted tasks.** Oria checks whether Core received an earlier request before retrying, so attachments and guidance are less likely to be sent twice. If delivery to a CLI is uncertain, the task pauses for review.
+- **Project folder.** Select or clear a folder and click Save to apply the change. If a saved folder becomes unavailable, Oria keeps the preference and shows the active fallback. Existing sessions keep their workspace.
+- **Dictation.** Record again when the microphone captured no audio, or retry transcription when a recording yielded no text. Leaving Settings releases microphone streams that arrive late. The macOS app bundles the dictation helper so first use does not require a Swift build.
+- **File review and recovery.** Recheck the source and destination of a JSON command after expiry or a file change. Sending remains a separate action. Inconsistent component migration records are kept for review. Do not merge or delete the indexes manually.
+- **Desktop integration.** Linux windows use the Oria icon. Tray and macOS Dock menus follow the interface language. This version fixes Linux tray shutdown ordering and bundled commands that depended on build-machine paths.
+
+## Installation and updates
+
+This beta is distributed through GitHub Releases. On Mac, download the build for your chip manually. Beta users running an installed Windows build or a Linux AppImage can check for updates in About. Back up before downloading and installing. If the check is rate-limited, download from this page.
+
+Choose the arm64 or x64 DMG or ZIP for your Mac. On Apple silicon, use the native arm64 build. Running the Intel build under Rosetta can take several minutes. In one M1 Max test, setup finished after about 141 seconds and chat appeared at 177 seconds. On a repeat upgrade the interface was still loading more than 60 seconds after the gateway was ready. Hosted Rosetta tests also timed out. The builds are ad hoc signed and have not been notarized by Apple. Gatekeeper rejected the Intel app during our assessment. Keep system protections enabled and stay on your current version if blocked. System checks and gateway initialization can take more than 20 seconds on a new copy.
+
+The Windows x64 installer has no Authenticode signature. The Linux x64 AppImage requires a working sandbox. The tray icon may be unavailable without a tray host. Under WSLg we observed a GTK scaling warning, but the main window appeared. Before rolling Linux back to Beta.15, check that the older terminal runs on your system. Its terminal module requires GLIBC 2.42 and does not load on Ubuntu 24.04.
+
+Check `SHA256SUMS.txt` before installing. Keep the previous version if your system blocks the app or a checksum differs.
+
 # Oria Beta 1.0 (1.0.0-beta.15)
 
-[最新公测 · Latest public beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.15) · 1.0.0-beta.15
+[历史公测 · Previous beta](https://github.com/Audrey-cn/Oria/releases/tag/v1.0.0-beta.15) · 1.0.0-beta.15
 
 > [!WARNING]
 > **Windows 回退限制**

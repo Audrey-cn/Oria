@@ -4,7 +4,7 @@ import { completeOriaCoreFirstRun } from './oria-core-first-run';
 import { launchPackagedRenderer, stopIsolatedStandardGateway } from './electron-launch';
 
 // Only called by the opt-in installer rehearsal on a disposable runner.
-// Only the initial install can seed data. Beta.15 restores an offline copy on every platform.
+// Only the initial install can seed data. Beta.15 and Beta.16 restore an offline copy on every platform.
 export async function verifyInstalledUpgrade(
   executable: string,
   profile: string,
@@ -50,7 +50,8 @@ export async function verifyInstalledUpgrade(
       window.electronAPI.rpeWorkflow!.component!({ type: 'state' })
     );
     const usesDesktopV1 =
-      version === '1.0.0-beta.15' || process.env.ORIA_UPGRADE_CANDIDATE === 'true';
+      ['1.0.0-beta.15', '1.0.0-beta.16'].includes(version) ||
+      process.env.ORIA_UPGRADE_CANDIDATE === 'true';
     expect(component.current).toMatchObject({
       version: usesDesktopV1 ? '2.5.0' : '2.4.2',
       track: 'bundled',

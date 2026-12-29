@@ -13,6 +13,19 @@ vi.mock('node:child_process', async (importOriginal) => ({
 const platforms = ['darwin', 'linux', 'win32'];
 
 describe('installed desktop upgrade rehearsal', () => {
+  it.each(platforms)('restores the Beta.16 offline copy on %s', (platform) => {
+    const options = { legacy: false, beta15: false, beta16: true, direct: false, platform };
+    expect(upgradeBaseline(options)).toMatchObject({
+      previous: '1.0.0-beta.16',
+      rpe: '2.5.0',
+      schema: 1,
+      offlineRestore: true,
+    });
+    for (const conflict of ['legacy', 'beta15', 'direct']) {
+      expect(() => upgradeBaseline({ ...options, [conflict]: true })).toThrow();
+    }
+  });
+
   it.each(platforms)('restores the Beta.15 offline copy on %s', (platform) => {
     const plan = upgradeBaseline({ legacy: false, beta15: true, direct: false, platform });
     expect(plan).toMatchObject({
@@ -78,6 +91,9 @@ describe('installed desktop upgrade rehearsal', () => {
 
   it('checks the extracted PTY before setting up the installed desktop', () => {
     const script = readFileSync('tools/rehearse-desktop-upgrade.mjs', 'utf8');
+    expect(script).toContain('copyFileSync(file, image)');
+    expect(script).toContain('chmodSync(image, 0o755)');
+    expect(script).not.toContain('chmodSync(file,');
     const check = script.indexOf("verifyLinuxPty(join(stage, 'squashfs-root', 'oria'))");
     expect(check).toBeGreaterThan(script.indexOf('--appimage-extract'));
     expect(check).toBeLessThan(script.indexOf("run('sudo'"));
@@ -104,7 +120,41 @@ describe('installed desktop upgrade rehearsal', () => {
     expect(() => verifyLinuxPty('oria')).toThrow('ETIMEDOUT');
   });
 
-  it('keeps the new rehearsal separate from artifact uploads and draft releases', () => {
+  it('runs Beta.16 against built artifacts without drafting a release', () => {
+    const flow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
+    expect(flow.on.workflow_dispatch.inputs.beta16_baseline).toMatchObject({
+      type: 'boolean',
+      default: false,
+    });
+    expect(flow.env.ORIA_BETA16_BASELINE).toBe('${{ inputs.beta16_baseline }}');
+    expect(flow.env.ORIA_INVALID_REHEARSAL).toContain('inputs.beta16_baseline');
+    const job = flow.jobs['verify-beta16'];
+    expect(job.if).toContain("github.event_name == 'workflow_dispatch' && inputs.beta16_baseline");
+    expect(job.needs).toEqual(['release-mac', 'release-win', 'release-linux']);
+    expect(job.strategy.matrix.include).toEqual([
+      { host: 'macos-latest', artifact: 'oria-macos' },
+      { host: 'macos-26-intel', artifact: 'oria-macos' },
+      { host: 'windows-latest', artifact: 'oria-windows-x64' },
+      { host: 'ubuntu-24.04', artifact: 'oria-linux-x64' },
+      { host: 'ubuntu-26.04', artifact: 'oria-linux-x64' },
+    ]);
+    expect(job['runs-on']).toBe('${{ matrix.host }}');
+    const steps = job.steps as { run?: string; uses?: string }[];
+    const download = steps.findIndex((step) => step.uses?.startsWith('actions/download-artifact@'));
+    const rehearsal = steps.findIndex((step) => step.run?.includes('rehearse-desktop-upgrade.mjs'));
+    expect(download).toBeGreaterThanOrEqual(0);
+    expect(rehearsal).toBeGreaterThan(download);
+    expect(steps[download]).toMatchObject({
+      with: { name: '${{ matrix.artifact }}', path: 'release-upload' },
+    });
+    expect(steps.slice(download + 1, rehearsal).map((step) => step.run)).toEqual([
+      'shasum -a 256 -c SHA256SUMS-*.txt',
+      'sha256sum -c SHA256SUMS-*.txt',
+    ]);
+    expect(flow.jobs['publish-draft-release'].if).toContain('!inputs.beta16_baseline');
+  });
+
+  it('keeps the older rehearsals separate from artifact uploads and draft releases', () => {
     const flow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
     expect(flow.on.workflow_dispatch.inputs.beta15_baseline).toMatchObject({
       type: 'boolean',
@@ -125,7 +175,8 @@ describe('installed desktop upgrade rehearsal', () => {
       const uploads = steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'));
       expect(uploads).toHaveLength(1);
       for (const option of Object.keys(flow.on.workflow_dispatch.inputs)) {
-        expect(uploads[0].if).toContain('!inputs.' + option);
+        if (option === 'beta16_baseline') expect(uploads[0].if).not.toContain('!inputs.' + option);
+        else expect(uploads[0].if).toContain('!inputs.' + option);
         expect(flow.jobs['publish-draft-release'].if).toContain('!inputs.' + option);
       }
     }

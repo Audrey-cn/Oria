@@ -2,8 +2,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   cpSync,
   readdirSync,
+  rmSync,
   renameSync,
   createReadStream,
   existsSync,
@@ -28,12 +30,14 @@ const beta15 = process.env.ORIA_BETA15_BASELINE === 'true';
 const { previous, checksums, schema, rpe, offlineRestore } = upgradeBaseline({
   legacy,
   beta15,
+  beta16: process.env.ORIA_BETA16_BASELINE === 'true',
   direct: process.argv.includes('--direct-downgrade'),
   platform: process.platform,
 });
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 assert.match(version, /^\d+\.\d+\.\d+-beta\.\d+$/);
 assert.notEqual(version, previous);
+const desktopV1 = schema === 1;
 const win = process.platform === 'win32',
   mac = process.platform === 'darwin';
 const intel = process.argv.includes('--intel');
@@ -54,10 +58,10 @@ const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oria-upgrade-')));
 const baseline = join(root, name(previous));
 const candidate = resolve('release-upload', name(version));
 const install = join(root, 'desktop');
-// Include both the workspace and the entire profile in the Beta.15 restore.
+// Include both the workspace and the entire profile in the desktop-v1 restore.
 const data = join(root, 'Isolated Profile');
-const profile = beta15 ? join(data, 'User Data') : data;
-const workspaceRoot = beta15 ? data : root;
+const profile = desktopV1 ? join(data, 'User Data') : data;
+const workspaceRoot = desktopV1 ? data : root;
 const run = (command, args, options = {}) =>
   execFileSync(command, args, { stdio: 'inherit', timeout: 240000, ...options });
 run('curl', [
@@ -79,6 +83,7 @@ async function digest(file) {
 assert.equal(await digest(baseline), checksums[suffix]);
 console.log('Verified baseline SHA-256', checksums[suffix], 'candidate', await digest(candidate));
 const files = new Map();
+const stages = [];
 function mount(file) {
   if (win) {
     // NSIS /D must be last and unquoted.
@@ -88,10 +93,13 @@ function mount(file) {
   }
   if (files.has(file)) return files.get(file);
   const stage = mkdtempSync(join(root, 'stage-'));
+  stages.push(stage);
   if (mac) run('ditto', ['-x', '-k', file, stage]);
   else {
-    chmodSync(file, 0o755);
-    run(file, ['--appimage-extract'], { cwd: stage, stdio: ['ignore', 'ignore', 'inherit'] });
+    const image = join(stage, 'Oria.AppImage');
+    copyFileSync(file, image);
+    chmodSync(image, 0o755);
+    run(image, ['--appimage-extract'], { cwd: stage, stdio: ['ignore', 'ignore', 'inherit'] });
     verifyLinuxPty(join(stage, 'squashfs-root', 'oria'));
     const helper = join(stage, 'squashfs-root', 'chrome-sandbox');
     assert(lstatSync(helper).isFile());
@@ -130,6 +138,10 @@ async function snapshot(dir) {
 const backup = join(root, 'Before Upgrade');
 const saved = join(root, 'After Upgrade');
 let original, upgraded, expected;
+const workspace = join(workspaceRoot, 'Delivery');
+const outputDigests = () =>
+  Promise.all(['out.json', 'out.csv'].map((file) => digest(join(workspace, file))));
+let expectedOutputs;
 run(process.execPath, [
   'node_modules/typescript/bin/tsc',
   '-b',
@@ -140,7 +152,7 @@ const { default: sandbox } =
   await import('../dist/electron/modules/rpe-workflow/component-sandbox.js');
 const { receipts } = await import('./rpe-preflight/receipts.mjs');
 const upgradedDb = join(profile, 'rpe-workflow', 'desktop-v1', 'host.sqlite');
-const dbPath = beta15 ? upgradedDb : join(profile, 'rpe-workflow', 'host.sqlite');
+const dbPath = desktopV1 ? upgradedDb : join(profile, 'rpe-workflow', 'host.sqlite');
 function installedPython(executable) {
   return join(
     dirname(executable),
@@ -195,7 +207,7 @@ for (const [index, v] of [previous, version, previous, version].entries()) {
     assert.equal(await snapshot(data), original);
     console.log('Verified offline pre-upgrade copy');
   }
-  if (offlineRestore && index === 2 && !beta15 && win) {
+  if (offlineRestore && index === 2 && !desktopV1 && win) {
     // Compare the two metadata sources used by the old reader without logging paths.
     run(join(install, 'resources/oria-engine/python/oria-engine.exe'), [
       '-I',
@@ -241,18 +253,23 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
   launch(executable, profile, v, index === 0);
   const python = installedPython(executable);
   if (index === 0) {
-    const workspace = join(workspaceRoot, 'Delivery');
     mkdirSync(workspace);
     mkdirSync(dirname(dbPath), { recursive: true });
-    await sandbox.verifyProbeDelivery(python, workspace, rpe, dbPath, beta15);
+    await sandbox.verifyProbeDelivery(python, workspace, rpe, dbPath, desktopV1);
+    expectedOutputs = await outputDigests();
     expected = receipts(dbPath, schema, python);
     assert.equal(expected.length, 2);
+  }
+  assert.deepEqual(await outputDigests(), expectedOutputs);
+  if (desktopV1 && index === 2) {
+    assert(!existsSync(join(workspaceRoot, 'Delivery-1')));
+    assert(existsSync(join(saved, 'Delivery-1')));
   }
   const retained = receipts(dbPath, schema, python);
   assert.deepEqual(retained, expected);
   console.log('Retained RPE', rpe, 'task, proposal, confirmation and run IDs verified');
   if (index === 1 || index === 3) {
-    const before = beta15 ? retained : receipts(upgradedDb, 1, python);
+    const before = desktopV1 ? retained : receipts(upgradedDb, 1, python);
     assert.deepEqual(before, index === 1 || offlineRestore ? expected : newer);
     const next = join(workspaceRoot, 'Delivery-' + index);
     mkdirSync(next);
@@ -263,7 +280,7 @@ print("Path/handle ctime diagnostic: files, differences, affected markers", file
       newer.filter((row) => before.some((b) => b[0] === row[0])),
       before
     );
-    if (!beta15) assert.deepEqual(receipts(dbPath, 0, python), expected);
+    if (!desktopV1) assert.deepEqual(receipts(dbPath, 0, python), expected);
     console.log('New RPE 2.5.0 deliveries verified', newer.length);
   }
   if (!legacy && index === 3) {
@@ -281,6 +298,32 @@ if (offlineRestore) {
   assert.equal(await snapshot(saved), upgraded);
   console.log('Verified preserved post-upgrade profile remained unchanged');
 }
+// NSIS launches a temporary uninstaller. Wait for its descendants before
+// checking removal. ZIP and AppImage installs live in disposable stages.
+const beforeRemoval = await snapshot(data);
+if (win) {
+  run(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '$p = Start-Process -FilePath $env:ORIA_UNINSTALLER -ArgumentList /S -Wait -PassThru; exit $p.ExitCode',
+    ],
+    {
+      env: { ...process.env, ORIA_UNINSTALLER: join(install, 'Uninstall Oria.exe') },
+    }
+  );
+  assert(!existsSync(join(install, 'Oria.exe')));
+} else {
+  for (const stage of stages) {
+    rmSync(stage, { recursive: true, maxRetries: 3 });
+    assert(!existsSync(stage));
+  }
+}
+assert.equal(await snapshot(data), beforeRemoval);
+if (offlineRestore) assert.equal(await snapshot(saved), upgraded);
+console.log('Verified uninstall and retained profile and workspace');
 console.log(
   'Installed',
   previous,

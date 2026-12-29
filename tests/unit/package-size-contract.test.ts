@@ -1,4 +1,4 @@
-import { access, readFile } from 'fs/promises';
+import { access, readdir, readFile } from 'fs/promises';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -11,19 +11,6 @@ const SUPPORTED_TREE_SITTER_GRAMMARS = [
   'go',
   'rust',
   'java',
-] as const;
-
-const UNUSED_TREE_SITTER_GRAMMARS = [
-  'c',
-  'c_sharp',
-  'cpp',
-  'css',
-  'dart',
-  'php',
-  'ruby',
-  'solidity',
-  'swift',
-  'vue',
 ] as const;
 
 interface PackageConfiguration {
@@ -162,9 +149,12 @@ describe('packaged application size contract', () => {
       'node_modules/node-pty/prebuilds/**/*',
       'node_modules/get-windows/**/*',
     ]);
-    for (const grammar of UNUSED_TREE_SITTER_GRAMMARS) {
-      expect(packageJson.build.files).toContain(`!${grammarPath(grammar)}`);
-    }
+    const directory = 'node_modules/@repomix/tree-sitter-wasms/out';
+    const packaged = (await readdir(join(process.cwd(), directory)))
+      .filter((file) => file.endsWith('.wasm'))
+      .map((file) => `${directory}/${file}`)
+      .filter((file) => !packageJson.build.files.includes(`!${file}`));
+    expect(packaged.sort()).toEqual(SUPPORTED_TREE_SITTER_GRAMMARS.map(grammarPath).sort());
   });
 
   it('keeps only target-compatible better-sqlite3 prebuilds per platform', async () => {

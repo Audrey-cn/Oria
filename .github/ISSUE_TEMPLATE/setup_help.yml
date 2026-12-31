@@ -1,0 +1,92 @@
+name: Setup help
+description: Get help installing Oria, preparing a source checkout or getting through first launch.
+title: '[Setup]: '
+labels: ['question']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [source quickstart](https://github.com/Audrey-cn/Oria/blob/master/docs/QUICKSTART.md) first. If you are still stuck, tell us how far you got.
+
+        **Before you paste anything**, remove API keys, tokens, account names or IDs and personal paths such as your home folder. A short excerpt of the error is enough. Raw logs are not required.
+
+        **Security issues:** follow the [security policy](https://github.com/Audrey-cn/Oria/blob/master/SECURITY.md#reporting-a-vulnerability) instead of opening a public issue.
+
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: Installer or source checkout
+      options:
+        - Downloaded installer or archive from GitHub Releases
+        - Source checkout
+        - Package I built locally
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: For a source checkout, this matches `node -p "process.platform + '-' + process.arch"`.
+      options:
+        - macOS, Apple silicon (darwin-arm64)
+        - macOS, Intel (darwin-x64)
+        - Windows x64 (win32-x64)
+        - Windows arm64 (win32-arm64)
+        - Linux x64 (linux-x64)
+        - Other or unknown
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Oria version or commit
+      description: The release you downloaded, or `git rev-parse --short HEAD` for a source checkout. Enter "unknown" if you are not sure.
+      placeholder: 1.0.0-beta.12, c3417f80, or unknown
+    validations:
+      required: false
+
+  - type: dropdown
+    id: last-step
+    attributes:
+      label: Last step that succeeded
+      options:
+        - Downloaded the release file
+        - Installed or opened the app
+        - 'Source: node tools/install-locked.mjs'
+        - 'Source: npm run oria-core:python:prepare:<target>'
+        - 'Source: npm run oria-core:python:verify'
+        - 'Source: npm run dev'
+        - 'First launch: Meet Oria'
+        - 'First launch: Connect a model'
+        - None of these, or not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened next
+      description: The step that failed, what you expected and what you saw instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: error-excerpt
+    attributes:
+      label: Short error excerpt (optional)
+      description: The few lines around the first error, with keys, account identifiers and private paths redacted.
+      render: text
+    validations:
+      required: false
+
+  - type: input
+    id: toolchain
+    attributes:
+      label: Toolchain versions (optional, source checkout only)
+      description: Output of `node --version`, `npm --version` and `uv --version`.
+      placeholder: v22.22.2, 11.11.0, uv 0.13.6
+    validations:
+      required: false

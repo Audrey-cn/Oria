@@ -1,0 +1,104 @@
+name: Bug report
+description: Something in Oria is broken, crashes or behaves differently than expected.
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. The build, platform and installation method help us reproduce it.
+
+        **Before you paste anything**, remove API keys, tokens, account names or IDs, private prompts, workspace contents and personal paths such as your home folder. Raw logs are not required.
+
+        **Security issues:** do not file a public issue for a vulnerability. Follow the [security policy](https://github.com/Audrey-cn/Oria/blob/master/SECURITY.md#reporting-a-vulnerability) instead.
+
+  - type: input
+    id: version
+    attributes:
+      label: Oria version
+      description: Shown in Settings → About & Diagnostics. For a source checkout, give the commit (`git rev-parse --short HEAD`). Enter "unknown" if Oria does not start.
+      placeholder: 1.0.0-beta.12, a commit such as c3417f80, or unknown
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating system and architecture
+      options:
+        - macOS, Apple silicon (arm64)
+        - macOS, Intel (x64)
+        - Windows x64
+        - Windows arm64
+        - Linux x64
+        - Other or unknown
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      description: Optional. For example macOS 15.5, Windows 11 24H2 or Ubuntu 24.04.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Installation method
+      options:
+        - macOS DMG from GitHub Releases
+        - macOS ZIP from GitHub Releases
+        - Windows installer from GitHub Releases
+        - Linux AppImage from GitHub Releases
+        - Source checkout (npm run dev)
+        - Package I built locally
+        - Other or unknown
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem, using disposable data where you can.
+      placeholder: |
+        1. Open Workbench and choose a work folder
+        2. Send the request "..."
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happened instead? Include the visible error message if there is one.
+    validations:
+      required: true
+
+  - type: textarea
+    id: error-excerpt
+    attributes:
+      label: Error excerpt (optional)
+      description: A few relevant lines are enough. Redact keys, account identifiers, prompts and private paths first.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Screenshots with private content removed, how often it happens, or whether it worked in an earlier build.
+    validations:
+      required: false
